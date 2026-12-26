@@ -124,7 +124,7 @@ function shaft(b,block,index,which){
     b.relief(glow,[[x,center+.245*r,z+s*r*.90],[x+.122*r,center,z+s*r*.90],[x,center-.245*r,z+s*r*.90],[x-.122*r,center,z+s*r*.90]],
       [0,0,s*.047],[x,center,z+s*r*.94])
   }
-  if(index===0||index===1){
+  if(!block.pass&&!block.lookout&&(index===0||index===1)){
     const s=Math.sign(x),xx=x+s*r*1.9,zz=z+.35
     b.strut(bronze,[x,h-.76,zz],[xx+s*1.52,h-.76,zz],.065,.062)
     b.strut(bronzeGold,[x+s*r*.75,h-.23,zz],[xx+s*1.28,h-.76,zz],.042,.034,5)

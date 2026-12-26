@@ -54,7 +54,9 @@ function vault(map,b,hero){
 
 for(const [index,map] of maps.entries()){
   test(map.name+' has open flanks, connected sites and traversable slopes',()=>{
-    assert.ok(map.blocks.length>=46&&map.blocks.length<=96)
+    const original=map.blocks.filter(q=>!q.pass)
+    assert.ok(original.length>=46&&original.length<=96)
+    assert.equal(map.blocks.length-original.length,index===3?20:19)
     assert.ok(map.spawns.length>=62)
     assert.ok(map.d*2>=180&&map.w*2>=85&&map.peak>9)
     assert.equal(map.points.length,5)

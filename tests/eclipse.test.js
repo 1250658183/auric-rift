@@ -106,7 +106,8 @@ test('shelters are physically reachable and offer cover behind real masonry',()=
     assert.ok(free(q.x,q.z,.56,r.map,q.y))
     assert.ok(covered(r.map,b,q))
   }
-  for(let x=-25;x<=25;x+=2)for(let z=-106;z<=-61;z+=2){
+  const site=r.map.points[4]
+  for(let x=site.x-36;x<=site.x+36;x+=2)for(let z=site.z-22;z<=r.map.pass.entry-14;z+=2){
     const q={x,z,y:ground(r.map,x,z)}
     if(!free(x,z,.4,r.map,q.y)||covered(r.map,b,q))continue
     assert.ok(spots.some(s=>dist(s,q)<24))

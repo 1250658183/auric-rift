@@ -3,15 +3,18 @@ import {WebSocket} from 'ws'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import {PROTOCOL,angle,dist,padAt} from '../shared/rules.js'
+import {PROTOCOL,angle,dist,padAt,RADIUS} from '../shared/rules.js'
+import {warmNavigation} from '../server/nav.js'
 import {maps} from '../shared/maps.js'
 import {preferred,toward} from './pilot.js'
-import {withHunt,chooseTrail} from './trail-pilot.js'
+import {withPass,withHunt,chooseTrail} from './trail-pilot.js'
 
-const hunt=process.env.HUNT||'',pilot=withHunt(hunt),watch=hunt==='watch'
+const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt)),watch=hunt==='watch'
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
 const url=new URL('stream',base);url.protocol=base.protocol==='https:'?'wss:':'ws:'
 const all=[]
+// Keep bot-only pathfinding work out of the transport measurements.
+for(const map of maps)warmNavigation(map,[RADIUS])
 async function until(condition,ms=8500){
   const end=Date.now()+ms
   while(Date.now()<=end){if(condition())return;await delay(24)}
@@ -20,7 +23,7 @@ async function until(condition,ms=8500){
 async function client(m){
   const ws=new WebSocket(url,{origin:base.origin})
   const a={ws,n:0,flights:[],arrivals:[],inAir:new Map(),warnings:[],stars:new Set(),moves:[],hunts:[],wheel:[],send(msg){if(ws.readyState===1)ws.send(JSON.stringify(msg))}}
-  a.hawks=new Set();a.volley=[];a.lenses=[]
+  a.hawks=new Set();a.volley=[];a.lenses=[];a.approach=[]
   all.push(a)
   ws.on('message',raw=>{
     const p=JSON.parse(raw)
@@ -53,6 +56,14 @@ async function client(m){
         a.previous=tag
       }
       for(const event of p.events||[]){
+        if(event.type==='discovered'||event.type==='loot'&&event.pass)
+          a.approach.push([p.zone,p.t,event.type,event.to||event.id])
+        if(event.type==='wave'&&event.site===4){
+          const q=p.players.find(v=>v.id===event.by)
+          const hit=p.events.find(e=>e.type==='hit'&&e.mob===king?.id&&e.by===event.by)
+          const d=q&&king?+dist(q,king).toFixed(1):0
+          a.approach.push([p.zone,p.t,'boss',event.opening||'near',event.by,d,!!hit?.crit,!!hit?.stun])
+        }
         if(['mirrors','chip','shatter','fixed','sunline'].includes(event.type)){
           assert.equal(p.zone,3)
           a.lenses.push([p.t,event])
@@ -150,7 +161,7 @@ try{
     if(hunt&&!process.env.FULL&&group.every(q=>q.state.group>=2))break
     epochs.add(s.epoch)
     if(s.phase==='play'&&!s.wait&&!s.travel.length)visits.add(s.zone+'/'+s.site)
-    if(s.drops.some(d=>d.kind==='spring'))bridges.add(s.zone)
+    if(s.drops.some(d=>d.kind==='spring'&&!d.pass))bridges.add(s.zone)
     for(const e of s.mobs)if(e.kind==='ray'){
       scouts.add(e.id)
       if(e.beam){
@@ -234,6 +245,16 @@ try{
     assert.equal(guardians.size,4)
     assert.equal(visits.size,20)
     assert.equal(bridges.size,4)
+    console.log('Passes',JSON.stringify(b.approach))
+    const openings=b.approach.filter(q=>q[2]==='boss')
+    assert.equal(openings.length,4)
+    for(const entry of openings)if(entry[3]==='ambush')assert.ok(entry[4]&&entry[5]>30&&entry[6]&&entry[7])
+    if(pass==='both'){
+      assert.ok(b.approach.some(q=>q[2]==='loot'&&q[0]===1))
+      assert.ok(openings.some(q=>q[3]==='seen'&&q[0]===2))
+      assert.ok(openings.some(q=>q[3]==='ambush'))
+    }
+    if(pass==='split')assert.ok(b.approach.filter(q=>q[2]==='loot').length>=3)
     const totals=['start','hit','stop'].map(k=>b.volley.filter(q=>q[0]===k).length)
     console.log('Hawks',b.hawks.size,'volleys',totals[0],'impacts',totals[1],'cancelled',totals[2])
     assert.ok(b.hawks.size>0&&totals[0]>0&&totals[1]>0)
@@ -256,6 +277,7 @@ try{
       assert.deepEqual(q.hawks,b.hawks)
       assert.deepEqual(q.volley,b.volley)
       assert.deepEqual(q.lenses,b.lenses)
+      assert.deepEqual(q.approach,b.approach)
       assert.deepEqual(q.wheel,b.wheel)
       assert.deepEqual(q.warnings,b.warnings)
     }

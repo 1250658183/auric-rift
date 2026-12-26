@@ -2,6 +2,7 @@ import {at,PI,TAU,dice,shade,scarlet,lazuli,bronze,gold,bone,black,turquoise,ash
 import {canopy,standard} from './temple.js'
 import {deck} from '../../shared/terrain.js'
 import {hangingBell} from './bells.js'
+import {waymarks,watershed} from './causeway.js'
 
 const rope=shade(bronze,.56),indigo=[9,0xc8f3ff,1.47],plum=[2,0xb874ef],ruby=shade(scarlet,2.38)
 const lava=[11,0xffffff],water=[10,0xffffff],fire=[8,0xff5517,2],lilac=[8,0xc396ff,2.06]
@@ -97,7 +98,7 @@ function spire(b,t,index,j){
     return
   }
   const balcony=k*.93,raise=short?Math.max(2.06,5.63-t.h):k*1.2
-  const lip=t.h<3.6?.04:.44
+  const lip=t.h<5.2?.04:.44
   b.block(stone,x,h+.16,z,2*w+lip,.39,2*d+lip,0,.19)
   b.block(gold,x,h+.37,z,2*w+lip+.09,.09,2*d+lip+.09,0,.23)
   if(j%3===0||short){
@@ -123,7 +124,10 @@ function spire(b,t,index,j){
 export function districts(b,map){
   const {blocks,index}=map,random=dice(125+index)
   const supports=blocks.filter(p=>p.type==='ruin'||p.type==='pier'||p.type==='monolith')
-  const near=([u,v])=>supports.reduce((a,t)=>Math.hypot(t.x-u,t.z-v)<Math.hypot(a.x-u,a.z-v)?t:a)
+  const near=([u,v])=>{
+    v+=v<map.pass.slice?-map.pass.half:map.pass.half
+    return supports.reduce((a,t)=>Math.hypot(t.x-u,t.z-v)<Math.hypot(a.x-u,a.z-v)?t:a)
+  }
   const links=[
     [[[-13,49],[-18,27],'cloth'],[[-39,42],[-18,27],'cloth'],[[13,43],[27,34],'bridge'],
       [[27,34],[39,5],'bridge'],[[-24,-14],[-10,4],'cloth']],
@@ -134,6 +138,12 @@ export function districts(b,map){
     [[[14,52],[4,39],'bridge'],[[-44,24],[-9,31],'cloth'],[[19,6],[44,32],'bridge'],[[-18,-16],[-44,-29],'cloth']]
   ][index]
   const used=new Set()
+  for(const t of map.pass.routes){
+    const style=[['cloth','bridge'],['water','water'],['iron','iron'],['bridge','cloth']][index][t.high?0:1]
+    span(b,map,t.gate[0],t.gate[1],style)
+    waymarks(b,map,t)
+    watershed(b,map,t)
+  }
   for(const t of map.trails){
     const style=[['cloth','bridge'],['water','cloth'],['iron','iron'],['bridge','cloth']][index][t.high?0:1]
     span(b,map,t.gate[0],t.gate[1],style)

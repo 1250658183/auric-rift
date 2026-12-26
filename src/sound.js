@@ -117,6 +117,15 @@ export class Sound{
       this.pulse(e.kind==='help'?930:1440,880,.22,.09,false,pan,.088)
     }
     const atten=Number.isFinite(origin.x)?clamp(12/Math.max(1,dist(p,origin)),.12,1):1
+    if(e.type==='reprisal'&&dist(p,origin)<8){
+      this.pulse(1730,509,.37,.13)
+      this.pulse(1304,438,.34,.13,false,0,.29)
+    }
+    if(e.type==='discovered'){
+      const level=e.to===p.id?.18:.064
+      this.pulse(412,791,.214,level)
+      this.pulse(641,1080,.22,level*.71,false,0,.125)
+    }
     if(e.type==='mirrors'){
       this.pulse(3300,300,.41,.23,true,0)
       this.pulse(147,605,1.16,.22)

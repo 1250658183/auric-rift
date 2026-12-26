@@ -17,6 +17,10 @@ export function between(a,b,t){
   e.yaw=a.yaw+diff(a.yaw,b.yaw)*t
   if(a.pitch!==undefined)e.pitch=mix(a.pitch,b.pitch,t)
   if(a.phase){
+    if(a.post===4){
+      if(b.post===4)e.watch=mix(a.watch,b.watch,t)
+      if(t>=.5){e.post=b.post;e.exposed=b.exposed;e.victim=b.victim}
+    }
     if(a.phase===b.phase){
       e.progress=mix(a.progress,b.progress,t)
       if(b.beam&&t>=.5)e.beam=b.beam

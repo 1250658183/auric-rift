@@ -86,3 +86,47 @@ export function withHunt(route){
     }
   }
 }
+
+// Follow either branch using ordinary sight lines, aim and movement inputs.
+// In "both" the party shoots first on two maps, resupplies on one and
+// deliberately lets the alarm sound on the forge. In "split" two scouts
+// remain on each route until the lower pair have reached the spring.
+export function withPass(mode,fallback){
+  if(!mode)return fallback
+  if(!['both','high','low','split','seen'].includes(mode))throw Error('Unsupported PASS')
+  const progress=new Map()
+  return (s,p,n,perfect=false)=>{
+    const m=maps[s.zone],split=mode==='split'
+    const tactic=split?(p.slot%2?'low':'high'):mode==='both'?['high','low','seen','high'][m.index]:mode
+    const high=tactic!=='low',road=m.pass.routes[high?0:1]
+    const key=p.id+'@'+s.epoch+'@'+s.zone+'@'+s.run
+    let a=progress.get(key)
+    if(!s.travel?.includes(4)&&!(a&&!high&&s.site===4&&s.drops.some(d=>d.pass)))
+      return fallback(s,p,n,perfect)
+    if(!a){
+      a={i:0,path:road.path.slice(1).map(([x,z])=>({x,z}))};progress.set(key,a)
+    }
+    const c=pilot(s,p,n,perfect)
+    if(c.use)return c
+    const g=s.mobs.find(m=>m.hp&&m.post===4)
+    const w=g&&weak(g),eye=point(p,EYE)
+    if(high&&w&&dist(p,w)<82&&line(eye,w,m)){
+      c.yaw=angle(eye,w);c.pitch=Math.atan2(w.y-eye.y,dist(eye,w))
+      c.gun=2;c.dash=c.jump=c.skill=false
+      c.reload=!p.ammo[2];c.ads=true
+      a.aim??=s.t
+      const wait=tactic==='seen'?Infinity:24+p.slot*6
+      c.fire=c.held=!p.reload&&!c.reload&&s.t-a.aim>wait
+      c.f=c.r=0
+      return c
+    }
+    while(a.i<a.path.length-1&&dist(p,a.path[a.i])<(a.path[a.i].z===road.z?1.34:2.99))a.i++
+    const goal=a.path[a.i],gap=dist(p,goal)
+    if(!c.fire)c.yaw=angle(p,goal)
+    const heading=angle(p,toward(m,p,goal,n))-c.yaw
+    c.f=Math.cos(heading);c.r=Math.sin(heading)
+    c.dash=!p.dash&&gap>11
+    c.jump=false
+    return c
+  }
+}

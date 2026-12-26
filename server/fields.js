@@ -21,6 +21,29 @@ export function storm(room,e,p,n){
     drop(p.x+6*Math.sin(a),p.z-6*Math.cos(a),2.84,1.14)
   }
 }
+// A guardian can pinpoint sustained fire from one remote position. Track
+// each shooter separately, then lock the terrain, never the moving player.
+// The first successful break and a change of perch are always safe.
+export function reply(room,e,p){
+  const records=e.nests??=new Map()
+  let a=records.get(p.id)
+  if(p.hide||p.flight||dist(p,e)<38){
+    records.delete(p.id)
+    return
+  }
+  if(!a||dist(a,p)>3.18||room.time-a.last>1.57){
+    records.set(p.id,{x:p.x,z:p.z,first:room.time,last:room.time,next:a?.next||0})
+    return
+  }
+  a.last=room.time
+  if(room.time-a.first<.88||room.time<a.next||e.phase==='stun'||e.action==='eclipse')return
+  if(room.danger.some(h=>h.reply&&dist(h,p)<4.35))return
+  a.next=room.time+(room.hard?3.9:4.56)
+  const {x,z}=p,y=deck(room.map,x,z,p.y,.37)
+  const span=room.hard?1.25:1.43
+  room.danger.push({type:'storm',id:room.uid(),x,y,z,r:3.61,life:span,span,dmg:65,reply:1,to:p.id})
+  room.event('reprisal',{x,y,z,to:p.id})
+}
 export function fault(room,e,p,n){
   const a=angle(e,p)
   for(const offset of [-7.5,0,7.5]){
@@ -196,6 +219,10 @@ export function stepThreats(room){
     if(h.life>0)return true
     room.event(h.type==='line'?'eruption':'meteor',{...h,type:h.type==='line'?'eruption':'meteor'})
     for(const p of alive)if(victim(room,p,h)&&(h.type==='line'||Math.abs(h.y-p.y)<4.5))room.hurt(p,h.dmg,h)
+    if(h.reply===1){
+      h.life=h.span=.66;h.reply=2;h.dmg=54
+      return true
+    }
     return false
   })
   for(const e of echoes)pulse(room,e,true)

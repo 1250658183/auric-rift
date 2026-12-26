@@ -3,25 +3,31 @@ import {shared} from './materials.js'
 
 // Wind the roads around the actual landmarks. Bake distance to their centre
 // into the spare alpha channel so mobile GPUs do no curve work per fragment.
-function roads({w,d,index,points,trails},n,bits){
+function roads({w,d,index,points,trails,pass},n,bits,markings){
   const [p,a,b,c,k]=points.map(p=>[p.x,p.z])
   const paths=[
     [[[0,60],[-7,53],[-18,46],a],[[-1,61],[8,53],[20,39],[24,25],b],
       [a,[-17,34],[-3,28],[5,23],[12,16],b],[a,[-29,23],[-23,5],[-16,-9],c],
-      [b,[23,1],[12,-12],[1,-19],c],[c,[-8,-38],[1,-51],k]],
+      [b,[23,1],[12,-12],[1,-19],c]],
     [[[0,66],[6,58],[18,54],a],[[0,65],[-11,57],[-20,40],[-25,24],b],
       [a,[20,34],[11,29],[-3,19],[-16,14],b],[a,[29,20],[23,6],[16,-10],c],
-      [b,[-14,0],[-2,-10],[5,-21],c],[c,[6,-45],[-3,-55],k]],
+      [b,[-14,0],[-2,-10],[5,-21],c]],
     [[[0,72],[-7,62],[-16,50],a],[[0,72],[10,62],[21,43],[26,19],b],
       [a,[-16,40],[-1,29],[17,14],b],[a,[-25,23],[-21,8],[-24,-11],c],
-      [b,[20,-12],[7,-24],[-5,-30],c],[c,[-5,-51],[4,-66],k]],
+      [b,[20,-12],[7,-24],[-5,-30],c]],
     [[[0,77],[6,63],[18,58],a],[[0,77],[-6,65],[-19,48],[-25,21],b],
       [a,[16,33],[0,23],[-15,16],b],[a,[28,16],[20,-5],[10,-20],c],
-      [b,[-19,-7],[-10,-22],c],[c,[1,-55],[0,-67],k]]
+      [b,[-19,-7],[-10,-22],c]]
   ][index]
+  const anchors=new Set([p,a,b,c,k])
+  for(const route of paths)for(const node of route)if(!anchors.has(node))node[1]+=pass.half
   paths.push([[0,d],p,paths[0][0]],[k,[0,-d]])
+  for(const route of pass.routes)paths.push(route.path)
+  const {entry,exit,side,slice}=pass
+  paths.push([c,[-11*side,entry-8],[-10*side,slice],[-7*side,exit+9],k])
   for(const route of trails)paths.push(route.path)
-  const pen=9
+  const pen=9,sideField=new Int8Array(n*n)
+  let tint=0
   function stroke([x,z],[u,v]){
     const dx=u-x,dz=v-z,h=1/Math.max(.0001,dx*dx+dz*dz)
     const minX=Math.max(0,Math.floor((Math.min(x,u)+w-pen)*n/(w*2)))
@@ -32,11 +38,13 @@ function roads({w,d,index,points,trails},n,bits){
       const rx=((i+.5)/n*2-1)*w-x,rz=((j+.5)/n*2-1)*d-z
       const t=Math.min(1,Math.max(0,(rx*dx+rz*dz)*h)),k=(j*n+i)*4+3
       const distance=Math.sqrt((rx-dx*t)**2+(rz-dz*t)**2)
-      bits[k]=Math.min(bits[k],Math.round(255*distance/pen))
+      const ink=Math.round(255*distance/pen)
+      if(ink<bits[k]){bits[k]=ink;sideField[j*n+i]=tint}
     }
   }
   const cut=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]
   for(const path of paths){
+    tint=path===pass.routes[0].path?1:path===pass.routes[1].path?-1:0
     let last=path[0]
     for(let i=1;i<path.length-1;i++){
       const q=path[i],a=cut(path[i-1],q,.55),b=cut(q,path[i+1],.45)
@@ -48,10 +56,16 @@ function roads({w,d,index,points,trails},n,bits){
     }
     stroke(last,path.at(-1))
   }
+  // A signed metre-grid attribute preserves the route identity at forks
+  // without another texture lookup or any changes to the high-resolution edge.
+  for(let j=0;j<=d*2;j++)for(let i=0;i<=w*2;i++){
+    const u=Math.min(n-1,Math.floor(i*n/(w*2))),v=Math.min(n-1,Math.floor(j*n/(d*2)))
+    markings[j*(w*2+1)+i]=sideField[v*n+u]
+  }
 }
 // Bake broad contact shadows, lit recesses and a fallback sun shadow into a 512² field.
 // At full quality the third channel is ignored in favour of the live map.
-function floorField(map,light){
+function floorField(map,light,markings){
   const {w,d,blocks}=map
   const n=512,bits=new Uint8Array(n*n*4)
   const dx=-light.x/light.y,dz=-light.z/light.y
@@ -81,7 +95,7 @@ function floorField(map,light){
       if(Math.max(0,u-ex,v-ez)<Math.min(b.h,u+ex,v+ez))bits[k+2]=130
     }
   }
-  roads(map,n,bits)
+  roads(map,n,bits,markings)
   const texture=new T.DataTexture(bits,n,n)
   texture.minFilter=texture.magFilter=T.LinearFilter
   texture.needsUpdate=true
@@ -89,18 +103,23 @@ function floorField(map,light){
 }
 export function courtyard(root,map,{globals,light}){
   const {w,d}=map
-  const field=floorField(map,light.position)
+  const markings=new Float32Array(map.terrain.length)
+  const field=floorField(map,light.position,markings)
   const deck=new T.MeshPhongMaterial({specular:0x191114,shininess:23})
   deck.onBeforeCompile=s=>{
     Object.assign(s.uniforms,globals,{uMask:{value:field},uSize:{value:new T.Vector2(w,d)},
       uSites:{value:map.points.map(p=>new T.Vector2(p.x,p.z))}})
     s.vertexShader=`varying vec3 worldPoint;
+      attribute float road;
+      varying float route;
     `+s.vertexShader.replace('#include <begin_vertex>',`
       vec3 transformed=position;
+      route=road;
       worldPoint=(modelMatrix*vec4(position,1.)).xyz;
     `)
     s.fragmentShader=shared+`
       varying vec3 worldPoint;
+      varying float route;
       uniform sampler2D uMask;
       uniform vec2 uSize;
       uniform vec2 uSites[5];
@@ -185,6 +204,11 @@ export function courtyard(root,map,{globals,light}){
       float weather=clamp((1.-.83*dust)*(.79+.29*relief),0.,1.);
       vec3 mosaic=mix(stone,uTrim*vec3(.67,1.,1.)*(.42+.68*slab.g),inlay*weather);
       mosaic=mix(mosaic,uRim*(.48+.66*slab.g),metal*weather);
+      vec3 thread=route>0.?vec3(.83,.32,.026):vec3(.014,.48,.39);
+      float pathEdge=abs(route)*lane*band(stripes,0.,.216,soft);
+      float braid=band(abs(stripes),.12,.021,soft);
+      mosaic=mix(mosaic,thread*(.65+slab.g),pathEdge*(.94-.38*metal));
+      mosaic+=thread*braid*pathEdge*.37;
       float shallows=0.,foam=0.,coals=0.;
       vec2 current=vec2(0.);
       if(uIndex==1.){
@@ -237,6 +261,7 @@ export function courtyard(root,map,{globals,light}){
         outgoingLight+=shallows*(foam*vec3(.54,.89,.95)+.93*uSunTint*glitter+.24*skySample(glare)*graze);
       }
       outgoingLight+=coals*vec3(1.61,.23,.016);
+      outgoingLight+=thread*pathEdge*(.083+.24*braid+.12*metal);
       outgoingLight+=mask.g*uShine*(.045+.12*heat)*(.72+.28*sin(p.x+uTime*1.3));
       outgoingLight*=contact;
       vec3 indirectFloor=reflectedLight.indirectDiffuse;
@@ -246,6 +271,7 @@ export function courtyard(root,map,{globals,light}){
     `)
   }
   const surface=new T.PlaneGeometry(2*w,2*d,2*w,2*d)
+  surface.setAttribute('road',new T.BufferAttribute(markings,1))
   const position=surface.getAttribute('position')
   for(let i=0;i<position.count;i++)position.setZ(i,map.terrain[i])
   surface.computeVertexNormals()

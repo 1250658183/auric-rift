@@ -1,6 +1,6 @@
 import {ground,earthRay,deck} from './terrain.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=14
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=15
 export const guns=[
   {name:'风隼',type:'自动步枪',mag:30,period:.1,reload:1.42,dmg:26,crit:1.85,cone:.013,zoom:.71,pellets:1,color:'#6efbea'},
   {name:'熔脉',type:'裂焰霰弹',mag:7,period:.645,reload:1.84,dmg:22,crit:1.47,cone:.098,zoom:.85,pellets:11,color:'#ffb353'},

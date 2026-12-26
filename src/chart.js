@@ -68,7 +68,7 @@ export function chart(c,m,w,h,state,p){
     stroke(c,muted,1,-5,u+4,0,u-7,5,u+4,0,u+1,-5,u+4)
     label('北',0,u+font*.71,muted,font*.68)
   }
-  const spring=state.drops.some(a=>a.kind==='spring')
+  const spring=state.drops.some(a=>a.kind==='spring'&&!a.pass)
   stroke(c,gold,2.6,-W+margin,y+band*.5,-W+margin+font*1.27,y+band*.5)
   label(m.bridge.street+(spring?'  ·  风泉':'  ·  已补给'),-W+margin+font*1.82,y+band*.5,gold,font*.88,'left',W*.87)
   c.setLineDash([3.8,3.5])
@@ -106,6 +106,15 @@ export function chart(c,m,w,h,state,p){
     label(info,s,y0+font*.76,muted,font*.75,'center',gutter*.84)
     occupied.push([bell.x*k,near,7])
   }
+  function pass(road){
+    const side=Math.sign(road.x),a=road.x*k,b=road.z*k,s=side*(x+gutter*.55)
+    const color=road.high?'#ffd07b':aqua
+    const info=road.high?'先射弱点':state.drops.some(d=>d.pass)||state.group<4||state.group===4&&!state.travel.length?'全队风泉':'隐蔽通道'
+    stroke(c,color+'85',1,a,b,side*(x+gutter*.15),b)
+    label(road.name,s,b-font*.51,color,font*.92,'center',gutter*.8)
+    label(info,s,b+font*.76,muted,font*.75,'center',gutter*.84)
+    occupied.push([a,b,7])
+  }
   function site(i,u,v,color){
     const name=m.points[i].name,side=rows[i]
     const done=state.visited&1<<i,next=state.travel?.includes(i),current=i===state.site&&!state.travel?.length
@@ -137,5 +146,5 @@ export function chart(c,m,w,h,state,p){
       return
     }
   }
-  return {k,contours,site,ally,trail}
+  return {k,contours,site,ally,trail,pass}
 }

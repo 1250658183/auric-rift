@@ -127,6 +127,7 @@ try{
   const file=join(output,'gameplay.mp4'),music=join(output,'mix.pcm')
   if(movie){
     const names={entry:'曜门古道 · 伏击',fork:'选择进攻路线',flight:'风跃台 · 空中射击',fang:'赤獠 · 跃过震波',
+      vista:'鸣沙断层 · 分岔',spring:'镜湖滩 · 风泉补给',salvo:'铁砧脊 · 截击追踪弹',overpass:'月冠岭 · 先射胸核',
       hunt:'赤帆高地 · 猎钟响起',low:'落英溪 · 迎战刃卫',outlook:'炉顶矿道 · 俯瞰据点',
       sidestep:'西风集市 · 横移避开狙线',watch:'烈火工坊 · 弱点截击',
       wheel:'熔锋 · 跳过焚轮',quench:'熔锋 · 击破面甲',

@@ -1,5 +1,6 @@
 import {generateTerrain,ground} from './terrain.js'
 import {extendFlanks} from './flanks.js'
+import {stretch} from './pass.js'
 
 // Hand-laid outdoor expeditions. XZ half extents are in metres. Sites 1 and 2
 // can be taken in either order, with an unbroken playable flank between them.
@@ -63,8 +64,8 @@ function expedition(index,name,w,d,sites,path,cross,scenery){
   // Both launches use the same parabolic path over the skyline in reverse.
   // Keep this independent of the navigation mesh and the encounter RNG.
   const [first,second,ticks]=[
-    [[-27,46],[15,14],173],[[32,53],[-15,13],180],
-    [[-25,40],[24,-4],177],[[29,36],[-28,1],150]
+    [[-27,46],[15,14],173],[[32,53],[-15,13],182],
+    [[-25,40],[24,-4],177],[[29,36],[-28,1],186]
   ][index]
   map.pads=[first,second].map(([x,z],i)=>({x,y:ground(map,x,z),z,site:i+1,to:2-i,ticks}))
   for(const z of [lo+bridge.bank/2,hi-bridge.bank/2]){
@@ -84,14 +85,14 @@ function expedition(index,name,w,d,sites,path,cross,scenery){
     }
   }
   for(let z=d-11;z>-d+3;z-=16)for(let x=-w+7;x<w-2;x+=17)spawn(x,z)
-  return extendFlanks(map)
+  return stretch(extendFlanks(map))
 }
 export const maps=[
   expedition(0,'晨曦裂谷',46,94,[
     [0,73,'曜门古道'],[-23,36,'西风集市'],[25,14,'断桥水渠'],[-8,-25,'日轮山脊'],[1,-67,'苍牙巢穴']
   ],[[0,0],[.128,0],[.33,6.4],[.51,3.3],[.682,10.2],[.785,6.7],[1,6.7]],3.3,[
     [1,41,3.65,5.4,12.5,'monolith'],[-8.5,22,3.02,3.25,6.28,'rock'],[9.3,10.1,2.9,5.61,7.6,'ruin'],
-    [27,34,1.42,1.42,9,'pier'],[18.5,-9.1,2.93,4.3,7.6,'rock'],[-24,-14,2.7,3.8,5.7,'ruin'],[-1,-34,1.75,1.75,9.6,'pier']
+    [27,34,1.42,1.42,9,'pier'],[18.5,-9.1,2.93,4.3,7.6,'rock'],[-24,-14,2.7,3.8,5.7,'ruin'],[-6,-36,1.49,1.49,7.9,'pier']
   ]),
   expedition(1,'碧水花庭',52,102,[
     [0,81,'海风长廊'],[29,44,'白鹭浅滩'],[-26,9,'翡翠水院'],[13,-31,'悬瀑台'],[-3,-74,'澄海镜湖']

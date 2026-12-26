@@ -10,6 +10,7 @@ import {EYE,aim,tip} from '../shared/rules.js'
 import {stepEnemy,stepThreats} from './ai.js'
 import {separate} from './fields.js'
 import {mirrors} from './prism.js'
+import {reveal,vigil,wake,intercept} from './pass.js'
 import {shoot,ability} from './arsenal.js'
 import {placeLookouts,patrol,counterPosition} from './outpost.js'
 
@@ -102,7 +103,7 @@ export class Run{
     this.wave(0)
     this.event('zone',{zone:this.zone})
   }
-  wave(site=0,by){
+  wave(site=0,by,opening){
     this.site=site;this.group++;this.travel=[]
     this.response=null
     const n=Math.max(1,this.online.length)
@@ -113,8 +114,14 @@ export class Run{
     this.fallen=0;this.total=this.enemies.filter(e=>e.hp&&!e.post).length
     this.queue=[];this.next=0;this.nextSpawn=this.time
     if(site===4){
-      this.spawn(boss,false,here)
       this.bossStage=1
+      if(lookout){
+        // The party can change while the guardian is still on lookout.
+        // Lock its strength at first contact, before applying the hit.
+        lookout.hp=lookout.max=this.health(boss,false)
+        wake(this,lookout,by,opening)
+      }
+      else this.spawn(boss,false,here)
       this.queue=Array.from({length:Math.ceil(n/2)},(_,j)=>j%2?'wing':'guard')
       this.nextSpawn+=2
     }else{
@@ -134,7 +141,7 @@ export class Run{
         this.queue.push(kind)
       }
     }
-    if(lookout){
+    if(lookout&&site!==4){
       // The sentry is a member of the garrison. Preserve the wave budget,
       // both marksmen and the elite reserved near the end of the queue.
       const i=this.queue.findIndex((kind,j)=>kind==='guard'&&j<4)
@@ -149,12 +156,13 @@ export class Run{
       }
     }
     this.total+=this.queue.length
-    this.event('wave',{index:this.group,site,by,answer:this.response?true:undefined})
+    this.event('wave',{index:this.group,site,by,opening,answer:this.response?true:undefined})
   }
   depart(){
     const list=this.group===1?[1,2]:this.group===2?[(this.visited&2)?2:1]:this.group===3?[3]:[4]
     this.travel=list;this.patrol=false
     this.next=0;this.fallen=this.total=0
+    if(list[0]===4)reveal(this)
     this.event('travel',{goals:list})
   }
   journey(){
@@ -165,6 +173,10 @@ export class Run{
     }
     placeLookouts(this)
     if(d<(site===4?27:18.5)){this.wave(site);return}
+    if(site===4&&!this.patrol&&lead&&lead.z<=this.map.pass.entry+6){
+      this.patrol=true
+      if(d>88)intercept(this,lead)
+    }
     if(!this.patrol&&d<47&&site!==4&&lead){
       this.patrol=true
       const to=this.map.points[site],a=angle(lead,to)
@@ -197,11 +209,15 @@ export class Run{
     }
     return spot||goal
   }
-  spawn(kind,elite,spot){
+  health(kind,elite){
     const n=Math.max(1,this.online.length),king=kind===boss,b=king?guardians[this.zone]:beasts[kind]
-    spot??=this.spawnPoint(kind)
     const factor=king?[0,1,2.24,3.62,5.06][n]*(1+this.act*.093):(1+.19*this.act+.16*(n-1))
-    const max=Math.round(b.hp*factor*(elite?2.04:1)*(this.hard?1.35:1))
+    return Math.round(b.hp*factor*(elite?2.04:1)*(this.hard?1.35:1))
+  }
+  spawn(kind,elite,spot){
+    const king=kind===boss,b=king?guardians[this.zone]:beasts[kind]
+    spot??=this.spawnPoint(kind)
+    const max=this.health(kind,elite)
     const hover=b.kind==='wing'?3.35:kind==='wing'?1.7:kind==='ray'?2.46:kind==='hawk'?2.62:0
     const base=ground(this.map,spot.x,spot.z)
     const nearest=this.alive.sort((p,q)=>dist(p,spot)-dist(q,spot))[0]||{x:0,z:20}
@@ -328,7 +344,7 @@ export class Run{
           q.dash=0;q.skill=0;q.reload=0
           q.ammo=q.ammo.map((_,j)=>cap(q,j))
         }
-        d.life=0;this.event('loot',{id:p.id,kind:d.kind})
+        d.life=0;this.event('loot',{id:p.id,kind:d.kind,pass:d.pass})
         continue
       }
       if(d.kind==='core'){
@@ -429,7 +445,8 @@ export class Run{
     // trigger a wipe while waiting for the death animation to finish.
     const defeated=this.site===4&&!this.enemies.some(e=>e.hp&&e.kind===boss)
     for(const e of this.enemies){
-      if(e.post&&e.hp)patrol(e,this)
+      if(e.post===4&&e.hp)vigil(e,this)
+      else if(e.post&&e.hp)patrol(e,this)
       else if(!defeated||!e.hp)stepEnemy(e,this)
     }
     if(!defeated)stepThreats(this)
@@ -511,7 +528,7 @@ export class Run{
         beam:e.phase==='wind'&&e.action==='lance'?e.beam:undefined,
         landing:e.phase==='wind'||!e.contact?e.landing:undefined,
         disruption:channeling(e)?(e.stress||0)/eclipseLimit(e):forging(e)?(e.stress||0)/wheelLimit(e):undefined,
-        duration:e.duration,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined})),
+        duration:e.duration,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined,watch:e.watch,exposed:e.exposed})),
       shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
   }
 }

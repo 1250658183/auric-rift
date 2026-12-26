@@ -30,9 +30,10 @@ console.table(trials)
 // Once a teammate has drawn out the guardian, a player may stay all the
 // way back on a trail. Verify that no new firing position is a safe pocket.
 const outer=[]
-for(const m of maps)for(const t of m.trails){
+for(const m of maps)for(const t of [...m.trails,...m.pass.routes]){
   const samples=[],initial=[]
-  const points=[t.path[2],t.path[5],t.path[7],[t.x,t.bell.z],[t.side*(m.w-.4),m.d-.4]]
+  const points=t.bell?[t.path[2],t.path[5],t.path[7],[t.x,t.bell.z],[t.side*(m.w-.4),m.d-.4]]:
+    [t.path[1],t.path[3],[t.x,t.z],t.path.at(-3),[t.mast.x,t.mast.z+t.mast.d+1]]
   for(const [x,z] of points){
     const run=new Run('BACKLINE',true,442),p=run.join('scout',0)
     run.start();run.act=m.index;run.begin();run.group=4;run.visited=15

@@ -18,6 +18,7 @@ const source=`
 import * as T from 'three'
 import {maps,ground} from './shared/maps.js'
 import {createWorld,warmWorldAssets} from './src/world.js'
+import {finishTextures} from './src/textures.js'
 import {Cinema} from './src/cinema.js'
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
 renderer.setSize(innerWidth,innerHeight)
@@ -36,7 +37,7 @@ const scene=new T.Scene()
 const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info')
 window.gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)
 let env,current
-window.loaded=warmWorldAssets()
+window.loaded=warmWorldAssets().then(async ready=>{await finishTextures();return ready})
 window.construct=i=>{
   env?.dispose()
   const now=performance.now()
@@ -69,6 +70,13 @@ window.pose=async view=>{
     look:[0,1.58,5,0,.36],west:[-w+3,1.58,1,Math.PI*.5,.04]
   }
   points.overlook=[0,34,d-28,0,-.391]
+  const {pass}=current
+  const [h,l]=pass.routes,goal=current.points[4]
+  points.split=[current.points[3].x,1.59,current.points[3].z,0,-.028]
+  points.bird=[0,57,pass.entry+8,0,-.828]
+  points.high=[h.x,1.59,h.z,Math.atan2(h.x-goal.x,h.z-goal.z),-.18]
+  points.low=[l.x,1.59,l.z,Math.atan2(l.x-goal.x,l.z-goal.z),.145]
+  points.cross=[h.x,1.59,h.z,Math.atan2(h.x-l.x,h.z-l.z),-.284]
   for(const t of current.trails){
     const id=t.high?'ridge':'gully'
     const goal=current.points[t.site]
@@ -134,7 +142,7 @@ try{
     const path=new URL(route.request().url()).pathname
     if(path==='/')return route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><body style="margin:0"><script type="module" src="entry.js"></script>'})
     if(path==='/entry.js')return route.fulfill({body:Buffer.from(contents),contentType:'text/javascript'})
-    if(!fallback&&/^\/(metal|stone|sky)\.webp$/.test(path))return route.fulfill({body:readFileSync('media'+path),contentType:'image/webp'})
+    if(!fallback&&/^\/(metal|stone|sky)(-start)?\.webp$/.test(path))return route.fulfill({body:readFileSync('media'+path),contentType:'image/webp'})
     return route.fulfill({status:204})
   })
   await page.goto('http://localhost:18431/')

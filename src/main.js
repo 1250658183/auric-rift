@@ -288,11 +288,15 @@ class Game{
       }else this.audio.event(e,incoming,own)
       if(e.type==='wave'&&e.index>1){
         const title=guardians[s.zone]
-        if(e.site===4)announce(title.name,title.lesson,2300)
+        if(e.site===4)announce(title.name,e.opening==='ambush'?'先手破招 · 首领额外损失 4% 生命':
+          e.opening?'追踪弹齐射 · 击落或侧闪':title.lesson,e.opening?1500:2300)
         else announce(maps[s.zone].points[e.site].name,e.answer?'敌方狙击手出现，注意红色狙线':e.by?'哨兵示警，守卫正在赶来':e.index%2===0?'击败精英，夺取增伤核心':'清剿巡逻守卫',1250)
       }
       if(e.type==='reinforce')toast('另一侧哨兵加入战斗',1600)
-      if(e.type==='travel')announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+maps[s.zone].points[e.goals[0]].name,1800)
+      if(e.type==='travel'){
+        if(e.goals[0]===4)announce(maps[s.zone].pass.name,'金旗远射　青旗补给　中路直达',1900)
+        else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+maps[s.zone].points[e.goals[0]].name,1800)
+      }
       if(e.type==='loot'&&e.kind==='core')toast('太阳核心 · 全队伤害提高',1600)
       if(e.type==='loot'&&e.kind==='spring')toast('风泉 · 全队弹匣已满，技能与冲刺就绪',2100)
       if(e.type==='hunt'){

@@ -13,7 +13,7 @@ export const secondsLeft=(s,e)=>(1-e.progress)*moves.eclipse.wind/moveRate(s.bos
 export function shadows(map,e){
   const result=[]
   for(const b of map.blocks){
-    if(b.h<3.4||b.type==='palm'||dist(b,e)>52)continue
+    if(b.h<3.4||b.type==='palm'||dist(b,e)>(map.pass?138:52))continue
     const dx=b.x-e.x,dz=b.z-e.z
     const side=Math.max(Math.abs(dx)/(b.w+1.06),Math.abs(dz)/(b.d+1.06))
     if(side<.1)continue

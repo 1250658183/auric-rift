@@ -110,7 +110,8 @@ test('pillars intercept flight, the blast respects height, cover and the bridge 
     Object.assign(b,{x:pier.x,z:pier.z-pier.d-3,y:p.y+1.8,phase:'strike',progress:.15,action:'strafe',contact:0})
     feather(room,b,p)
     assert.ok(!room.danger.length)
-    const x=map.bridge.x,z=0,y=map.bridge.y,under=ground(map,x,z)
+    const x=map.bridge.x,z=(map.bridge.lo+map.bridge.hi)/2,y=map.bridge.y,under=ground(map,x,z)
+    assert.ok(y-under>3.2)
     const top={x,y,z,r:2.74},below={...top,y:under}
     assert.ok(burnsFeet(top,top,map)&&burnsFeet(below,below,map))
     assert.ok(!burnsFeet(top,below,map)&&!burnsFeet(below,top,map))

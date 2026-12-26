@@ -9,8 +9,8 @@ import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {PROTOCOL} from '../shared/rules.js'
 import {preferred} from './pilot.js'
-import {withHunt} from './trail-pilot.js'
-const hunt=process.env.HUNT||'',pilot=withHunt(hunt)
+import {withPass,withHunt} from './trail-pilot.js'
+const hunt=process.env.HUNT||'',pilot=withPass(process.env.PASS,withHunt(hunt))
 
 const base='http://127.0.0.1:'+(+process.env.PORT||18430)+'/rift/'
 const out=process.env.OUT||'proof/tour',quality=process.env.QUALITY||'ultra'
@@ -21,13 +21,13 @@ const launchControl=process.env.FLIGHT_CONTROL,mobile=launchControl==='touch'||!
 const source=readFileSync('src/main.js','utf8')
 const entry=source.replace(/new Game\(\)\s*$/, `
 import {preferred} from '../tests/pilot.js'
-import {withHunt,chooseTrail} from '../tests/trail-pilot.js'
+import {withPass,withHunt,chooseTrail} from '../tests/trail-pilot.js'
 import {warmNavigation} from '../server/nav.js'
 import {RADIUS,dist as watchDistance} from '../shared/rules.js'
 // The real browser client doesn't navigate for the player. Build the test
 // pilot's route graphs before sampling the renderer, keeping every frame.
 if(!${!!process.env.COLD_PILOT})for(const map of maps)warmNavigation(map,[RADIUS])
-const huntRoute=${JSON.stringify(hunt)},pilot=withHunt(huntRoute)
+const huntRoute=${JSON.stringify(hunt)},pilot=withPass(${JSON.stringify(process.env.PASS||'')},withHunt(huntRoute))
 const app=window.app=new Game()
 const stall=window.stall={queued:0,updates:0,effects:0,shots:0,held:0,draws:0}
 if(window.stallMs){
@@ -161,6 +161,7 @@ const trace=window.timeline=[]
 const sweep=window.sweep={warn:0,live:0,maxMs:0,peakDisruption:0,prompts:0,draw:0}
 const passes=window.passes={present:0,bank:0,feather:0,peak:0,maxMs:0,warnings:0}
 const lenses=window.lenses={present:0,locked:0,peak:0,maxMs:0,draw:0,nan:0}
+const ranges=window.ranges={zones:[],ticks:0,exposed:0,exposedFrames:0,maxMs:0,replies:0,hidden:0,errors:0}
 if(window.inspectFrames){
   // Attribute major frame stalls to the asset or command that preceded them.
   function watch(host,name,limit=5){
@@ -193,6 +194,18 @@ app.frame=now=>{
     info.autoReset=false
     if(prior&&stage===tag){
       const gap=now-prior
+      const guard=s.mobs.find(e=>e.post===4)
+      if(guard){
+        if(!ranges.zones.includes(s.zone))ranges.zones.push(s.zone)
+        ranges.ticks++
+        ranges.maxMs=Math.max(ranges.maxMs,+gap.toFixed(1))
+        if(guard.exposed){
+          ranges.exposed++
+          if(app.view.ui.warning?.includes('首领警觉')||app.view.ui.warning?.includes('队友暴露'))ranges.exposedFrames++
+        }else if(guard.watch>0)ranges.hidden++
+        if(!Number.isFinite(guard.watch)||guard.watch<0||guard.watch>1)ranges.errors++
+      }
+      if(s.hazards.some(q=>q.reply))ranges.replies++
       const birds=s.mobs.filter(e=>e.kind==='hawk'&&e.hp)
       if(birds.length)passes.present++
       if(birds.some(e=>e.phase==='strike'))passes.bank++
@@ -380,7 +393,14 @@ try{
   console.log('Mirrors',lenses)
   assert.equal(lenses.nan,0)
   if(lenses.present>2)assert.ok(lenses.draw>0)
-  const report={quality,width,height,players,shots,result,summary,errors,crossings,hunts,sweep,passes,lenses}
+  const ranges=await p.evaluate(()=>window.ranges)
+  console.log('Ranges',ranges)
+  assert.equal(ranges.errors,0)
+  if(!duration&&process.env.PASS&&result?.state==='won'){
+    assert.equal(ranges.zones.length,4)
+    assert.ok(ranges.exposedFrames>0)
+  }
+  const report={quality,width,height,players,shots,result,summary,errors,crossings,hunts,sweep,passes,lenses,ranges}
   if(process.env.STALL_MS){
     const s=report.stall=await p.evaluate(()=>window.stall)
     console.log('Stall',JSON.stringify(s))

@@ -10,6 +10,10 @@ import {ringCue} from '../src/dodge.js'
 import {pilot} from './pilot.js'
 
 export const chapters=[
+  {id:'vista',zone:0,duration:4.28,still:[.09,.66,1.25,1.68,2.25,2.63,3.12,3.82,4.15],hero:0,pass:'vista'},
+  {id:'spring',zone:1,duration:4.13,still:[.12,.67,1.25,1.74,2.07,2.58,3.02,3.67,4.02],hero:0,pass:'low'},
+  {id:'salvo',zone:2,duration:6.62,still:[.18,.76,1.33,2.02,2.47,3.01,3.76,4.12,4.66,5.02,5.54,6.31],hero:0,pass:'seen'},
+  {id:'overpass',zone:3,duration:6.24,still:[.09,.46,.85,1.18,1.45,1.55,2,2.42,2.96,3.34,3.84,4.28,4.65,4.95,5.49,6.03],hero:2,pass:'shot'},
   {id:'entry',zone:0,duration:4.7,still:[.9,2.2,3.8],hero:0},
   {id:'fork',zone:0,duration:4.4,still:[.56,1.73,3.6],hero:0,travel:true},
   {id:'hunt',zone:0,duration:7.36,still:[.15,1.17,1.83,2.42,3.16,3.93,4.61,5.38,6.5,7.2],hero:0,trail:0},
@@ -88,6 +92,27 @@ export function simulate(ch,fps=30){
     }
   }
   let king
+  const approach=map.pass.routes[ch.pass==='low'?1:0]
+  if(ch.pass){
+    game.enemies=[];game.queue=[];game.group=4;game.site=3;game.visited=15
+    if(ch.pass==='vista'){
+      move(p,c.x,c.z,.02)
+      p.pitch=.06
+    }else if(ch.pass==='low'){
+      const [x,z]=approach.path[approach.path.findIndex(v=>v[1]===approach.z)-2]
+      move(p,x,z)
+      p.yaw=angle(p,approach)+.29
+      p.ammo[0]=4;p.skill=9;p.dash=4
+    }else{
+      if(ch.pass==='seen')move(p,-16,-80)
+      else move(p,approach.x,approach.z)
+      p.yaw=angle(p,k)-.27;p.pitch=-.09
+    }
+    p.rank=zone*2
+    game.depart();king=game.enemies[0]
+    if(ch.pass==='seen')king.watch=.56
+    game.patrol=ch.pass!=='vista'
+  }
   if(ch.hawk){
     move(p,0,map.d-11)
     game.enemies=[];game.queue=[];game.total=1
@@ -145,7 +170,45 @@ export function simulate(ch,fps=30){
     const time=i/60
     let yaw=p.yaw,pitch=p.pitch,fire=false,ads=false,f=0,r=0,jump=false,dash=false,skill=false
     const eye=point(p,EYE)
-    if(ch.hawk){
+    if(ch.pass){
+      view.update(1/60)
+      if(ch.pass==='vista'||ch.pass==='low'){
+        const vista=ch.pass==='vista'
+        const dest=vista?{x:27,z:-11}:p.z>approach.z+3?approach:{x:25,z:approach.z-19}
+        const a=angle(p,dest),turn=clamp((time-.41)/1.55,0,1)
+        const delta=diff(p.yaw,vista?-.11+1.18*turn*turn*(3-2*turn):a)
+        yaw+=clamp(.11*delta,-.039,.039)
+        if(vista&&time>2.74)yaw+=(.48-yaw)*.153
+        const slope=vista?.066+.056*Math.cos(2.05*time)+clamp(time-2.72,0,1)*.19:clamp(-.19+.19*(time-2.19),-.18,.12)
+        pitch+=(slope-pitch)*.11
+        const speed=vista?clamp(time*.64,.14,1):1
+        f=Math.cos(a-yaw)*speed;r=Math.sin(a-yaw)*speed
+        dash=vista&&i===137
+      }else{
+        const shot=ch.pass==='shot'
+        const orb=game.projectiles.filter(b=>b.seek&&dist(b,p)<29).sort((a,b)=>dist(a,p)-dist(b,p))[0]
+        const w=orb||weak(king),a=angle(eye,w),elev=Math.atan2(w.y-eye.y,dist(eye,w))
+        if(!i){bearing=p.yaw;tilt=p.pitch}
+        bearing+=clamp(diff(bearing,a)*(time<.48?.066:.37),-.078,.078)
+        tilt+=clamp((elev-tilt)*.241,-.044,.044)
+        yaw=bearing+view.x;pitch=tilt+view.y
+        ads=shot?time>.59&&time<3.36:time>1.34&&time<2.65
+        fire=shot?i===88||i===144||i===199:!!orb&&dist(p,orb)<23||time>4.11
+        if(shot){
+          const turn=clamp((time-3.98)/.76,0,1),back=clamp((time-5.52)/.72,0,1)
+          yaw-=1.5*(turn*turn*(3-2*turn)-back*back*(3-2*back))
+          if(time>3.56&&time<6.24)pitch-=.156*Math.sin((time-3.56)*Math.PI/2.68)
+          r=time>3.82&&time<4.46?1:time>4.6&&time<5.64?.96:0
+          f=time>5.67?.92:time>4.48?-.72:0
+          jump=i===264
+          dash=i===243
+        }else{
+          r=time<1.02?-.87:time<3.75?.42:time>5.37?-.86:0
+          f=time>1.02&&time<3.81?.88:0
+          dash=!!orb&&dist(orb,p)<4.5||i===382
+        }
+      }
+    }else if(ch.hawk){
       const bird=game.enemies.find(m=>m.hp&&m.kind==='hawk')
       view.update(1/60)
       if(bird){

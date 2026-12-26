@@ -7,6 +7,7 @@ import {chart} from './chart.js'
 import {approaching} from './dodge.js'
 import {openHunt,nearbyBell} from '../shared/bells.js'
 import {prismWidth,prismReach,prismCharge} from '../shared/prism.js'
+import {firstShotRange} from '../shared/pass.js'
 const PI=Math.PI,TAU=PI*2
 const v=new T.Vector3()
 const ink='#09121e',amber='#ffd686',aqua='#72fbea',white='#fff9ed',violet='#eab7ff'
@@ -104,7 +105,7 @@ export class Overlay{
     for(const i of state.travel||[]){
       if(i===p.flight)continue // the destination already appears in the flight hint
       const pt=map.points[i],color=i===4?'#ffad7d':amber
-      if(ads>.32&&state.mobs.some(e=>e.post===i&&e.hp&&dist(p,e)<=74&&
+      if((ads>.32||i===4)&&state.mobs.some(e=>e.post===i&&e.hp&&dist(p,e)<=(i===4?104:74)&&
         project(weak(e))&&line(point(p,EYE),weak(e),map)))continue
       const a=diff(p.yaw,angle(p,pt)),range=Math.round(dist(p,pt))
       const marker=project(point(pt,6.8))
@@ -120,6 +121,18 @@ export class Overlay{
       text(c,range+' m',u,j+(small?18:22),white)
       c.beginPath();c.moveTo(u-6,j+(small?27:38));c.lineTo(u,j+(small?32:43));c.lineTo(u+6,j+(small?27:38))
       c.lineWidth=2;c.strokeStyle=color;c.stroke()
+    }
+    if(state.travel?.includes(4)&&ads<.26)for(const r of map.pass.routes){
+      const d=dist(p,r)
+      if(d<13||d>77||p.z<map.pass.slice-1)continue
+      const [a,b]=r.gate,{mast}=r
+      const flag=p.z>mast.z+6?{x:mast.x,y:mast.top+3.45,z:mast.z}:
+        {x:(a.x+b.x)*.5,z:a.z,y:Math.max(a.top,b.top)+4.6}
+      const aim=project(flag)
+      if(!aim||!line(point(p,EYE),flag,map))continue
+      const name=r.name+' · '+(r.high?'远射':state.drops.some(d=>d.pass)?'补给':'隐蔽')
+      const pt=slot(name,aim[0],aim[1]-clamp(1.32*h/d,19,51))
+      if(pt)text(c,name,...pt,r.high?amber:aqua)
     }
     let solids
     for(const m of state.hazards)if(m.type==='prism'&&m.facets){
@@ -213,9 +226,12 @@ export class Overlay{
         // Draw sentries only through real lines of sight. The world marker
         // floats above a moving target without occluding the head.
         const d=dist(e,p)
-        if(!front||d>74||!line(point(p,EYE),weak(e),map))continue
+        if(!front||d>(isBoss?104:74)||!line(point(p,EYE),weak(e),map))continue
         if(!state.travel?.includes(e.post))continue
-        const label=ads>.32?'哨兵 · 命中开战':'哨兵 · '+Math.round(d)+' m'
+        const form=guardian(e)
+        const label=isBoss?
+          (ads>.32&&d>=firstShotRange?'先射'+form.spot+' · 破招':form.name.split(' · ')[1]+' · '+Math.round(d)+' m'):
+          ads>.32?'哨兵 · 命中开战':'哨兵 · '+Math.round(d)+' m'
         const pin=project(point(e,height+.47))
         if(pin){
           const at=slot(label,pin[0],pin[1]-18)
@@ -288,7 +304,10 @@ export class Overlay{
       if(item.kind==='spring'){
         if(dist(item,p)>30||!line(point(p,EYE),point(item,1.35),maps[state.zone]))continue
         const pt=project(point(item,2.31))
-        if(pt&&Math.hypot(pt[0]-x,pt[1]-y)>54)text(c,'✧ 风泉 · 全队补给',...pt,aqua)
+        if(pt&&Math.hypot(pt[0]-x,pt[1]-y)>54&&ads<.3){
+          const label='✧ 风泉 · 全队补给',at=slot(label,...pt)
+          if(at)text(c,label,...at,aqua)
+        }
         continue
       }
       if(item.kind!=='core')continue
@@ -419,6 +438,17 @@ export class Overlay{
       }
       c.restore()
     }
+    if(full||state.travel?.includes(4))for(const road of m.pass.routes){
+      const color=road.high?'#ffd07b':'#5afbe5'
+      c.save()
+      c.strokeStyle=color+(state.travel?.includes(4)?'de':'71')
+      c.lineWidth=full?2.3:1.8
+      c.beginPath()
+      for(const [x,z] of road.path)c.lineTo(x*k,z*k)
+      c.stroke()
+      if(full)sheet.pass(road)
+      c.restore()
+    }
     const bridge=m.bridge
     if(bridge){
       c.fillStyle='#daa84e95'
@@ -428,8 +458,8 @@ export class Overlay{
         const x=(bridge.x+s*bridge.w)*k
         c.beginPath();c.moveTo(x,bridge.lo*k);c.lineTo(x,bridge.hi*k);c.stroke()
       }
-      const u=bridge.x*k,v=(bridge.lo+bridge.hi)*.5*k
-      if(state.drops.some(item=>item.kind==='spring')){
+      for(const item of state.drops)if(item.kind==='spring'){
+        const u=item.x*k,v=item.z*k
         c.save();c.translate(u,v);c.rotate(PI*.25)
         c.fillStyle=ink;c.fillRect(-5,-5,10,10)
         c.strokeStyle=aqua;c.lineWidth=1.6;c.strokeRect(-4,-4,8,8)

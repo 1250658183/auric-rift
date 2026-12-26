@@ -41,7 +41,7 @@ function chooseAttack(e,d,visible,room){
   if((wanted==='leap'||wanted==='rush')&&d>22)return 'seek'
   return wanted
 }
-function prepare(e,p,action,room){
+export function prepare(e,p,action,room){
   e.action=action;e.pattern++;e.side*=-1;e.victim=p.id;e.stress=0
   if(e.kind==='titan'){
     e.steadfast=e.pattern===1||!!e.guardNext

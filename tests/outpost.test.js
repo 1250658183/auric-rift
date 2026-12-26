@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
 import {ability,harm,shoot} from '../server/arsenal.js'
 import {placeLookouts,patrol,tracks} from '../server/outpost.js'
-import {dist,angle,free,line,point,EYE,IDLE} from '../shared/rules.js'
+import {dist,angle,free,line,point,EYE,IDLE,guns} from '../shared/rules.js'
 import {maps,ground} from '../shared/maps.js'
 import {weak,sight} from '../shared/target.js'
 
@@ -42,6 +42,36 @@ function finish(room,preserve){
 }
 for(const m of maps){
   const [upper,lower]=m.trails
+  test(m.name+' starts ranged contact only with the centre pellet or a direct rail hit',()=>{
+    for(const gun of [1,2]){
+      const room=setup(m),[p]=room.players
+      room.step(new Map())
+      const e=room.enemies.find(q=>q.post===upper.site)
+      stand(p,m,upper.x,upper.z);p.gun=gun
+      aim(p,e)
+      const spot=weak(e),eye=point(p,EYE)
+      assert.equal(sight(p,room.enemies,m).id,e.id)
+      if(gun===1){
+        const g=guns[gun],theta=(g.pellets-1)*2.4
+        p.yaw-=Math.cos(theta)*g.cone
+        p.pitch-=Math.sin(theta)*g.cone
+        assert.notEqual(sight(p,room.enemies,m).id,e.id)
+      }else{
+        // A star lies on the same sight line. Piercing it still leaves
+        // the passive guard behind it at rest.
+        const t=.39
+        room.projectiles.push({x:eye.x+(spot.x-eye.x)*t,y:eye.y+(spot.y-eye.y)*t,z:eye.z+(spot.z-eye.z)*t,
+          seek:p.id,vx:0,vy:0,vz:0})
+      }
+      shoot(room,p,{n:1})
+      if(gun===2)assert.equal(room.projectiles.length,0)
+      assert.equal(e.hp,e.max)
+      assert.equal(room.group,1)
+      aim(p,e);shoot(room,p,{n:2})
+      assert.equal(room.site,upper.site)
+      assert.ok(e.hp<e.max)
+    }
+  })
   test(upper.name+' offers a critical hit for the full patrol and '+lower.name+' keeps low cover',()=>{
     for(const t of [upper,lower]){
       const room=setup(m),p=room.players[0]

@@ -11,6 +11,7 @@ import {channeling,covered,secondsLeft} from '../shared/eclipse.js'
 import {forging} from '../shared/wheel.js'
 import {burnsFeet} from '../shared/feather.js'
 import {inCut,cutLeft} from '../shared/prism.js'
+import {noticeTime,passRoad,firstShotRange} from '../shared/pass.js'
 export const $=id=>document.getElementById(id)
 export const show=(id,yes=true)=>$(id).hidden=!yes
 export const html=(id,v)=>{const el=$(id);if(el._last!==v){el.innerHTML=v;el._last=v}}
@@ -31,7 +32,8 @@ export function toast(message,life=2500){
 }
 export function hud(g,p){
   const s=g.state,m=maps[s.zone],stats=g.opts.stats
-  const boss=s.mobs.find(e=>e.kind==='titan'&&e.hp)
+  const boss=s.mobs.find(e=>e.kind==='titan'&&e.hp&&!e.post)
+  const lookout=s.mobs.find(e=>e.post===4&&e.hp),road=passRoad(m,p)
   const lenses=s.hazards.filter(a=>a.type==='prism'&&a.facets)
   const ownLens=lenses.find(q=>q.to===p.id)
   const cuts=lenses.filter(q=>q.locked&&inCut(q,p,m))
@@ -39,12 +41,13 @@ export function hud(g,p){
   const sun=channeling(boss),safe=sun&&covered(m,boss,p)
   const remain=Math.max(0,s.total-s.fallen)
   const upper=onBridge(m,p.x,p.z,p.y,.37),route=sideRoute(m,p)
-  const place=p.flight?'风跃中':upper?m.bridge.street:route?.name
+  const place=p.flight?'风跃中':upper?m.bridge.street:road?.name||route?.name
   txt('location',('0'+(s.act+1))+'　'+m.name+(place?' · '+place:''))
   const walking=s.travel?.length
   const leader=s.hunt&&s.mobs.find(e=>e.id===s.hunt.leader&&e.hp)
   const core=huntCore(s)
-  const goal=walking&&leader?'猎钟 · 讨伐'+(leader.kind==='ray'?'精英逐光鳐':'精英刃卫'):
+  const goal=lookout?'接近'+m.points[4].name+'　'+Math.round(dist(p,lookout))+' m':
+    walking&&leader?'猎钟 · 讨伐'+(leader.kind==='ray'?'精英逐光鳐':'精英刃卫'):
     walking&&core?'太阳核心 · '+Math.round(dist(p,core))+' 米　'+Math.ceil(core.life)+' 秒':
     walking?s.travel.length>1?'任选一路，依次清剿':'前往'+m.points[s.travel[0]].name:
     s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
@@ -85,6 +88,9 @@ export function hud(g,p){
     pad?'风跃台　'+(touch?'点按跳跃':'按空格')+'飞往'+m.points[pad.to].name:
     p.reload?'换弹　'+Math.max(.1,p.reload).toFixed(1)+'s':
     p.flight?'飞往'+m.points[p.flight].name+'　可瞄准射击、冲刺闪避':
+    lookout&&dist(p,lookout)>firstShotRange?(p.ads?'':road?.high?'先射'+guardians[s.zone].spot+'　打断首领齐射':
+      road?(s.drops.some(d=>d.pass)?'靠近青色风泉　全队补给':'沿低路接近首领'):
+      '金旗高路可远射　青旗低路有补给　中路直达'):
     bell?'射击钟心　挑战'+(bell.high?'远程精英':'近战精英')+'，夺取太阳核心':
     walking&&leader?'击败猎钟精英，拾取太阳核心':
     walking&&core?'靠近金色核心　全队基础伤害 +9.5%':
@@ -124,12 +130,18 @@ export function hud(g,p){
   const action=cue&&(cue.stage==='jump'||cue.stage==='dash')
   const alert=$('alert')
   const remainSun=sun?Math.max(0,secondsLeft(s,boss)-(g.ping||0)/1000):0
+  const sight=lookout?.exposed&&lookout.watch>0&&lookout.victim
+  const warning=sight&&Math.max(0,(1-lookout.watch)*noticeTime(s.hard)-(g.ping||0)/1000).toFixed(1)
   if(action&&!alert.classList.contains('react'))g.audio?.action('vault')
-  alert.classList.toggle('react',!!action||!!cut)
-  alert.classList.toggle('shelter',!!safe&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember)
+  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply)
+  const concealed=lookout?.watch>0&&!lookout.exposed
+  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember)
   txt('alert',!p.hp?'':action?cue.stage==='dash'?(touch?'立即冲刺':'Shift　立即冲刺'):(touch?'现在起跳':'空格　现在起跳'):
     cut?(cuts.length>1?'交叉光带　':'闪出红带　')+Math.max(0,cutLeft(cut)-(g.ping||0)/1000).toFixed(1)+' s':
-    sniper?'狙线锁定　横移！':pinned?'扑击锁定　变向或侧闪':brand?'远离队友　'+brand.life.toFixed(1)+' s':lane?'离开光带':danger?'天坠　撤离':
+    sight?(sight===p.id?'首领警觉':'队友暴露')+'　'+warning+' s':concealed?'已脱离视线':
+    sniper?'狙线锁定　横移！':pinned?'扑击锁定　变向或侧闪':brand?'远离队友　'+brand.life.toFixed(1)+' s':
+    danger?.reply?(danger.reply===1?'阵地暴露　移出红圈':'余震　离开红圈')+'　'+Math.max(0,danger.life-(g.ping||0)/1000).toFixed(1)+' s':
+    lane?'离开光带':danger?'天坠　撤离':
     cue?.feather?'掠火　离开红圈　'+cue.t.toFixed(1)+' s':ember?'掠火　保持移动':
     gold?(gold.spent?'金弹锁定　立即变向':'优先击落金弹'):
     sun?(safe?'已遮蔽　':'躲到柱后　')+remainSun.toFixed(1)+' s':track?'击落追踪弹':

@@ -6,6 +6,7 @@ import {performance} from 'node:perf_hooks'
 import {maps,ground} from '../shared/maps.js'
 import {beasts,DT,dist,free,HZ,line,point,RADIUS,slide} from '../shared/rules.js'
 import {waypoint} from '../server/nav.js'
+import {guardians} from '../shared/guardians.js'
 
 const out='/private/tmp/auric-balance'
 mkdirSync(out,{recursive:true})
@@ -31,10 +32,17 @@ function positions(map){
     holds.push({name:side+' bell',x:t.bell.x,z:t.bell.z})
     holds.push({name:side+' rim',x:t.side*(map.w-space),z:t.z})
   }
+  for(const road of map.pass.routes){
+    for(const [i,[x,z]] of road.path.slice(1,-1).entries()){
+      holds.push({name:road.name+' approach '+i,x,z})
+    }
+    for(const pillar of [...road.gate,road.mast])
+      holds.push({name:road.name+' cover',x:pillar.x,z:pillar.z+pillar.d+space})
+  }
   return holds.filter(p=>free(p.x,p.z,RADIUS,map)).map(p=>({...p,y:ground(map,p.x,p.z)}))
 }
 function follow(map,kind,spawn,hold){
-  const {r,speed,h}=beasts[kind]
+  const {r,speed,h}=kind==='titan'?guardians[map.index]:beasts[kind]
   const body={...map.spawns[spawn]}
   let dest=null,elapsed=0
   const limit=(dist(body,hold)*1.7+18)/speed

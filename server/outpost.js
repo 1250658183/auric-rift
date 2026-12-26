@@ -1,5 +1,5 @@
 import {DT,angle,clamp,diff,dist,point,EYE,line,free} from '../shared/rules.js'
-import {ground} from '../shared/maps.js'
+import {maps,ground} from '../shared/maps.js'
 
 // These small foot patrols belong to the two outposts. They share the
 // existing guard rig and ordinary bullet collision with hostile guards.
@@ -9,7 +9,7 @@ export const tracks=[
   [null,[43,44,d,-d],[-40,9,1,0]],
   [null,[-41,42,0,1],[38,-1,1,0]],
   [null,[39,46,0,1],[-31,-14,1,0]]
-]
+].map((pair,i)=>pair.map(t=>t&&[t[0],t[1]+maps[i].pass.half,t[2],t[3]]))
 export function placeLookouts(room){
   if(room.group!==1||room.posted)return
   room.posted=true

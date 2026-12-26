@@ -104,9 +104,11 @@ export function workshop(index,root,high) {
             sampleColor=mix(sampleColor,albedo(tile,worn),.67);
           }
         }
-        if(tile>8.5&&tile<9.5){
+        if(tile>8.5&&tile<9.5||tile>11.5&&tile<13.5){
           vec3 cloth=albedo(2.,tool.xy);
-          sampleColor=mix(cloth.rrr*vec3(.036,1.07,1.24),cloth,smoothstep(.043,.15,cloth.g));
+          vec3 dye=tile>12.5?vec3(.017,1.89,1.58):tile>11.5?vec3(3.64,1.36,.03):vec3(.036,1.07,1.24);
+          vec3 brocade=tile>11.5?vec3(2.38,2.07,1.78)*cloth:cloth;
+          sampleColor=mix(cloth.rrr*dye,brocade,smoothstep(.043,.15,cloth.g));
         }
         diffuseColor.rgb*=sampleColor;
       `)
@@ -136,7 +138,7 @@ export function workshop(index,root,high) {
             +(line*.59+edge*.53)*(.063+diffuseColor.rgb)*(.48+roughness);
           if(tile>5.5)outgoingLight+=uSunTint*(.063+.32*line+.33*edge)*(.46+roughness);
           outgoingLight+=uSunTint*pow(max(0.,dot(ray,uSunDir)),32.)*(.14+diffuseColor.rgb);
-        }else if(tile>9.5){
+        }else if(tile>9.5&&tile<11.5){
           float flow=uTime*(tile<10.5?.49:.24);
           float a=fract(tool.x*11.+sin(tool.y*13.-flow*9.)*.056);
           float froth=cloudy(vec2(tool.x*9.,tool.y*2.1-flow));
@@ -158,6 +160,7 @@ export function workshop(index,root,high) {
           // Warm rim on the edges that face the light and cool ambient contrast near the deck.
           float edge=smoothstep(.25,1.,fres)*max(0.,dot(worldNorm,uSunDir)+.08);
           outgoingLight+=edge*edge*uSunTint*.21;
+          if(tile>11.5)outgoingLight+=.23*diffuseColor.rgb;
           if(tile< -1.5){
             float light=smoothstep(.37,.98,dot(-viewDir,uSunDir));
             outgoingLight+=diffuseColor.rgb*uSunTint*(.13+.47*light);

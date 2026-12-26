@@ -328,6 +328,7 @@ export class Effects{
       }
     }
     for(const site of state.travel||[]){
+      if(site===4&&state.mobs.some(m=>m.post===4&&m.hp))continue
       const pt=map.points[site],color=site===4?FIRE:GLOW
       const h=13.8+.55*Math.sin(t*2)
       this.rays.put(v.set(pt.x,pt.y+h*.5,pt.z),.136,h,.136,color,2.15)
@@ -387,7 +388,12 @@ export class Effects{
       if(m.elite){
         v.set(m.x,base+.062,m.z);circle(v,1.14,GLOW,.88)
       }
-      if(m.post&&state.travel?.includes(m.post)){
+      if(m.post===4){
+        const pin=weak(m),c=m.exposed?FIRE:GLOW
+        const pulse=.5+.5*Math.sin(t*(4+13*m.watch))
+        glow(pin,1.01+.24*pulse,c,.39+.14*pulse)
+        circle(v.set(m.x,base+.1,m.z),2.24+.28*pulse,c,.94)
+      }else if(m.post&&state.travel?.includes(m.post)){
         const y=base+2.61+.073*Math.sin(t*4+m.seed)
         this.stars.put(v.set(m.x,y,m.z),.112,.19,.112,GLOW,1.84)
         glow(v,.66,GLOW,.57)
@@ -562,7 +568,22 @@ export class Effects{
         circle(v.set(m.x,m.y+.15,m.z),.53+4.35*k,GLOW,2.15)
         glow(v.set(m.x,m.y+.28,m.z),4.74,FIRE,1.72-k)
       }else if(m.type==='line')warn(m.x,m.z,m.r,1-m.life/m.span,pi,m.yaw,m.len)
-      else warn(m.x,m.z,m.r,1-m.life/(m.span||1.22),pi,0,0,m.y,4.5)
+      else{
+        warn(m.x,m.z,m.r,1-m.life/(m.span||1.22),pi,0,0,m.y,4.5)
+        if(m.reply){
+          for(let j=0;j<8;j++){
+            const theta=pi*j*.25
+            const x=m.x+m.r*Math.sin(theta),z=m.z+m.r*Math.cos(theta)
+            const y=deck(map,x,z,m.y,.37)+.12
+            const top={x,y:y+.57+m.life*.52,z}
+            this.line({x,y,z},top,.05,FIRE,1.84)
+            this.stars.put(top,.067,.124,.067,GLOW,1.79)
+          }
+          const beam={x:m.x,y:m.y+1.55+(m.life/m.span)*10.1,z:m.z}
+          this.line(beam,point(beam,4.7),.17,GLOW,2)
+          glow(beam,1.78,FIRE,1.2)
+        }
+      }
     }
     for(let i=count;i<this.marks.length;i++)this.marks[i].visible=false
     for(const d of state.shots){

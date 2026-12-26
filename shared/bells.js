@@ -5,7 +5,8 @@ export function openHunt(s){
   return !s.hunt&&s.phase==='play'&&s.site!==4&&(s.group>=2||!!s.travel?.length)
 }
 export function sideRoute(m,p){
-  return m.trails?.find(t=>p.x*t.side>m.heart&&Math.abs(p.z)<m.d*.68)
+  const shift=m.pass?.half??0
+  return m.trails?.find(t=>p.x*t.side>m.heart&&Math.abs(p.z-shift)<(m.d-shift)*.68)
 }
 export function huntCore(s){
   if(s.hunt)return s.drops.find(d=>d.kind==='core'&&d.mob===s.hunt.leader&&d.life>0)

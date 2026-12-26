@@ -8,7 +8,9 @@ import {bellHit,nearbyBell} from '../shared/bells.js'
 import {ring} from './hunt.js'
 import {engage} from './outpost.js'
 import {firstLens} from '../shared/prism.js'
+import {firstShotRange} from '../shared/pass.js'
 import {chip} from './prism.js'
+import {reply} from './fields.js'
 const center=e=>point(e,torsoHeight(e))
 // Ranged perks and explosions have a finite vertical reach, including when
 // the shooter is riding twenty metres above the target.
@@ -18,9 +20,13 @@ const restore=(p,h,s)=>{p.hp=Math.min(lifeMax(p),p.hp+h);p.sh=Math.min(shieldMax
 
 export function harm(room,p,e,amount,critical=false,source='gun'){
   if(!e.hp)return
+  let ambush=false
   if(e.post){
     if(source!=='gun')return
-    engage(room,e,p)
+    if(e.post===4){
+      ambush=critical&&range(point(p,EYE),weak(e))>=firstShotRange
+      room.wave(4,p.id,ambush?'ambush':'alert')
+    }else engage(room,e,p)
   }
   const distance=range(point(p,1.2),center(e)),direct=source==='gun'
   let multiplier=1+.095*(p.rank||0)
@@ -43,9 +49,9 @@ export function harm(room,p,e,amount,critical=false,source='gun'){
       multiplier*=1+.5*p.mods[9]
     e.tag={t:room.time+1.8,p:p.id,g:p.gun}
   }
-  const dealt=Math.min(e.hp,Math.round(amount*multiplier))
+  const dealt=Math.min(e.hp,Math.round(amount*multiplier+(ambush?e.max*.04:0)))
   e.hp-=dealt;p.damage+=dealt;e.aggro=p.id;e.until=room.time+1
-  let stun=false
+  let stun=ambush
   if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
     e.stress=(e.stress||0)+dealt
     const threshold=channeling(e)?eclipseLimit(e):forging(e)?wheelLimit(e):e.kind==='titan'?e.max*.049:e.max*(e.kind==='hawk'?.215:.27)
@@ -56,6 +62,7 @@ export function harm(room,p,e,amount,critical=false,source='gun'){
       e.stress=0;stun=true;change(e,'stun',e.kind==='titan'?1.23:.7);p.breaks++
     }
   }
+  if(direct&&e.kind==='titan'&&e.hp)reply(room,e,p)
   const pos=critical?weak(e):center(e)
   room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill:!e.hp,stun,pos,source})
   if(e.hp)return
@@ -145,13 +152,19 @@ export function shoot(room,p,c){
     if(!i)end=tip(o,dir,length)
     const e=room.enemies.find(e=>e.id===id&&e.hp>0)
     if(!e)continue
+    // Opening a distant encounter is a deliberate centre hit. A pellet
+    // beside the reticle, a penetrator exiting a different target or a
+    // round used to destroy an orb must not pull an untouched outpost.
+    if(e.post&&(i&&!hits.has(e)||!i&&intercepted))continue
     const dmg=g.dmg*(p.gun===1?Math.min(1,(choke?24:12)/Math.max(1,length)):1)*(choke?1.15:1)
     const a=hits.get(e)||{d:0,critical:false}
-    a.d+=dmg;a.critical||=critical;hits.set(e,a)
+    a.d+=dmg
+    if(!e.post||!i)a.critical||=critical
+    hits.set(e,a)
     // The rail weapon can pass through one target, never a piece of cover.
     if(p.gun===2){
       const b=cast(o,dir,room.map,targets,id)
-      const other=room.enemies.find(f=>f.id===b.id&&f.hp)
+      const other=room.enemies.find(f=>f.id===b.id&&f.hp&&!f.post)
       if(other)hits.set(other,{d:g.dmg*.8,critical:b.critical})
       if(other)end=tip(o,dir,b.length)
     }
