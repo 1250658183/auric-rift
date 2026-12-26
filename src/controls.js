@@ -1,0 +1,159 @@
+import {clamp} from '../shared/rules.js'
+import {Kick} from './motion.js'
+export const touch=matchMedia('(pointer:coarse)').matches
+export class Controls{
+  constructor(game){
+    this.game=game;this.touches=new Map();this.kick=new Kick()
+    this.reset()
+    const play=document.getElementById('play')
+    document.body.classList.toggle('touch',touch)
+    addEventListener('keydown',e=>this.key(e))
+    addEventListener('keyup',e=>{
+      this.held[e.code]=false
+      if(e.code==='Tab')game.opts.map=false
+    })
+    addEventListener('contextmenu',e=>e.preventDefault())
+    addEventListener('blur',()=>{
+      this.reset()
+      if(game.active()&&game.state.solo)game.pause()
+    })
+    addEventListener('wheel',e=>{
+      if(!game.active()||performance.now()<(this.scroll||0))return
+      this.scroll=performance.now()+135
+      game.gun=(game.gun+(e.deltaY<0?2:1))%3
+    },{passive:true})
+    document.addEventListener('pointerlockchange',()=>{
+      if(this.locked){
+        this.failed=false;this.capture=true
+        const m=game.menu
+        if(m.mode&&!['loading','ready'].includes(m.mode)&&!(m.mode==='forge'&&m.choosing))this.release()
+      }else if(this.capture){
+        this.capture=false
+        if(game.active())game.pause()
+      }
+    })
+    document.addEventListener('pointerlockerror',()=>this.failed=true)
+    document.addEventListener('mousemove',e=>{
+      if((this.locked||this.drag)&&game.active())this.look(e.movementX,e.movementY)
+    })
+    document.addEventListener('mousedown',e=>{
+      if(touch||!game.active()||e.target.closest('button,#panel'))return
+      if(e.button===1){e.preventDefault();this.mark();return}
+      if(!this.failed&&!this.locked)this.lock()
+      if(e.button===0)this.tap.fire=this.held.fire=true
+      if(e.button===2)this.held.ads=true
+      this.drag=true
+    })
+    document.addEventListener('mouseup',e=>{
+      if(e.button===0)this.held.fire=false
+      if(e.button===2)this.held.ads=false
+      this.drag=!!(this.held.fire||this.held.ads)
+    })
+    play.addEventListener('pointerdown',e=>{
+      if(e.pointerType!=='touch'||!game.active()||e.target.closest('#menu'))return
+      const key=e.target.closest('[data-key]')?.dataset.key||
+        (e.target.closest('#stick')?'move':e.clientX>innerWidth-120&&e.clientY<130?'Tab':'look')
+      this.touches.set(e.pointerId,{key,x:e.clientX,y:e.clientY})
+      play.setPointerCapture(e.pointerId)
+      if(key==='Tab')game.opts.map=true
+      if(key==='mark')this.mark()
+      else if(key==='swap')game.gun=(game.gun+1)%3
+      else if(key==='ads')this.held.ads=!this.held.ads
+      else this.held[key]=this.tap[key]=true
+    })
+    play.addEventListener('pointermove',e=>{
+      const p=this.touches.get(e.pointerId)
+      if(!p)return
+      const x=e.clientX-p.x,y=e.clientY-p.y
+      if(p.key==='move'){
+        const length=Math.max(33,Math.hypot(x,y))
+        this.x=x/length;this.y=y/length
+        document.querySelector('#stick i').style.transform='translate('+this.x*30+'px,'+this.y*30+'px)'
+      }else if(['look','fire'].includes(p.key)){
+        this.look(x,y);p.x=e.clientX;p.y=e.clientY
+      }
+    })
+    const release=e=>{
+      const p=this.touches.get(e.pointerId);if(!p)return
+      if(p.key!=='ads')this.held[p.key]=false
+      if(p.key==='Tab')game.opts.map=false
+      if(p.key==='move'){this.x=this.y=0;document.querySelector('#stick i').style.transform=''}
+      this.touches.delete(e.pointerId)
+    }
+    for(const name of ['pointerup','pointercancel','lostpointercapture'])play.addEventListener(name,release)
+  }
+  get locked(){return !!document.pointerLockElement}
+  reset(){
+    this.kick.reset()
+    this.held={};this.tap={};this.x=this.y=0;this.drag=false;this.touches.clear()
+    document.querySelector('#stick i').style.transform=''
+    this.game.opts.map=false
+  }
+  lock(){
+    if(touch||this.locked)return
+    try{document.documentElement.requestPointerLock()?.catch(()=>this.failed=true)}
+    catch{this.failed=true}
+  }
+  release(){
+    this.capture=false
+    if(this.locked)document.exitPointerLock()
+    this.reset()
+  }
+  look(x,y){
+    const g=this.game,k=g.opts.sensitivity*.01*(touch?.0054:.00205)*(this.held.ads?.63:1)
+    g.yaw+=x*k
+    g.pitch=clamp(g.pitch-y*k,-1.48,1.48)
+  }
+  update(dt){
+    this.kick.update(dt)
+    const h=this.held
+    if(!touch&&!this.locked){
+      const hor=(h.ArrowRight?1:0)-(h.ArrowLeft?1:0)
+      const ver=(h.ArrowDown?1:0)-(h.ArrowUp?1:0)
+      if(hor||ver)this.look(hor*1210*dt,ver*715*dt)
+    }
+  }
+  get yaw(){return this.game.yaw+this.kick.x}
+  get pitch(){return clamp(this.game.pitch+this.kick.y,-1.48,1.48)}
+  mark(){
+    const g=this.game
+    if(g.active()&&!g.state.solo)g.send({type:'mark',epoch:g.state.epoch,yaw:this.yaw,pitch:this.pitch,at:g.view.aimTick})
+  }
+  key(e){
+    const g=this.game
+    if(e.code==='Tab'&&g.active())e.preventDefault()
+    if(e.repeat||e.isComposing)return
+    if(e.code==='Escape'){
+      if(g.active())g.pause();else g.menu.back()
+      return
+    }
+    if(e.target.tagName==='INPUT')return
+    if(e.code==='KeyM')g.menu.mute()
+    if(e.code==='F3'){e.preventDefault();g.opts.stats=!g.opts.stats;g.save()}
+    if(g.menu.mode==='forge'){
+      if(/^Key[ZXC]$/.test(e.code))g.menu.engrave('ZXC'.indexOf(e.code.at(-1)))
+      if(/^Digit[123]$/.test(e.code))g.menu.highlight(+e.code.at(-1)-1)
+      if(e.code==='Enter'){e.preventDefault();g.menu.pick()}
+      return
+    }
+    if(!g.active())return
+    if(e.code==='KeyQ')this.mark()
+    if(e.code==='KeyL'&&!this.locked)this.lock()
+    this.held[e.code]=true
+    if(e.code==='Tab')g.opts.map=true
+    if(/^Digit[123]$/.test(e.code))g.gun=+e.code.at(-1)-1
+    const tap={Space:'jump',KeyR:'reload',ShiftLeft:'dash',ShiftRight:'dash',KeyF:'skill'}[e.code]
+    if(tap){e.preventDefault();this.tap[tap]=true}
+  }
+  command(n){
+    const {held:h,tap:t,game:g}=this
+    const c={n,yaw:this.yaw,pitch:this.pitch,gun:g.gun,
+      f:clamp((h.KeyW?1:0)-(h.KeyS?1:0)-this.y,-1,1),r:clamp((h.KeyD?1:0)-(h.KeyA?1:0)+this.x,-1,1)}
+    if(h.fire||t.fire){c.fire=true;c.held=!!h.fire&&!t.fire;c.at=g.view.aimTick}
+    if(h.ads)c.ads=true
+    if(h.KeyE||h.use)c.use=true
+    for(const key of ['dash','jump','reload','skill'])if(t[key])c[key]=true
+    this.tap={}
+    return c
+  }
+}

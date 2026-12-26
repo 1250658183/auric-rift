@@ -1,0 +1,522 @@
+import {maps,ground} from '../shared/maps.js'
+import {deck} from '../shared/terrain.js'
+import {guardians} from '../shared/guardians.js'
+import {channeling,eclipseLimit} from '../shared/eclipse.js'
+import {forging,wheelLimit} from '../shared/wheel.js'
+import {advanceFlap} from '../shared/flightpose.js'
+import {DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,FIRE,SWAP,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free} from '../shared/rules.js'
+import {target,between,cast,weak} from '../shared/target.js'
+import {EYE,aim,tip} from '../shared/rules.js'
+import {stepEnemy,stepThreats} from './ai.js'
+import {separate} from './fields.js'
+import {mirrors} from './prism.js'
+import {shoot,ability} from './arsenal.js'
+import {placeLookouts,patrol,counterPosition} from './outpost.js'
+
+const boss='titan'
+export function rng(seed){
+  return ()=>{seed=Math.imul(seed,1664525)+1013904223|0;return (seed>>>0)/4294967296}
+}
+export class Run{
+  constructor(code,solo=false,seed=Date.now()){
+    this.code=code;this.solo=solo;this.rand=rng(seed);this.players=[]
+    this.host=0;this.phase='lobby';this.run=0;this.t=0;this.time=0
+    this.counter=0;this.events=[];this.resetScene()
+  }
+  get map(){return maps[this.zone]}
+  get online(){return this.players.filter(p=>p.online)}
+  get alive(){return this.players.filter(p=>p.online&&p.hp>0)}
+  uid(){return ++this.counter}
+  event(type,body={}){this.events.push({type,...body})}
+  resetScene(){
+    this.enemies=[];this.projectiles=[];this.danger=[];this.history=[];this.drops=[]
+    this.queue=[];this.fallen=0;this.total=0;this.group=0;this.next=0;this.nextSpawn=0
+    this.bossStage=0;this.paused=false;this.left=0;this.readyAge=0;this.cleared=false
+    this.signals=[];this.site=0;this.visited=0;this.travel=[];this.patrol=false;this.hunt=null;this.posted=false;this.response=null
+  }
+  player(p){
+    Object.assign(p,{hp:0,sh:0,rank:0,gun:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
+      casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
+      runes:0,blueprints:[],etch:null,bursts:0,series:0,focusId:0,focusUntil:0})
+    place(p,this.map,p.slot)
+  }
+  join(name,hero){
+    const slot=[0,1,2,3].find(i=>!this.players.some(p=>p.slot===i))
+    if(slot===undefined||this.solo&&this.players.length)return
+    const p={name,id:this.uid(),slot,hero,online:true}
+    this.players.push(p)
+    if(!this.host)this.host=p.id
+    if(this.phase!=='lobby'){
+      this.player(p);p.inv=4
+      const peers=this.players.filter(b=>b!==p&&b.mods)
+      p.rank=Math.max(0,...peers.map(b=>b.rank))
+      // Arrivals should not be six upgrades behind friends on the boss.
+      const guide=peers.find(b=>b.online&&b.hp&&!b.air)||
+        peers.find(b=>b.online&&b.hp)||peers.find(b=>b.online)||peers[0]
+      if(guide){
+        p.mods=[...guide.mods];p.runes=guide.runes
+        place(p,this.map,p.slot);p.inv=4
+        this.arrive(p,guide)
+      }
+      if(this.phase==='forge')this.offer(p)
+    }
+    return p
+  }
+  arrive(p,guide){
+    // Join the living party on solid ground. If every guide is airborne,
+    // rendezvous beside the destination disc, clear of the landing path.
+    const m=this.map,pad=guide.flight&&m.pads[guide.flight-1],home=pad||guide
+    const yaw=pad?angle(home,m.points[pad.site]):guide.yaw
+    const floor=guide.air&&!pad?deck(m,home.x,home.z,home.y):home.y
+    let fallback
+    for(const distance of [2.6,3.65,1.4,0])for(let i=0;i<(distance?16:1);i++){
+      const a=i*2.4+p.slot*.87
+      const x=home.x+Math.sin(a)*distance,z=home.z+Math.cos(a)*distance
+      const y=deck(m,x,z,floor),candidate={x,y,z,yaw}
+      if(!free(x,z,.52,m,y)||Math.abs(y-floor)>2.6||
+        !line({x:home.x,y:floor+1.18,z:home.z},point(candidate,1.18),m))continue
+      fallback??=candidate
+      if(this.players.some(q=>q!==p&&q.online&&dist(q,candidate)<1))continue
+      if(this.enemies.some(e=>e.hp&&dist(e,candidate)<3.4))continue
+      if(this.danger.some(h=>(h.type==='storm'||h.type==='feather')&&dist(h,candidate)<h.r+1))continue
+      if(m.pads.some(a=>dist(a,candidate)<2))continue
+      Object.assign(p,candidate);return
+    }
+    if(fallback)Object.assign(p,fallback)
+  }
+  start(hard=false){
+    this.hard=hard;this.time=0;this.run++;this.act=0;this.zones=[0,1,2,3]
+    this.zone=0;this.events=[];this.revives=Math.ceil(this.online.length*.66)+(hard?0:1)
+    for(const p of this.players)this.player(p)
+    this.begin()
+  }
+  begin(){
+    this.resetScene()
+    this.zone=this.zones[this.act];this.phase='play'
+    const b=this.map.bridge
+    this.drops.push({kind:'spring',x:b.x,z:(b.lo+b.hi)/2,y:b.y,id:this.uid(),life:3600})
+    for(const p of this.players){
+      place(p,this.map,p.slot);p.choice=null;p.vote=null;p.options=[];p.blueprints=[];p.etch=null
+      p.prime=false
+    }
+    this.wave(0)
+    this.event('zone',{zone:this.zone})
+  }
+  wave(site=0,by){
+    this.site=site;this.group++;this.travel=[]
+    this.response=null
+    const n=Math.max(1,this.online.length)
+    const count=6+2*this.group+this.act*2+Math.ceil((n-1)*(3+this.group*.69))
+    const here=this.map.points[site]
+    const lookout=this.enemies.find(e=>e.post&&e.post===site&&e.hp)
+    if(lookout)lookout.post=0
+    this.fallen=0;this.total=this.enemies.filter(e=>e.hp&&!e.post).length
+    this.queue=[];this.next=0;this.nextSpawn=this.time
+    if(site===4){
+      this.spawn(boss,false,here)
+      this.bossStage=1
+      this.queue=Array.from({length:Math.ceil(n/2)},(_,j)=>j%2?'wing':'guard')
+      this.nextSpawn+=2
+    }else{
+      const pool=this.zone===1?['wing','guard','wing','hound','hound']:this.zone===2?['guard','hound','guard','wing']:['hound','guard','hound','wing']
+      for(let j=0;j<count;j++){
+        let kind=pool[Math.floor(this.rand()*pool.length)]
+        if(this.group===1&&j<4)kind=['guard','hound','wing','hound'][j]
+        // Long sight lines matter on the flanks. Substitute a marksman
+        // within the existing wave budget and keep the first fight gentle.
+        if((this.group>1||this.act>0)&&j===4)kind='ray'
+        if((this.hard||n>=3)&&this.group>1&&j===count-3)kind='ray'
+        // Mid-run flybys replace ground spawns, leaving the marksmen and
+        // guaranteed core carrier intact. Solo players get a later introduction.
+        if(j<count-4&&(j===6&&this.act>=(n===1?3:n===4?1:2)||
+          n===4&&this.act>=2&&j===13||n===3&&this.act===3&&j===13||
+          n===4&&this.act===3&&j===20))kind='hawk'
+        this.queue.push(kind)
+      }
+    }
+    if(lookout){
+      // The sentry is a member of the garrison. Preserve the wave budget,
+      // both marksmen and the elite reserved near the end of the queue.
+      const i=this.queue.findIndex((kind,j)=>kind==='guard'&&j<4)
+      this.queue.splice(Math.max(0,i),1)
+      const j=this.queue.indexOf('ray')
+      if(by&&j>=0){
+        const pos=counterPosition(this,lookout,this.alive.find(p=>p.id===by))
+        if(pos){
+          this.response={pos,by,until:this.time+1.12}
+          this.queue[j]=this.queue[0];this.queue[0]='ray'
+        }
+      }
+    }
+    this.total+=this.queue.length
+    this.event('wave',{index:this.group,site,by,answer:this.response?true:undefined})
+  }
+  depart(){
+    const list=this.group===1?[1,2]:this.group===2?[(this.visited&2)?2:1]:this.group===3?[3]:[4]
+    this.travel=list;this.patrol=false
+    this.next=0;this.fallen=this.total=0
+    this.event('travel',{goals:list})
+  }
+  journey(){
+    let d=Infinity,site=0,lead
+    for(const j of this.travel)for(const q of this.alive){
+      const distance=dist(q,this.map.points[j])
+      if(distance<d){d=distance;site=j;lead=q}
+    }
+    placeLookouts(this)
+    if(d<(site===4?27:18.5)){this.wave(site);return}
+    if(!this.patrol&&d<47&&site!==4&&lead){
+      this.patrol=true
+      const to=this.map.points[site],a=angle(lead,to)
+      for(let i=0;i<1+Math.ceil(this.online.length*.68);i++){
+        const side=(i%2?1:-1)*(i<2?8:13)
+        const v={x:lead.x+Math.sin(a)*17+Math.cos(a)*side,z:lead.z-Math.cos(a)*17+Math.sin(a)*side}
+        const safe=free(v.x,v.z,.92,this.map)&&this.alive.every(p=>dist(p,v)>7)
+        this.spawn(i%2?'wing':'hound',false,safe?v:undefined)
+      }
+    }
+  }
+  spawnPoint(kind,formation=0){
+    const living=this.alive
+    const goal=this.map.points[this.site]
+    const eligible=this.map.spawns
+    const active=this.enemies.filter(e=>e.hp)
+    let spot,best=-Infinity
+    const melee=kind==='hound'||kind==='guard'
+    const desired=(kind==='ray'?26:14)+this.rand()*9-(melee?formation*4.1:0)
+    for(const s of eligible){
+      let d=Infinity
+      for(const p of living)d=Math.min(d,dist(p,s))
+      let space=8
+      for(const m of active)space=Math.min(space,dist(m,s))
+      const lane=kind==='ray'&&d>18&&d<41&&living.some(p=>line(point(s,3.1),point(p,1.1),this.map))?8:0
+      const ready=formation>0&&d>9&&d<23&&living.some(p=>line(point(s,1.24),point(p,1.13),this.map))
+      const score=this.rand()*6-.82*Math.abs(d-desired)+space-(d<9?80:0)+(ready?formation*4:0)-
+        (space<3.2?30:0)-.186*Math.min(56,dist(goal,s))+lane
+      if(score>best){spot=s;best=score}
+    }
+    return spot||goal
+  }
+  spawn(kind,elite,spot){
+    const n=Math.max(1,this.online.length),king=kind===boss,b=king?guardians[this.zone]:beasts[kind]
+    spot??=this.spawnPoint(kind)
+    const factor=king?[0,1,2.24,3.62,5.06][n]*(1+this.act*.093):(1+.19*this.act+.16*(n-1))
+    const max=Math.round(b.hp*factor*(elite?2.04:1)*(this.hard?1.35:1))
+    const hover=b.kind==='wing'?3.35:kind==='wing'?1.7:kind==='ray'?2.46:kind==='hawk'?2.62:0
+    const base=ground(this.map,spot.x,spot.z)
+    const nearest=this.alive.sort((p,q)=>dist(p,spot)-dist(q,spot))[0]||{x:0,z:20}
+    const e={id:this.uid(),kind,elite,max,hp:max,x:spot.x,z:spot.z,y:base+hover,base,aspect:king?this.zone:undefined,
+      yaw:angle(spot,nearest),vx:0,vz:0,phase:'spawn',progress:0,duration:king?1.44:.62,
+      side:this.rand()<.5?-1:1,seed:Math.floor(this.rand()*65536),cool:.72,pattern:0,pathAt:0,action:'',victim:0}
+    if(kind==='hawk')advanceFlap(e,0)
+    this.enemies.push(e)
+    if(king)this.total++
+    return e
+  }
+  protect(king){
+    // A direct, destructible link to the king. Keep it in the same part of
+    // the arena, within the sight lines and out of the players' capsules.
+    const count=this.online.length>2?2:1
+    for(let i=0;i<count;i++){
+      const kind=(i+this.bossStage)%2?'wing':'guard'
+      let spot
+      for(let j=0;j<22;j++){
+        const a=king.yaw+(i?-1:1)*(1.05+j*2.4),d=6.5+j%5
+        const s={x:king.x+Math.sin(a)*d,z:king.z-Math.cos(a)*d,y:0}
+        s.y=ground(this.map,s.x,s.z)
+        if(free(s.x,s.z,beasts[kind].r,this.map)&&line(point(king,3),point(s,1.25),this.map)
+          &&this.enemies.every(q=>dist(q,s)>2)&&this.alive.every(p=>dist(p,s)>4)){spot=s;break}
+      }
+      const e=this.spawn(kind,false,spot)
+      e.link=true;e.max=e.hp=Math.ceil(e.max*1.86);this.total++
+    }
+    king.ward=this.enemies.filter(e=>e.link&&e.hp).length
+  }
+  targets(at){
+    const live=this.enemies.filter(e=>e.hp)
+    const h=this.history
+    if(!Number.isFinite(at)||!h.length)return live.map(target)
+    // At most 250ms, and only within the current room and scene.
+    const wanted=clamp(at,Math.max(this.t-15,h[0].t),this.t)
+    const i=h.findIndex(f=>f.t>=wanted)
+    if(i<0)return live.map(target)
+    const a=h[Math.max(i-1,0)],b=h[i],t=a===b?1:(wanted-a.t)/(b.t-a.t)
+    return live.map(e=>{
+      const right=b.poses.get(e.id)
+      return target(right?between(a.poses.get(e.id),right,t):e)
+    })
+  }
+  remember(){
+    const poses=new Map()
+    for(const e of this.enemies)if(e.hp)poses.set(e.id,pose(e))
+    this.history.push({t:this.t,poses})
+    // Immediate membership updates can arrive between the usual 20 Hz
+    // snapshots. Keep a full rewind window plus its interpolation anchor.
+    while(this.history.length>1&&this.history[1].t<=this.t-15)this.history.shift()
+  }
+  mark(p,yaw,pitch,at){
+    if(this.phase!=='play'||this.paused||this.wait||this.solo||p.signalAt>this.time)return
+    p.signalAt=this.time+1.2
+    const eye=point(p,EYE),dir=aim(yaw,pitch)
+    const hit=cast(eye,dir,this.map,this.targets(at))
+    const enemy=this.enemies.find(e=>e.id===hit.id&&e.hp)
+    const site=tip(eye,dir,Math.min(hit.length,24))
+    site.x=clamp(site.x,-this.map.w+.65,this.map.w-.65)
+    site.z=clamp(site.z,-this.map.d+.65,this.map.d-.65)
+    const floor=deck(this.map,site.x,site.z,site.y)
+    const a={by:p.id,until:this.time+5.6,kind:!p.hp?'help':enemy?'focus':'here',
+      mob:enemy&&p.hp?enemy.id:0,pos:!p.hp?point(p,1.24):enemy?weak(enemy):{...site,y:clamp(site.y,floor+.5,floor+3.5)}}
+    this.signals=this.signals.filter(s=>s.by!==p.id)
+    this.signals.push(a)
+    this.event('mark',{by:p.id,kind:a.kind,pos:a.pos})
+  }
+  followMarks(){
+    if(!this.signals.length)return
+    this.signals=this.signals.filter(s=>{
+      const author=this.players.find(q=>q.id===s.by&&q.online)
+      if(!author||this.time>s.until)return false
+      if(s.kind==='help')return !author.hp
+      if(!s.mob)return true
+      const mob=this.enemies.find(e=>e.hp&&e.id===s.mob)
+      if(!mob)return false
+      s.pos=weak(mob)
+      return true
+    })
+  }
+  hurt(p,amount,source){
+    if(!p.hp||p.inv>0)return
+    const dmg=Math.round(amount*(this.hard?1.28:1))
+    p.hp=Math.max(0,p.hp-Math.max(0,dmg-p.sh));p.sh=Math.max(0,p.sh-dmg)
+    p.healWait=4.18;p.inv=.19
+    this.event('hurt',{id:p.id,heading:angle(p,source),amount:dmg,hazard:source.type==='wheel'?'wheel':undefined})
+    if(!p.hp){
+      p.down=12;p.revive=0;p.reload=0;p.ads=false
+      if(!p.flight)p.vx=p.vz=0
+      this.event('down',{id:p.id})
+    }
+  }
+  revive(p,helper){
+    if(helper)helper.saves++
+    p.down=0;p.revive=0;p.hp=Math.ceil(lifeMax(p)*.67);p.sh=20;p.inv=2.75
+    this.event('revive',{id:p.id,by:helper?.id})
+  }
+  control(p,c){
+    if(c?.n)p.ack=c.n
+    if(!p.hp){
+      if(p.air)motor(p,IDLE,this.map)
+      return
+    }
+    const input=c||IDLE
+    const boosting=p.boost,flying=p.flight
+    motor(p,input,this.map)
+    if(!flying&&p.flight)this.event('launch',{by:p.id,pos:point(p),to:p.flight})
+    if(!boosting&&p.boost)this.event('dash',{id:p.id})
+    const healing=input.use&&rescueTarget(p,this.players,this.map)
+    if(healing){
+      healing.revive+=DT/1.34;healing.saved=true
+      if(healing.revive>=1)this.revive(healing,p)
+    }
+    if(input.skill)ability(this,p)
+    const f=cycle(p,healing?IDLE:input)
+    if(f&SWAP&&p.mods[8])p.prime=true
+    if(f&FIRE)shoot(this,p,c)
+    if(!p.healWait)p.sh=Math.min(shieldMax(p),p.sh+13*DT)
+    for(const d of this.drops)if(d.life>0&&dist(d,p)<2.3&&Math.abs(p.y-d.y)<2.8&&line(point(p,1.2),point(d,.55),this.map)){
+      if(d.kind==='spring'){
+        if(Math.abs(p.y-d.y)>2.1)continue
+        for(const q of this.alive){
+          q.dash=0;q.skill=0;q.reload=0
+          q.ammo=q.ammo.map((_,j)=>cap(q,j))
+        }
+        d.life=0;this.event('loot',{id:p.id,kind:d.kind})
+        continue
+      }
+      if(d.kind==='core'){
+        // Keep a reserved seat in sync while its player reconnects.
+        for(const q of this.players)q.rank++
+      }else if(p.hp>=lifeMax(p)&&p.sh>=shieldMax(p))continue
+      p.hp=Math.min(lifeMax(p),p.hp+32);p.sh=Math.min(shieldMax(p),p.sh+18)
+      d.life=0;this.event('loot',{id:p.id,kind:d.kind,mob:d.mob})
+    }
+  }
+  offer(p){
+    p.options=[]
+    p.etch=null
+    p.blueprints=this.cleared?[0,2,4].map(i=>{
+      const left=[i,i+1].filter(n=>!(p.runes&1<<n))
+      return left[Math.floor(this.rand()*left.length)]??-1
+    }):[]
+    const pool=boons.map((b,i)=>i).filter(i=>p.mods[i]<boons[i].max)
+    while(p.options.length<3&&pool.length)p.options.push(...pool.splice(Math.floor(this.rand()*pool.length),1))
+    p.choice=null;p.vote=null
+  }
+  forge(cleared){
+    this.phase='forge';this.cleared=cleared;this.left=32
+    for(const p of this.players){
+      if(!p.hp)this.revive(p)
+      this.offer(p)
+    }
+    if(cleared){
+      const missed=this.drops.filter(d=>d.kind==='core'&&d.life>0).length
+      for(const p of this.players)p.rank+=missed
+    }
+    this.projectiles=[];this.danger=[];this.signals=[]
+  }
+  choose(p,n,v,etch){
+    if(this.phase!=='forge'||p.choice!==null||!p.options.includes(n))return
+    p.choice=n;p.vote=v===2?2:1
+    p.etch=this.validRune(p,etch)
+  }
+  validRune(p,wanted){
+    if(!this.cleared)return null
+    if(Number.isInteger(wanted)&&wanted>=0&&p.blueprints.includes(wanted))return wanted
+    if(p.blueprints[p.gun]>=0)return p.blueprints[p.gun]
+    return p.blueprints.find(i=>i>=0)??null
+  }
+  advance(){
+    for(const p of this.players){
+      const n=p.choice??p.options[0]
+      if(n!==undefined)p.mods[n]++
+      if(n===5)p.sh=shieldMax(p)
+      if(n===11)p.hp=lifeMax(p)
+      const entry=this.validRune(p,p.etch)
+      if(entry!==null)p.runes|=1<<entry
+      p.etch=null;p.blueprints=[]
+      p.options=[];p.choice=null
+      p.reload=0;p.ammo=p.ammo.map((_,j)=>cap(p,j))
+      p.inv=2;p.hp=Math.min(lifeMax(p),p.hp+22);p.skill=0
+    }
+    if(this.cleared){
+      if(!this.act){
+        const votes=this.online.reduce((a,p)=>a+(p.vote===2?1:-1),0)
+        const leader=this.online.find(p=>p.id===this.host)
+        if(votes>0||!votes&&leader?.vote===2){
+          this.zones=[0,2,1,3]
+          for(const p of this.players)p.rank++
+        }else this.revives++
+      }
+      this.act++;this.begin()
+    }else{
+      this.phase='play';this.depart()
+    }
+  }
+  step(inputs){
+    if(!this.online.length||this.paused)return
+    if(this.phase==='forge'){
+      if(!this.solo)this.left-=DT
+      if(this.left<=0||this.online.every(p=>p.choice!==null))this.advance()
+      return
+    }
+    if(this.phase!=='play')return
+    this.t++;this.time+=DT
+    for(const p of this.players)p.saved=false
+    for(const p of this.online)this.control(p,inputs.get(p.id))
+    for(const p of this.online)if(!p.hp){
+      p.down=Math.max(0,p.down-DT)
+      if(!p.saved)p.revive=Math.max(0,p.revive-DT*.65)
+      if(!p.down&&this.revives){this.revives--;this.revive(p)}
+    }
+    if(!this.alive.length){
+      if(this.revives>0){
+        if(!this.online.some(p=>p.down>10.5)){
+          this.revives--
+          for(const p of this.online)this.revive(p)
+        }
+      }else this.phase='lost'
+      return
+    }
+    // If a shot ends a boss fight this tick, its pending explosions must not
+    // trigger a wipe while waiting for the death animation to finish.
+    const defeated=this.site===4&&!this.enemies.some(e=>e.hp&&e.kind===boss)
+    for(const e of this.enemies){
+      if(e.post&&e.hp)patrol(e,this)
+      else if(!defeated||!e.hp)stepEnemy(e,this)
+    }
+    if(!defeated)stepThreats(this)
+    this.followMarks()
+    this.enemies=this.enemies.filter(e=>e.hp>0||e.progress<1)
+    this.drops=this.drops.filter(d=>(d.life-=DT)>0)
+    const alive=this.enemies.filter(e=>e.hp>0&&!e.post)
+    if(this.travel.length){this.journey();return}
+    if(this.site===4){
+      const king=alive.find(e=>e.kind===boss)
+      if(!king){
+        this.queue=[];this.projectiles=[];this.danger=[]
+        for(const e of alive){e.hp=0;e.phase='dead';e.duration=.68;e.progress=0}
+        if(!this.enemies.length){
+          if(this.act===3)this.phase='won'
+          else this.forge(true)
+        }
+        return
+      }
+      // Never add a ward or change the channel speed mid-countdown.
+      if(this.bossStage<3&&!channeling(king)&&!forging(king)&&king.hp/king.max<(this.bossStage===1?.7:.34)){
+        this.bossStage++
+        if(this.bossStage===2||this.act>=2)this.protect(king)
+        const finale=king.aspect===3&&this.bossStage===3
+        if(finale)mirrors(this,king)
+        else if(this.bossStage===2||this.hard||this.act===3)separate(this)
+        const additions=Array.from({length:Math.min(1+this.act,this.online.length+1)},(_,i)=>i%2===0?'hound':this.bossStage===3?'wing':'guard')
+        if(this.online.length>1&&this.act>=2&&!finale)additions[0]='hawk'
+        this.queue.push(...additions);this.total+=additions.length
+        this.event('enrage',{phase:this.bossStage})
+      }
+    }
+    if(this.queue.length&&this.nextSpawn<=this.time&&alive.length<6+this.online.length*2){
+      const first=this.group===1&&this.fallen+alive.length<4
+      let spot
+      if(first){
+        const [x,d]=[[0,20],[-4.4,16.75],[5.2,22.4],[2,28]][this.fallen+alive.length]
+        spot={x,z:this.map.d-d}
+        if(!free(x,spot.z,.78,this.map))spot=undefined
+      }
+      const elite=this.site!==4&&this.queue.length===4&&(this.group%2===0||this.act>=1)
+      const answer=this.response
+      this.response=null
+      if(answer&&answer.until>=this.time&&this.alive.every(q=>dist(q,answer.pos)>9.5)&&
+        this.enemies.every(e=>!e.hp||dist(e,answer.pos)>3.4))spot=answer.pos
+      const kind=this.queue.shift()
+      // Send a compact group through an empty lane. With a crowd still
+      // fighting, preserve space to revive or reposition before the next.
+      const seats=this.online.length
+      // A normal duo must still be able to leave cover to pick up a partner.
+      const grouped=seats>=3||seats===2&&this.hard
+      const surge=this.act&&grouped&&this.site!==4&&!first?Math.min(1,.25*this.act+.09*(seats-1)):0
+      const pressure=surge&&this.alive.length===seats?clamp((seats*2.05-alive.length)/seats,0,1)*surge:0
+      if(!spot&&pressure)spot=this.spawnPoint(kind,pressure)
+      const enemy=this.spawn(kind,elite,spot)
+      if(answer&&spot===answer.pos){
+        enemy.aggro=answer.by;enemy.until=this.time+2.4
+      }
+      const relief=surge*clamp((alive.length-2.2*seats)/seats,0,1)
+      this.nextSpawn=this.time+(first?.23:.38-pressure*.26+relief*.27)
+    }
+    if(this.site!==4&&!this.queue.length&&!this.enemies.some(e=>e.hp&&!e.post)){
+      if(!this.next)this.next=this.time+1.08
+      if(this.next<=this.time){
+        this.visited|=1<<this.site
+        if(this.group===2)this.forge(false)
+        else this.depart()
+      }
+    }
+  }
+  snapshot(){
+    const compact=this.phase==='lobby'
+    return {type:'state',code:this.code,solo:this.solo,host:this.host,phase:this.phase,t:this.t,time:this.time,
+      run:this.run,zone:this.zone,act:this.act,group:this.group,total:this.total,fallen:this.fallen,
+      site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
+      left:Math.ceil(this.left),cleared:this.cleared,revives:this.revives,hard:this.hard,paused:this.paused,
+      players:this.players.map(p=>compact?{id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}:p),
+      mobs:this.enemies.map(e=>({...pose(e),kind:e.kind,max:e.max,hp:e.hp,seed:e.seed,elite:e.elite,
+        beam:e.phase==='wind'&&e.action==='lance'?e.beam:undefined,
+        landing:e.phase==='wind'||!e.contact?e.landing:undefined,
+        disruption:channeling(e)?(e.stress||0)/eclipseLimit(e):forging(e)?(e.stress||0)/wheelLimit(e):undefined,
+        duration:e.duration,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined})),
+      shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
+  }
+}
+function pose(e){
+  const entry={id:e.id,x:e.x,y:e.y,z:e.z,base:e.base,aspect:e.aspect,yaw:e.yaw,vx:e.vx,vz:e.vz,side:e.side,action:e.action,phase:e.phase,progress:e.progress,kind:e.kind}
+  if(e.kind==='hawk'){entry.cruise=e.cruise;entry.bank=e.bank;entry.beat=e.beat}
+  return entry
+}

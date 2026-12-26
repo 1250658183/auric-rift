@@ -1,0 +1,42 @@
+# Dependencies, generated web files and QA recordings
+node_modules/
+/public/
+/proof/
+/lab/
+/_local/
+/coverage/
+/test-results/
+/playwright-report/
+*.log
+*.zip
+*.tgz
+*.tar.gz
+*.bundle
+
+# Original WAVs live in studio/<name>/source.wav
+/studio/*/*.dat
+/studio/wind-loop.wav
+__pycache__/
+*.pyc
+
+# Private configuration and deployment state
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+/releases/
+/current
+/before-route.conf
+/with-route.conf
+/deploy/auric-rift-*.service
+
+# Workstation files
+.DS_Store
+._*
+.idea/
+.vscode/

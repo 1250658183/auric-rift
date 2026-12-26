@@ -1,0 +1,386 @@
+import {PROTOCOL,DT,motor,cycle,FIRE,RELOAD,SWAP,clamp,skillCD,cap,boons,rescueTarget,IDLE,padAt} from '../shared/rules.js'
+import {maps} from '../shared/maps.js'
+import {guardians} from '../shared/guardians.js'
+import {Controls,touch} from './controls.js'
+import {ArrivalMeter} from './motion.js'
+import {Delivery} from './delivery.js'
+import {Menu} from './menu.js'
+import {Sound} from './sound.js'
+import {$,show,txt,hud,toast,announce} from './hud.js'
+
+const storageKey='auric-profile-1',ticketKey='auric-session-1'
+const read=(key,local=true)=>{try{return JSON.parse((local?localStorage:sessionStorage).getItem(key))}catch{return null}}
+function store(key,value,local=true){
+  try{const db=local?localStorage:sessionStorage;value?db.setItem(key,JSON.stringify(value)):db.removeItem(key)}catch{}
+}
+function configuration(){
+  const p=read(storageKey)||{}
+  return {name:typeof p.name==='string'?p.name.slice(0,12):'旅者'+(1000+Math.floor(Math.random()*9000)),hero:[0,1,2].includes(p.hero)?p.hero:0,
+    quality:['ultra','low','high','auto'].includes(p.quality)?p.quality:touch?'low':'auto',
+    sensitivity:clamp(+p.sensitivity||100,20,220),fov:clamp(+p.fov||74,58,95),shake:clamp(p.shake??.72,0,1),
+    vol:clamp(p.vol??.75,0,1),music:clamp(p.music??.32,0,1),mute:!!p.mute,stats:!!p.stats,hard:!!p.hard,map:false,
+    records:{runs:0,wins:0,best:0,kills:0,saves:0,...p.records}}
+}
+const parseRoom=()=>new URL(location.href).searchParams.get('room')?.slice(0,6).toUpperCase().replace(/[^A-Z0-9]/g,'')||''
+const clone=p=>({...p,ammo:[...p.ammo]})
+
+class Game{
+  constructor(){
+    this.opts=configuration()
+    this.audio=new Sound(this.opts,true)
+    this.controls=new Controls(this);this.menu=new Menu(this)
+    this.ping=0;this.sequence=0;this.pending=[];this.unsent=[];this.clock=DT/2
+    this.stride={x:0,y:0,z:0}
+    this.arrivals=new ArrivalMeter()
+    this.delivery=new Delivery(s=>this.update(s))
+    this.online=false;this.busy=false;this.retries=0;this.last=performance.now()
+    this.predicted=new Map();this.lastFrame=0
+    this.invite=parseRoom()
+    const ticket=read(ticketKey,false)
+    const reload=performance.getEntriesByType('navigation')[0]?.type==='reload'
+    if(reload&&ticket&&ticket.code&&(!this.invite||ticket.code===this.invite)&&ticket.token){
+      this.token=ticket.token;this.code=ticket.code;this.menu.loading()
+    }else if(this.invite)this.menu.join(this.invite)
+    else this.menu.art('title')
+    this.save();this.menu.connection();this.connect()
+    setInterval(()=>{
+      if(this.online){
+        if(Date.now()-this.received>16000)this.ws.close()
+        else this.send({type:'ping',t:performance.now()})
+      }
+    },4000)
+    document.addEventListener('visibilitychange',()=>this.audio.sync())
+    addEventListener('resize',()=>this.view?.resize(this.opts))
+    $('scene').addEventListener('webglcontextlost',e=>{
+      e.preventDefault()
+      if(this.active())this.pause()
+      toast('图形上下文丢失，恢复后会自动重连',9000)
+    })
+    $('scene').addEventListener('webglcontextrestored',()=>location.reload())
+    requestAnimationFrame(t=>this.frame(t))
+    setTimeout(()=>this.preload(),this.token?0:350)
+  }
+  get host(){return this.id===this.state?.host}
+  active(){return this.online&&this.state?.phase==='play'&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
+  save(){store(storageKey,{...this.opts,map:false});this.audio.sync()}
+  preload(){
+    // Invitations, seats, hero picks and reconnects work before WebGL loads.
+    if(!this.library){
+      this.library=import('./renderer.js')
+      this.library.then(mod=>{
+        const assets=mod.warm()
+        // Prioritize navigation and drawing. The menu click and the fallback
+        // shot sounds are synthesized, so they do not need a network roundtrip.
+        Promise.race([assets,new Promise(resolve=>setTimeout(resolve,1300))]).finally(()=>{
+          this.audio.defer=false;this.audio.sync()
+        }).catch(()=>{})
+        return assets
+      }).catch(()=>{})
+    }
+    return this.library
+  }
+  async prepare(s){
+    // Keep only the most recent frame while downloading the engine. A
+    // disconnect, a different phase or a new seat invalidates this frame.
+    const pending=this.waiting
+    this.waiting=s
+    if(pending)return
+    if(this.menu.mode!=='loading')this.menu.loading()
+    let engine
+    try{engine=await this.preload()}
+    catch{
+      if(this.waiting)this.menu.loadFailed()
+      return
+    }
+    if(!this.waiting)return
+    const current=this.waiting
+    this.waiting=null
+    try{
+      this.init(engine)
+    }catch(error){
+      console.error(error)
+      this.leave()
+      toast('启动 3D 画面失败。请使用支持 WebGL 2 的浏览器并打开硬件加速。',7200)
+      return
+    }
+    this.update(current)
+  }
+  init({Renderer,warm}){
+    this.view=new Renderer($('scene'),$('overlay'),this.opts)
+    this.warm=warm
+  }
+  send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}
+  connect(){
+    const addr=new URL('stream',location.href);addr.protocol=location.protocol==='https:'?'wss:':'ws:'
+    const ws=this.ws=new WebSocket(addr)
+    ws.onopen=()=>{
+      if(ws!==this.ws)return
+      this.online=true;this.retries=0;this.received=Date.now()
+      $('status').classList.add('online');txt('net','服务器在线')
+      this.send({type:'ping',t:performance.now()})
+      if(this.token){
+        this.busy=true
+        this.send({type:'resume',version:PROTOCOL,token:this.token,code:this.code})
+      }
+      this.menu.connection()
+    }
+    ws.onmessage=ev=>{
+      if(ws!==this.ws)return
+      this.received=Date.now()
+      const m=JSON.parse(ev.data)
+      if(m.type==='pong'){this.ping=Math.max(1,Math.round(performance.now()-m.t));txt('latency',this.ping+' ms')}
+      if(m.type==='problem'){
+        this.busy=false
+        if(this.token)this.leave()
+        else if(this.menu.mode==='loading')this.menu.hide()
+        this.menu.connection();toast(m.message,4500)
+      }
+      if(m.type==='welcome'){
+        this.delivery.clear();this.waiting=null
+        const fresh=!this.token
+        this.token=m.token;this.code=m.code;this.id=m.id
+        store(ticketKey,{token:this.token,code:this.code},false)
+        this.busy=false;this.resuming=!fresh
+        this.state=null;this.me=null;this.sequence=0;this.pending=[];this.unsent=[]
+        if(!m.solo)history.replaceState({},'',location.pathname+'?room='+m.code)
+        show('toast',false)
+        if(fresh&&m.solo)this.start()
+      }
+      if(m.type==='state'&&this.token)this.delivery.push(m,performance.now())
+    }
+    ws.onclose=ev=>{
+      if(ws!==this.ws)return
+      this.delivery.clear();this.waiting=null
+      this.online=this.busy=false;this.controls.reset()
+      $('status').classList.remove('online');txt('net','重新连接中');txt('latency','')
+      this.menu.connection()
+      if(ev.code===4000){this.leave();toast('当前席位已在其他页面恢复')}
+      else if(this.token)toast('连接中断，正在恢复席位…',60000)
+      else if(this.menu.mode==='loading')this.menu.hide()
+      setTimeout(()=>this.connect(),Math.min(4200,550*1.45**this.retries++))
+    }
+  }
+  enter(type,solo=false,code){
+    if(this.busy||!this.online)return
+    this.preload()
+    this.busy=true;this.menu.connection()
+    if(solo){this.controls.lock();this.menu.loading()}
+    const {hero,name}=this.opts
+    this.send({type,code,solo,hero,name,hard:this.opts.hard,version:PROTOCOL})
+  }
+  clearURL(){
+    this.invite=''
+    this.menu.art('title')
+    if(location.search)history.replaceState({},'',location.pathname)
+  }
+  leave(){
+    this.delivery.clear();this.waiting=null
+    this.send({type:'leave'})
+    this.id=this.me=this.state=this.token=null
+    this.starting=this.resuming=false;this.busy=false;this.pending=[];this.unsent=[]
+    this.controls.release();this.menu.hide();this.menu.connection()
+    store(ticketKey,null,false);this.clearURL();this.audio.sync(false)
+    show('play',false);show('home');show('toast',false);show('announce',false)
+  }
+  start(hard=this.opts.hard){
+    if(!this.online)return toast('正在重连')
+    this.starting=true
+    if(!this.controls.locked&&!this.busy&&this.menu.mode!=='loading')this.controls.lock()
+    this.menu.loading()
+    this.send({type:'start',hard})
+  }
+  ready(){
+    if(!this.state?.wait)return
+    this.send({type:'ready',epoch:this.state.epoch})
+    this.starting=false
+    $('ready')?.setAttribute('disabled','')
+    if($('ready'))txt('ready','等待同伴')
+  }
+  pause(){
+    if(this.state?.phase!=='play'||this.state.wait)return
+    this.pending=[];this.unsent=[];this.stride.x=this.stride.y=this.stride.z=0
+    if(this.state.solo)this.send({type:'pause',pause:true})
+    this.menu.pause()
+  }
+  resume(){
+    this.menu.hide();this.controls.lock()
+    if(this.state?.solo)this.send({type:'pause',pause:false})
+  }
+  record(){
+    const k=this.state.code+'-'+this.state.run
+    if(this.recorded===k)return
+    this.recorded=k
+    if(read('auric-result',false)?.k===k)return
+    const b=this.opts.records
+    b.runs++;b.kills+=this.me.kills;b.saves+=this.me.saves
+    if(this.state.phase==='won'){
+      b.wins++
+      if(!b.best||b.best>this.state.time)b.best=this.state.time
+    }
+    this.save();store('auric-result',{k},false)
+  }
+  update(s){
+    const incoming=s.players.find(q=>q.id===this.id)
+    if(!incoming)return
+    if(s.phase==='play'&&!this.view){this.prepare(s);return}
+    this.waiting=null
+    const old=this.state,previous=this.me,view=this.view
+    this.state=s;this.me=incoming
+    if(s.phase!=='play'||s.wait||s.paused||document.hidden)this.arrivals.clear()
+    else this.arrivals.push(performance.now())
+    if(s.phase==='lobby'){
+      if(s.solo)return
+      this.resuming=false
+      this.menu.lobby();return
+    }
+    show('home',false);show('play')
+    if(s.phase!=='play'){
+      this.pending=[];this.unsent=[];this.audio.sync(false)
+      if(s.phase==='forge')this.menu.forge()
+      else{this.record();this.menu.result()}
+      return
+    }
+    const fresh=s.epoch!==old?.epoch
+    const entering=fresh||old?.phase!=='play'||s.wait!==old?.wait
+    if(entering){
+      this.clock=DT/2;this.pending=[];this.unsent=[]
+      this.stride.x=this.stride.y=this.stride.z=0
+      this.last=performance.now()
+      this.predicted.clear();this.controls.reset()
+      this.yaw=incoming.yaw;this.pitch=incoming.pitch;this.gun=incoming.gun
+      if(fresh)view.reset(s.zone)
+      this.audio.sync(true)
+      if(!s.wait){
+        this.menu.hide();this.starting=false
+        if(s.paused&&s.solo)this.menu.pause()
+        if(fresh||old?.wait)announce(maps[s.zone].name,'清剿前哨，沿光柱前进 · 命中发光弱点破招')
+        else announce('继续深入',summaryLast(incoming,previous),1300)
+      }
+    }
+    this.me=clone(incoming)
+    this.pending=this.pending.filter(c=>c.n>incoming.ack)
+    if(incoming.hp)for(const c of this.pending)this.predict(c,true)
+    if(!entering&&previous)view.reconcile(previous,this.me)
+    view.push(s)
+    if(s.wait){
+      if(fresh){
+        this.menu.loading()
+        // Let the first render compile GPU programs and present a frame
+        // before the room can advance, even on a cold browser.
+        const epoch=s.epoch
+        const code=s.code
+        Promise.race([this.warm().catch(()=>{}),new Promise(done=>setTimeout(done,3100))]).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          if(!this.state?.wait||this.state.epoch!==epoch||this.state.code!==code)return
+          this.menu.ready()
+          if(this.starting||this.controls.locked||touch||this.state.act>0||this.resuming)this.ready()
+        })))
+      }else if(this.menu.mode==='ready')this.menu.ready()
+    }
+    for(const e of s.events){
+      const own=e.by===this.id
+      view.event(e,this.id)
+      if(e.type==='shot'&&own){
+        // Prediction and confirmation can be a few input ticks apart.
+        // The shot counter follows the actual rounds fired through replay.
+        const shot=this.predicted.get(e.serial)
+        if(shot?.gun!==e.gun||Math.abs(shot.n-e.n)>12)this.audio.fire(e.gun)
+        this.predicted.delete(e.serial)
+      }else this.audio.event(e,incoming,own)
+      if(e.type==='wave'&&e.index>1){
+        const title=guardians[s.zone]
+        if(e.site===4)announce(title.name,title.lesson,2300)
+        else announce(maps[s.zone].points[e.site].name,e.answer?'敌方狙击手出现，注意红色狙线':e.by?'哨兵示警，守卫正在赶来':e.index%2===0?'击败精英，夺取增伤核心':'清剿巡逻守卫',1250)
+      }
+      if(e.type==='reinforce')toast('另一侧哨兵加入战斗',1600)
+      if(e.type==='travel')announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+maps[s.zone].points[e.goals[0]].name,1800)
+      if(e.type==='loot'&&e.kind==='core')toast('太阳核心 · 全队伤害提高',1600)
+      if(e.type==='loot'&&e.kind==='spring')toast('风泉 · 全队弹匣已满，技能与冲刺就绪',2100)
+      if(e.type==='hunt'){
+        const trail=maps[s.zone].trails.find(t=>t.site===e.site)
+        announce(trail.name+' · 猎钟响起',trail.high?'避开狙线，射击逐光鳐的光瞳':'避开伏击，击败精英刃卫',1780)
+      }
+      if(e.type==='revive'&&e.id===this.id)toast('重新归队 · 暂时无敌',1600)
+      if(e.type==='enrage'){
+        if(e.phase===3&&s.zone===3&&s.hazards.some(h=>h.type==='prism'))
+          announce('追日镜阵',s.solo?'瞄准镜心　转红后横移':'分散站位　可替队友击碎镜心',1190)
+        else announce(e.phase===3?'狂暴阶段':'灵链护阵',s.mobs.some(e=>e.link&&e.hp)?'击败紫色灵链守卫，解除首领减伤':'攻击加速，小心连续招式',1770)
+      }
+      if(e.type==='unbound')toast('灵链断裂 · 首领减伤已解除',1650)
+      if(e.type==='eclipsed')toast('胸核破招 · 蚀日裁决已打断',1900)
+      if(e.type==='quenched')toast('面甲破招 · 焚轮已打断',1600)
+      if(e.type==='shatter'){
+        if(own)toast(e.to===this.id?'追日镜已击碎':'已替队友击碎追日镜',1250)
+        else if(e.to===this.id)toast('队友替你击碎了追日镜',1450)
+      }
+      if(e.type==='brand')toast('同灼印 · 与队友保持 5.5 米以上距离',2000)
+    }
+    hud(this,this.me)
+  }
+  predict(c,replay=false){
+    const p=this.me,before=p.boost,ground=!p.air,map=maps[this.state.zone]
+    if(c.jump&&!replay)c.pad=padAt(p,map)?.site??0
+    motor(p,c,map)
+    if(c.skill&&!p.skill){
+      p.skill=skillCD(p)
+      if(p.hero===0){p.reload=0;p.ammo[p.gun]=cap(p)}
+      if(p.hero===2)p.dash=0
+    }
+    const healing=c.use&&rescueTarget(p,this.state.players,maps[this.state.zone])
+    const flags=cycle(p,healing?IDLE:c)
+    if(replay)return
+    const prior=this.predicted.get(p.shots)
+    if(flags&FIRE&&(prior?.gun!==p.gun||c.n-prior.n>12)){
+      this.view.predict(p);this.audio.fire(p.gun)
+      this.controls.kick.fire(p,this.opts.shake)
+      this.predicted.set(p.shots,{n:c.n,gun:p.gun})
+      if(this.predicted.size>35)this.predicted.delete(this.predicted.keys().next().value)
+    }
+    if(flags&RELOAD)this.audio.action('reload')
+    if(flags&SWAP)this.audio.action('swap')
+    if(!before&&p.boost)this.audio.action('dash')
+    if(p.air&&ground&&p.vy>0)this.audio.action(p.flight?'launch':'jump')
+    if(!p.air&&!ground&&p.land)this.audio.action('land')
+    if(!p.air&&Math.hypot(p.vx,p.vz)>3&&performance.now()>(this.foot||0)){
+      this.audio.action('step');this.foot=performance.now()+303
+    }
+  }
+  frame(now){
+    requestAnimationFrame(t=>this.frame(t))
+    this.delivery.flush()
+    const delayed=this.delivery.interrupted(now)
+    if(delayed!==this.delayed){this.delayed=delayed;show('delayed',delayed)}
+    const dt=clamp((now-this.last)/1000,.001,.14);this.last=now
+    if(this.state?.phase!=='play'||!this.view||!this.me||document.hidden)return
+    const p=this.me,step=this.stride,active=this.active()&&p.hp
+    if(active){
+      this.controls.update(dt)
+      this.clock+=dt
+      while(this.clock>=DT){
+        this.clock-=DT
+        const c=this.controls.command(++this.sequence),{x,y,z}=p
+        this.predict(c);this.pending.push(c);this.unsent.push(c)
+        step.x=p.x-x;step.y=p.y-y;step.z=p.z-z
+        const edge=c.gun!==this.lastGun||c.use!==this.lastUse||c.ads!==this.lastAim
+        this.lastGun=c.gun;this.lastUse=c.use;this.lastAim=c.ads
+        if(this.unsent.length>=2||edge||c.fire||c.jump||c.dash||c.skill||c.reload){
+          this.send({type:'commands',cmd:this.unsent,epoch:this.state.epoch})
+          this.unsent=[]
+        }
+        if(this.pending.length>42)this.pending.shift()
+      }
+      p.yaw=this.controls.yaw;p.pitch=this.controls.pitch
+    }
+    if(this.state.paused&&now-this.lastFrame<140)return
+    this.lastFrame=now
+    // Interpolate the last physical step on display frames, including at
+    // high refresh rates. Aim and local weapon responses stay immediate.
+    const u=active?1-this.clock/DT:0
+    const eye=u?{...p,x:p.x-u*step.x,y:p.y-u*step.y,z:p.z-u*step.z}:p
+    this.view.frame(this.state,eye,dt,now*.001,this.ping)
+  }
+}
+function summaryLast(p,before){
+  const i=p.mods.findIndex((m,i)=>m>(before?.mods?.[i]||0))
+  return i<0?'清剿守卫':boons[i].name+' · 已激活'
+}
+new Game()

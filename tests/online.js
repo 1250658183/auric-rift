@@ -1,0 +1,282 @@
+// Exercise normal public game commands only. No test endpoint on the server.
+import {WebSocket} from 'ws'
+import {once} from 'node:events'
+import {setTimeout as delay} from 'node:timers/promises'
+import assert from 'node:assert/strict'
+import {PROTOCOL,angle,dist,padAt} from '../shared/rules.js'
+import {maps} from '../shared/maps.js'
+import {preferred,toward} from './pilot.js'
+import {withHunt,chooseTrail} from './trail-pilot.js'
+
+const hunt=process.env.HUNT||'',pilot=withHunt(hunt),watch=hunt==='watch'
+const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
+const url=new URL('stream',base);url.protocol=base.protocol==='https:'?'wss:':'ws:'
+const all=[]
+async function until(condition,ms=8500){
+  const end=Date.now()+ms
+  while(Date.now()<=end){if(condition())return;await delay(24)}
+  throw Error('Timeout waiting for '+condition)
+}
+async function client(m){
+  const ws=new WebSocket(url,{origin:base.origin})
+  const a={ws,n:0,flights:[],arrivals:[],inAir:new Map(),warnings:[],stars:new Set(),moves:[],hunts:[],wheel:[],send(msg){if(ws.readyState===1)ws.send(JSON.stringify(msg))}}
+  a.hawks=new Set();a.volley=[];a.lenses=[]
+  all.push(a)
+  ws.on('message',raw=>{
+    const p=JSON.parse(raw)
+    if(p.type==='pong'&&a.measure)a.rtts.push(performance.now()-p.t)
+    if(p.type==='welcome')Object.assign(a,p)
+    if(p.type==='problem')a.error=p.message
+    if(p.type==='state'){
+      const previous=a.state
+      a.state=p;a.me=p.players.find(q=>q.id===a.id)
+      for(const q of p.players){
+        const to=a.inAir.get(q.id)
+        if(q.flight&&!to){
+          a.flights.push([p.zone,q.id,q.flight,p.t])
+          a.inAir.set(q.id,q.flight)
+        }else if(to&&!q.flight){
+          a.arrivals.push([p.zone,q.id,to,p.t,+dist(q,maps[p.zone].pads[to-1]).toFixed(3)])
+          a.inAir.delete(q.id)
+        }
+      }
+      for(const star of p.shots)if(star.cutoff&&!a.stars.has(star.id)){
+        a.stars.add(star.id)
+        a.warnings.push(['cutoff',star.id,star.seek,p.t])
+      }
+      for(const e of p.mobs)if(e.kind==='hawk')a.hawks.add(e.id)
+      const king=p.mobs.find(e=>e.kind==='titan')
+      if(king){
+        const tag=king.id+' '+king.phase+' '+king.action
+        if(tag!==a.previous&&['wind','strike','stun'].includes(king.phase))
+          a.moves.push([p.zone,king.phase,king.action,p.t])
+        a.previous=tag
+      }
+      for(const event of p.events||[]){
+        if(['mirrors','chip','shatter','fixed','sunline'].includes(event.type)){
+          assert.equal(p.zone,3)
+          a.lenses.push([p.t,event])
+        }
+        if(event.type==='wind'&&event.action==='strafe')a.volley.push(['start',p.zone,p.t,event.mob,event.to])
+        if(event.type==='ember')a.volley.push(['hit',p.zone,p.t,event.pos.x,event.pos.z])
+        if(event.type==='hit'&&event.stun&&a.hawks.has(event.mob))a.volley.push(['stop',p.zone,p.t,event.mob,event.by])
+        if(watch&&event.type==='wave'&&event.by&&event.index===2){
+          const shooter=p.players.find(q=>q.id===event.by)
+          const sentry=previous?.mobs.find(q=>q.post===event.site)
+          const hit=p.events.find(e=>e.type==='hit'&&e.by===event.by&&e.mob===sentry?.id)
+          a.hunts.push({zone:p.zone,t:p.t,site:p.site,by:event.by,leader:sentry?.id,crit:hit?.crit,answer:event.answer,
+            range:sentry?+dist(shooter,sentry).toFixed(1):0,objective:+dist(shooter,maps[p.zone].points[p.site]).toFixed(1)})
+        }
+        if(event.type==='hunt'){
+          const leader=p.mobs.find(m=>m.id===p.hunt?.leader)
+          a.hunts.push({zone:p.zone,t:p.t,site:event.site,by:event.by,leader:leader?.id,kind:leader?.kind,rank:a.me.rank})
+        }
+        const h=a.hunts.at(-1)
+        if(h&&h.zone===p.zone&&!h.loot&&event.type==='loot'&&event.kind==='core'&&event.mob===h.leader){
+          h.loot=p.t;h.after=a.me.rank;h.collector=event.id
+        }
+        if(event.type==='pinned')a.warnings.push(['leap',event.to,event.pos,p.t])
+        if(event.type==='wind'&&event.action==='eclipse')a.sun=true
+        if(event.type==='wind'&&event.action==='wheel'||['wheel','quenched'].includes(event.type))a.wheel.push([event.type,p.t])
+        if(['eclipsed','sunburst'].includes(event.type))a.resolution=event.type
+      }
+      const eclipse=p.mobs.find(e=>e.phase==='wind'&&e.action==='eclipse')
+      if(eclipse)a.peak=Math.max(a.peak||0,eclipse.disruption)
+      const field=p.hazards.find(e=>e.type==='wheel')
+      if(field){
+        const before=previous?.hazards.find(e=>e.id===field.id)
+        for(const q of p.players)if(field.grace[q.slot]&&(!before||!before.grace[q.slot]))
+          a.wheel.push(['pass',p.t,q.id,q.air?'air':q.inv?'protected':'ground'])
+      }
+      a.received=performance.now()
+      if(a.measure&&p.phase==='play'&&!p.wait){
+        const at=a.received
+        if(a.lastFrame){
+          const ms=Math.round(at-a.lastFrame)
+          a.gaps.push(at-a.lastFrame)
+          if(ms>=260)console.log('Gap',JSON.stringify({id:a.id,zone:p.zone,t:p.t,ms,
+            ticks:p.t-previous.t,ack:a.me.ack,phase:p.phase,site:p.site,at:new Date().toISOString()}))
+        }
+        a.lastFrame=at
+        a.frameCount++
+        a.json+=raw.length
+      }else a.lastFrame=null
+      if(p.wait&&!a.me.ready&&a.auto)a.send({type:'ready',epoch:p.epoch})
+    }
+  })
+  await once(ws,'open')
+  a.send({...m,version:PROTOCOL})
+  await until(()=>a.state||a.error)
+  return a
+}
+
+try{
+  const a=await client({type:'create',name:'远征'})
+  const join=(name,hero)=>client({type:'join',name,hero,code:a.code})
+  const other=await client({type:'create',name:'对照'})
+  const [b,c,d]=await Promise.all([join('雾松',1),join('风铃',2),join('月影',0)])
+  assert.match((await join('超员',1)).error,/已满/)
+  assert.notEqual(other.code,a.code)
+  c.send({type:'start'});await delay(240)
+  assert.equal(a.state.phase,'lobby')
+  a.ws.close();await until(()=>b.state.host!==a.id)
+  const r=await client({type:'resume',token:a.token,code:a.code})
+  assert.equal(r.id,a.id)
+  const group=[r,b,c,d],host=group.find(q=>q.id===b.state.host)
+  assert.notEqual(host.id,a.id)
+  host.send({type:'start'})
+  await until(()=>group.every(q=>q.state.wait))
+  for(const q of group.slice(0,3))q.send({type:'ready',epoch:q.state.epoch})
+  await delay(620)
+  assert.ok(group.every(q=>q.state.t===0&&q.state.wait))
+  for(const q of group){q.auto=true;q.send({type:'ready',epoch:q.state.epoch})}
+  await until(()=>group.every(q=>q.state.phase==='play'&&!q.state.wait))
+  assert.equal(other.state.phase,'lobby')
+  other.send({type:'leave'});other.ws.close()
+  console.log('Independent rooms, seat cap, authority, leader migration, restored seat and loading barrier passed')
+  let next=performance.now(),key='',saved=0
+  const began=next
+  for(const q of group)Object.assign(q,{measure:true,rtts:[],gaps:[],lastPing:0,frameCount:0,json:0,rx:q.ws._socket.bytesRead})
+  const max=next+(process.env.FULL?14*60000:hunt?90000:1000*Number(process.env.SECONDS_TO_TEST||5.5))
+  const epochs=new Set()
+  const guardians=new Set(),visits=new Set(),mechanics=new Set()
+  const scouts=new Set(),aiming=new Set(),locked=new Set(),bridges=new Set()
+  while(performance.now()<max&&['play','forge'].includes(b.state.phase)){
+    const s=b.state,name=[s.phase,s.zone,s.group].join('/')
+    if(name!==key){
+      console.log(name,'t',+s.time.toFixed(1),'revives',s.revives,hunt?JSON.stringify(b.hunts.at(-1)||''):'')
+      key=name
+    }
+    if(hunt&&!process.env.FULL&&group.every(q=>q.state.group>=2))break
+    epochs.add(s.epoch)
+    if(s.phase==='play'&&!s.wait&&!s.travel.length)visits.add(s.zone+'/'+s.site)
+    if(s.drops.some(d=>d.kind==='spring'))bridges.add(s.zone)
+    for(const e of s.mobs)if(e.kind==='ray'){
+      scouts.add(e.id)
+      if(e.beam){
+        aiming.add(e.id)
+        if(e.beam.locked)locked.add(e.id)
+      }
+    }
+    for(const e of s.mobs)if(e.kind==='titan'){
+      guardians.add(e.aspect)
+      if(e.phase==='strike')mechanics.add(e.action)
+    }
+    for(const q of group){
+      const {state,me}=q
+      if(q.ws.readyState!==1||performance.now()-q.received>7500)throw Error('Disconnected or stalled')
+      if(performance.now()-q.lastPing>1130){q.lastPing=performance.now();q.send({type:'ping',t:q.lastPing})}
+      if(state.wait)continue
+      if(state.phase==='forge'){
+        if(me.choice===null)q.send({type:'choice',n:preferred(me),route:2})
+        continue
+      }
+      if(!me.hp||state.phase!=='play')continue
+      const cmd=[]
+      for(let j=0;j<2;j++){
+        const c=pilot(state,me,++q.n,false)
+        // The ground player can open the next fight while the others are
+        // still running to the pad. Keep one scout committed to the flight,
+        // even if the objective has changed. Rescue still takes priority.
+        if(me.slot===0&&!c.use&&!me.flight&&!q.flights.some(v=>v[0]===state.zone)){
+          const goal=state.group===2?state.travel[0]:state.group===3?state.site:0
+          const map=maps[state.zone],pad=map.pads.find(a=>a.to===goal)
+          if(pad){
+            const turn=angle(me,toward(map,me,pad,q.n))-c.yaw
+            const d=dist(me,pad)
+            c.f=d<.9?0:Math.cos(turn);c.r=d<.9?0:Math.sin(turn)
+            c.dash=!me.dash&&d>11
+            c.jump=d<1.23&&padAt(me,map)?.site===pad.site
+          }
+        }
+        if(c.jump)c.pad=padAt(me,maps[state.zone])?.site??0
+        cmd.push(c)
+      }
+      q.send({type:'commands',epoch:state.epoch,cmd})
+    }
+    next+=1000/30
+    await delay(Math.max(1,next-performance.now()))
+  }
+  console.log('Final',b.state.phase,b.state.zone,b.state.time,b.state.players.map(p=>[p.kills,p.shots,p.damage,p.saves]))
+  console.log('Wheel',JSON.stringify(b.wheel))
+  const percentile=(values,p)=>Math.round(values.sort((a,b)=>a-b)[Math.floor(values.length*p)]||0)
+  const sec=(performance.now()-began)/1000
+  console.log('Transport',JSON.stringify(group.map(q=>({id:q.id,frames:q.frameCount,
+    kbit:Math.round((q.ws._socket.bytesRead-q.rx)*.008/sec),JSON:Math.round(q.json*.008/sec),
+    gap95:percentile(q.gaps,.95),gap99:percentile(q.gaps,.99),worst:percentile(q.gaps,.999999),
+    rtt:percentile(q.rtts,.5),rtt95:percentile(q.rtts,.95)}))))
+  if(hunt){
+    console.log(watch?'Lookouts':'Hunts',JSON.stringify(b.hunts))
+    for(const q of group)assert.deepEqual(q.hunts,b.hunts)
+    assert.equal(b.hunts.length,process.env.FULL?4:1)
+    assert.equal(new Set(b.hunts.map(o=>o.zone)).size,b.hunts.length)
+    for(const h of b.hunts){
+      const trail=chooseTrail(maps[h.zone],hunt)
+      assert.equal(h.site,trail.site)
+      if(watch)assert.ok(h.leader&&h.by&&h.range>22&&h.objective>18.5&&h.crit!==undefined&&h.answer)
+      else{
+        assert.equal(h.kind,trail.high?'ray':'guard')
+        assert.ok(h.loot>h.t&&h.after===h.rank+1&&h.collector)
+      }
+    }
+    assert.ok(b.state.group>=2)
+  }
+  if(process.env.FULL){
+    await until(()=>group.every(q=>q.state.phase==='won'),3500)
+    assert.equal(epochs.size,4)
+    assert.equal(b.state.zone,3)
+    for(const q of group){
+      assert.ok(q.me.shots>0&&q.me.casts>0&&q.me.damage>0)
+      assert.equal(q.me.mods.reduce((sum,x)=>sum+x,0),7)
+      assert.equal(q.me.runes.toString(2).split('1').length-1,3)
+      assert.deepEqual(q.state.players.map(x=>x.damage),b.state.players.map(x=>x.damage))
+    }
+    assert.equal(guardians.size,4)
+    assert.equal(visits.size,20)
+    assert.equal(bridges.size,4)
+    const totals=['start','hit','stop'].map(k=>b.volley.filter(q=>q[0]===k).length)
+    console.log('Hawks',b.hawks.size,'volleys',totals[0],'impacts',totals[1],'cancelled',totals[2])
+    assert.ok(b.hawks.size>0&&totals[0]>0&&totals[1]>0)
+    assert.ok(!b.volley.some(q=>q[1]===0))
+    const lensEvents=b.lenses.map(([,event])=>event)
+    const mirrors=lensEvents.filter(e=>e.type==='mirrors')
+    console.log('Mirrors',JSON.stringify(lensEvents.map(e=>[e.type,e.count??e.id,e.cut??e.left,e.to,e.by??e.hit])))
+    assert.equal(mirrors.length,1)
+    assert.ok(mirrors[0].count>0)
+    assert.ok(lensEvents.some(e=>e.type==='fixed'||e.type==='shatter'))
+    for(const e of lensEvents.filter(e=>e.type==='sunline')){
+      const lock=lensEvents.find(q=>q.type==='fixed'&&q.id===e.id&&q.cut===e.cut)
+      assert.deepEqual(lock.mark,e.mark)
+    }
+    console.log('Routes',b.flights,'arrivals',b.arrivals)
+    for(const q of group){
+      assert.deepEqual(q.flights,b.flights)
+      assert.deepEqual(q.arrivals,b.arrivals)
+      assert.deepEqual(q.moves,b.moves)
+      assert.deepEqual(q.hawks,b.hawks)
+      assert.deepEqual(q.volley,b.volley)
+      assert.deepEqual(q.lenses,b.lenses)
+      assert.deepEqual(q.wheel,b.wheel)
+      assert.deepEqual(q.warnings,b.warnings)
+    }
+    assert.equal(b.arrivals.length,b.flights.length)
+    assert.ok(b.arrivals.every(a=>a[4]<1.8))
+    assert.equal(new Set(b.arrivals.map(a=>a[0])).size,4)
+    assert.ok(scouts.size>0)
+    console.log('Bridge springs',bridges.size,'marksmen',scouts.size,'charged',aiming.size,'locked',locked.size)
+    console.log('Sites',visits.size,'Guardians',...guardians,'Attacks',...mechanics)
+    console.log('Telegraphs',b.warnings.length,'locked leaps',b.warnings.length-b.stars.size,'cutoff stars',b.stars.size)
+    for(const zone of guardians)console.log('Guardian',zone,b.moves.filter(m=>m[0]===zone).map(m=>m[1]+':'+m[2]).join(' '))
+    console.log('Channel',group.map(q=>[q.sun||false,q.peak??0,q.resolution||'none']))
+    if(b.wheel.length)assert.equal(b.wheel[0][0],'wind')
+    if(group.some(q=>q.sun)){
+      assert.ok(group.every(q=>q.sun&&q.peak>=0&&q.peak<=1))
+      assert.ok(group.every(q=>q.resolution===b.resolution))
+    }
+    host.send({type:'start',hard:true})
+    await until(()=>group.every(q=>q.state.phase==='play'&&q.state.hard&&q.state.zone===0))
+    console.log('Synchronized win, seven blessings, three weapon upgrades, restart on hard passed')
+  }else assert.ok(b.state.players.every(p=>p.shots>0&&p.damage>0))
+}finally{
+  for(const q of all)if(q.ws.readyState===1){q.send({type:'leave'});q.ws.close()}
+}

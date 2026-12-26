@@ -1,0 +1,28 @@
+[Unit]
+Description=Auric Rift multiplayer game
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/auric-rift/current
+ExecStart=/usr/bin/node server/main.js
+DynamicUser=yes
+Environment=HOST=127.0.0.1 PORT=18430 PREFIX=/rift/ NODE_ENV=production ASSET_KIB=720
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+CPUQuota=130%
+MemoryMax=480M
+TasksMax=48
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

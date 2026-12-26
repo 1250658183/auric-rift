@@ -1,0 +1,243 @@
+import {ground,earthRay,deck} from './terrain.js'
+// Fixed step. A client and the authority use the same ordered commands.
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=14
+export const guns=[
+  {name:'风隼',type:'自动步枪',mag:30,period:.1,reload:1.42,dmg:26,crit:1.85,cone:.013,zoom:.71,pellets:1,color:'#6efbea'},
+  {name:'熔脉',type:'裂焰霰弹',mag:7,period:.645,reload:1.84,dmg:22,crit:1.47,cone:.098,zoom:.85,pellets:11,color:'#ffb353'},
+  {name:'星轨',type:'电磁精确步枪',mag:10,period:.434,reload:1.6,dmg:109,crit:2.3,cone:.005,zoom:.48,pellets:1,color:'#bbadff'}
+]
+// Two unique, stackable inscriptions per weapon. Each area clear offers
+// one remaining inscription per gun, independently of the blessing.
+export const runes=[
+  {name:'迸流',info:'步枪每命中四发，电弧弹射至两名敌人。'},
+  {name:'锁喉',info:'连续命中同一敌人，每发增伤 12%，最高 48%。'},
+  {name:'裂心',info:'十米内命中引发爆炸，波及周围四米的敌人。'},
+  {name:'狭锋',info:'开镜后弹片收束，射程翻倍，增伤 15%。'},
+  {name:'追光',info:'命中弱点时向附近另一名敌人折射电磁束。'},
+  {name:'蓄星',info:'开镜蓄力，0.8 秒充满，最高增伤 90%。'}
+]
+export const engraved=(p,n)=>!!(p.runes&1<<n)
+export const heroes=[
+  {name:'岚隼',role:'游击',skill:'弧光链',info:'闪电穿过 6 名敌人，瞬间填满当前弹匣。',trait:'命中弱点缩短技能冷却',life:105,shield:55,speed:7.35,cd:10,color:'#61f3e9'},
+  {name:'赤垒',role:'先锋',skill:'熔核震荡',info:'击退 11 米内的敌人，为全队恢复 48 点护盾。',trait:'近距离命中伤害提高 25%',life:140,shield:65,speed:6.9,cd:11,color:'#ff9559'},
+  {name:'夜翳',role:'刺客',skill:'虚空猎杀',info:'对 4 名敌人各发 2 道追踪刃，刷新冲刺并短暂隐身。',trait:'冲刺后 2 秒内伤害提高 40%',life:90,shield:65,speed:7.75,cd:9,color:'#ccaaff'}
+]
+export const beasts={
+  hound:{name:'猎砂兽',hp:138,speed:7.35,r:.46,h:1.28},
+  guard:{name:'刃卫',hp:292,speed:5.1,r:.53,h:2.19},
+  wing:{name:'浮金甲虫',hp:173,speed:4.9,r:.63,h:1.27},
+  ray:{name:'逐光鳐',hp:214,speed:5.9,r:.69,h:1.22},
+  hawk:{name:'绯翎隼',hp:322,speed:8.7,r:.69,h:1.42},
+  titan:{name:'赫曜 · 蚀日神像',hp:10500,speed:3.05,r:1.37,h:5.36}
+}
+export const boons=[
+  {name:'雷池',category:'电弧',info:'每 5 次命中，闪电弹射至 3 名敌人。',max:2},
+  {name:'炽心',category:'燃爆',info:'击杀引爆目标，对周围 5 米造成伤害。',max:2},
+  {name:'烈风',category:'速射',info:'射速提升 20%，换弹快 25%。',max:3},
+  {name:'飞羽',category:'迅捷',info:'冲刺冷却缩短 30%，冲刺时补充 30% 弹药。',max:2},
+  {name:'星火',category:'弱点',info:'弱点伤害提高 50%，命中弱点回复 3 护盾。',max:2},
+  {name:'护心镜',category:'屏障',info:'护盾上限增加 42，立即回满，击杀回复 6 点。',max:3},
+  {name:'日冕',category:'武技',info:'技能冷却缩短 28%，释放时获得 2 秒无敌。',max:2},
+  {name:'逆流',category:'供弹',info:'弹匣增容 40%，连续击杀补满弹匣。',max:2},
+  {name:'拔刃',category:'强袭',info:'切枪后首发伤害翻倍，额外引发冲击波。',max:1},
+  {name:'共振',category:'合击',info:'对同伴或其他武器近期命中的目标额外造成 50% 伤害。',max:2},
+  {name:'破甲',category:'重击',info:'强化对精英和首领的伤害，额外提高 45%。',max:2},
+  {name:'丰饶',category:'再生',info:'生命上限增加 45，每次击杀额外回复 5 生命。',max:2}
+]
+export const moves={
+  pounce:{name:'跃扑',wind:.46,strike:.39,recover:.46,r:2.45,arc:1.87,dmg:26},
+  slash:{name:'拔刀',wind:.59,strike:.49,recover:.63,r:3.73,arc:1.59,dmg:35},
+  shot:{name:'散射',wind:.59,strike:.62,recover:.39,dmg:16},
+  strafe:{name:'掠火',wind:.92,strike:1.16,recover:.73,dmg:32},
+  leap:{name:'裂空扑杀',wind:.85,strike:.82,recover:.84,r:4.6,arc:2.28,dmg:55,lock:.46,contact:.7,range:19.95},
+  rush:{name:'熔锋冲斩',wind:.94,strike:.68,recover:.78,r:5.7,arc:1.72,dmg:58},
+  nova:{name:'崩日震波',wind:1.09,strike:.91,recover:.68,dmg:48},
+  eclipse:{name:'蚀日裁决',wind:4.65,strike:.86,recover:1.18,dmg:88},
+  seek:{name:'追魂星',wind:1.04,strike:1.25,recover:.51,dmg:33},
+  storm:{name:'天坠',wind:.94,strike:1.64,recover:.69,dmg:44},
+  fissure:{name:'裂地光阵',wind:1.06,strike:.96,recover:.63,dmg:53},
+  wheel:{name:'焚轮',wind:1.52,strike:4.28,recover:1.04,dmg:55},
+  lance:{name:'贯日狙击',wind:1.26,strike:.33,recover:.81,dmg:49,lock:.61},
+  slam:{name:'裂地',wind:1.08,strike:.84,recover:1.07,r:8.3,arc:Math.PI,dmg:49},
+  sweep:{name:'日轮横扫',wind:.86,strike:.96,recover:.82,r:10.9,arc:1.97,dmg:44},
+  rain:{name:'陨星雨',wind:1.05,strike:1.38,recover:.73,dmg:36}
+}
+export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+export const mix=(a,b,t)=>a+(b-a)*t
+export const dist=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)
+export const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
+export const diff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
+export const cap=(p,g=p.gun)=>Math.round(guns[g].mag*(1+.4*p.mods[7]))
+export const loadTime=p=>guns[p.gun].reload/(1+.25*p.mods[2])
+export const shotTime=p=>guns[p.gun].period/(1+.2*p.mods[2])
+export const dashCD=p=>2.35*.7**p.mods[3]
+export const skillCD=p=>heroes[p.hero].cd*.72**p.mods[6]
+export const lifeMax=p=>heroes[p.hero].life+45*p.mods[11]
+export const shieldMax=p=>heroes[p.hero].shield+42*p.mods[5]
+export const xyz=(x,y,z)=>({x,y,z})
+export const aim=(yaw,pitch=0)=>xyz(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
+export const tip=(o,d,r)=>xyz(o.x+d.x*r,o.y+d.y*r,o.z+d.z*r)
+export const point=(o,y=0)=>xyz(o.x,o.y+y,o.z)
+export const IDLE={f:0,r:0}
+// Slab intersection uses metres along a normalized ray, including vertical shots.
+export function rayBox(o,d,x1,y1,z1,x2,y2,z2){
+  const ix=1/(d.x||1e-10),iy=1/(d.y||1e-10),iz=1/(d.z||1e-10)
+  const x=(x1-o.x)*ix,X=(x2-o.x)*ix,y=(y1-o.y)*iy,Y=(y2-o.y)*iy,z=(z1-o.z)*iz,Z=(z2-o.z)*iz
+  const a=Math.max(0,Math.min(x,X),Math.min(y,Y),Math.min(z,Z))
+  return a<=Math.min(Math.max(x,X),Math.max(y,Y),Math.max(z,Z))?a:Infinity
+}
+export function wall(o,d,map,r=0,limit=Infinity){
+  let t=limit
+  const stopX=o.x+d.x*Math.min(t,240),stopZ=o.z+d.z*Math.min(t,240)
+  const x1=Math.min(o.x,stopX)-r,x2=Math.max(o.x,stopX)+r
+  const z1=Math.min(o.z,stopZ)-r,z2=Math.max(o.z,stopZ)+r
+  for(const b of map.blocks){
+    if(b.x+b.w<x1||b.x-b.w>x2||b.z+b.d<z1||b.z-b.d>z2)continue
+    t=Math.min(t,rayBox(o,d,b.x-b.w-r,-2,b.z-b.d-r,b.x+b.w+r,(b.top??b.h)+r,b.z+b.d+r))
+  }
+  const b=map.bridge
+  if(b&&b.x+b.w>=x1&&b.x-b.w<=x2&&b.hi>=z1&&b.lo<=z2){
+    const gap=rayBox(o,d,b.x-b.w-r,b.y-.46-r,b.lo-r,b.x+b.w+r,b.y+r,b.hi+r)
+    t=Math.min(t,gap)
+  }
+  return Math.min(t,earthRay(o,d,map,t))
+}
+export function line(a,b,map,r=0){
+  const l=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)
+  return l<.001||wall(a,xyz((b.x-a.x)/l,(b.y-a.y)/l,(b.z-a.z)/l),map,r,l)>=l-.01
+}
+// A spent auto-revive timer never removes a player's right to be rescued.
+export function rescueTarget(p,players,map){
+  if(!p.hp)return
+  let ally,range=3.45
+  for(const q of players){
+    if(!q.online||q.hp||q.id===p.id||Math.abs(p.y-q.y)>2.8)continue
+    const d=dist(p,q)
+    if(d<range&&line(point(p,1.4),point(q,.84),map)){ally=q;range=d}
+  }
+  return ally
+}
+export function free(x,z,r,map,y=0){
+  return Math.abs(x)<map.w-r&&Math.abs(z)<map.d-r&&!map.blocks.some(b=>(b.top??b.h)>y+.001&&Math.abs(b.x-x)<b.w+r&&Math.abs(b.z-z)<b.d+r)
+}
+export function slide(p,map,dx,dz,r,foot=p.y){
+  let x=clamp(p.x+dx,-map.w+r,map.w-r)
+  for(const b of map.blocks)if(foot<(b.top??b.h)-.001&&Math.abs(b.x-x)<b.w+r&&Math.abs(b.z-p.z)<b.d+r-.00001)
+    x=b.x+(p.x<b.x?-1:1)*(b.w+r)
+  p.x=x
+  let z=clamp(p.z+dz,-map.d+r,map.d-r)
+  for(const b of map.blocks)if(foot<(b.top??b.h)-.001&&Math.abs(b.z-z)<b.d+r&&Math.abs(b.x-x)<b.w+r-.00001)
+    z=b.z+(p.z<b.z?-1:1)*(b.d+r)
+  p.z=z
+}
+export function place(p,map,slot=0){
+  Object.assign(p,{x:[0,-2.2,2.2,4.4][slot],z:map.d-5,y:0,yaw:0,pitch:0,vx:0,vy:0,vz:0,dash:0,boost:0,dx:0,dz:0,coyote:.09,buffer:0,air:false,land:0,
+    flight:0,padCD:0,glide:0,
+    reload:0,swap:0,refire:0,skill:0,ads:false,flash:0,inv:1.6,hide:0,over:0,down:0,revive:0,healWait:0,focus:0,charge:0})
+  p.y=ground(map,p.x,p.z)
+  p.hp=lifeMax(p);p.sh=shieldMax(p)
+  p.ammo=guns.map((g,j)=>cap(p,j))
+}
+export const PAD_RADIUS=1.72
+export const PAD_GRACE=.24
+export function padAt(p,map,range=PAD_RADIUS){
+  if(p.air||p.padCD||!map.pads)return
+  for(const pad of map.pads)if(dist(p,pad)<=range&&Math.abs(p.y-ground(map,p.x,p.z))<.25)return pad
+}
+export function arcPoint(pad,goal,u){
+  return xyz(mix(pad.x,goal.x,u),mix(pad.y,goal.y,u)+12*(pad.ticks*DT)**2*u*(1-u),mix(pad.z,goal.z,u))
+}
+// v_y0 for semi-implicit Euler: y_N - y_0 = N dt v_y0 - g dt² N(N+1)/2.
+// During the arc vx/vz hold the launch velocity. Bounded air control and a
+// short dodge allow a landing adjustment without clipping the tower roofs.
+function launch(p,pad,map){
+  const q=map.pads[pad.to-1],t=pad.ticks*DT
+  p.flight=pad.to;p.glide=pad.ticks
+  p.vy=(q.y-p.y)/t+12*(t+DT)
+  p.vx=(q.x-p.x)/t;p.vz=(q.z-p.z)/t
+}
+// Integrate local velocity rather than interpolating the player's actual view.
+// Action booleans are edges, so replaying unacknowledged inputs is deterministic.
+export function motor(p,c,map,dt=DT){
+  p.yaw=c.yaw??p.yaw;p.pitch=c.pitch??p.pitch
+  p.ads=!!c.ads&&!p.reload&&!p.swap
+  p.focus=p.ads&&p.gun===2&&engraved(p,5)?Math.min(1,p.focus+dt/.8):0
+  for(const k of ['boost','dash','land','inv','hide','over','flash','skill','healWait','padCD'])
+    if(p[k]>0)p[k]=Math.max(0,p[k]-dt)
+  const h=heroes[p.hero],len=Math.hypot(c.f,c.r),inv=1/Math.max(1,len)
+  const co=Math.cos(p.yaw),si=Math.sin(p.yaw)
+  let x=(c.f*si+c.r*co)*inv,z=(-c.f*co+c.r*si)*inv
+  if(c.dash&&!p.dash){
+    p.boost=.157;p.dash=dashCD(p)
+    p.dx=len>.1?x/Math.min(len,1):si;p.dz=len>.1?z/Math.min(len,1):-co
+    p.inv=Math.max(p.inv,.25);p.over=2
+    if(p.mods[3])p.ammo[p.gun]=Math.min(cap(p),p.ammo[p.gun]+Math.ceil(cap(p)*.3))
+  }
+  p.buffer=p.flight?0:c.jump?.115:Math.max(0,p.buffer-dt)
+  p.coyote=p.air?Math.max(0,p.coyote-dt):.095
+  if(p.buffer&&p.coyote){
+    // A replay must honour the kind of jump actually pressed. Allow one to
+    // two walking ticks of positional disagreement only on a matching pad.
+    // Every check of layer, distance, air state and cooldown stays local.
+    const pad=c.jump&&padAt(p,map,PAD_RADIUS+(c.pad?PAD_GRACE:0))
+    if(pad&&(c.pad===undefined||c.pad===pad.site))launch(p,pad,map)
+    else p.vy=8.95
+    p.air=true;p.coyote=p.buffer=0
+  }
+  const s=h.speed*(p.ads?.72:1)
+  let vx,vz
+  if(p.flight){
+    const q=map.pads[p.flight-1],t=p.glide*DT
+    // The lateral restoring force grows as the rider descends. A sloped
+    // landing can take one extra simulation step to touch the ground.
+    const k=1.55+1.6*(1-p.glide/q.ticks)**3
+    vx=(p.glide?p.vx:0)+(q.x-p.x-p.vx*t)*k+(p.boost?p.dx*5.3:x*1.67)
+    vz=(p.glide?p.vz:0)+(q.z-p.z-p.vz*t)*k+(p.boost?p.dz*5.3:z*1.67)
+    p.glide=Math.max(0,p.glide-1)
+  }else{
+    const response=1-Math.exp(-dt*(p.air?8.2:len?32:38))
+    p.vx=mix(p.vx,x*s,response);p.vz=mix(p.vz,z*s,response)
+    vx=p.boost?p.dx*31:p.vx;vz=p.boost?p.dz*31:p.vz
+  }
+  const prevY=p.y
+  p.vy-=24*dt;p.y+=p.vy*dt
+  slide(p,map,vx*dt,vz*dt,RADIUS,Math.max(prevY,p.y))
+  let floor=deck(map,p.x,p.z,prevY,RADIUS-.0001)
+  for(const b of map.blocks)if(Math.abs(p.x-b.x)<b.w+RADIUS-.0001&&Math.abs(p.z-b.z)<b.d+RADIUS-.0001&&prevY>=(b.top??b.h)-.001)floor=Math.max(floor,b.top??b.h)
+  p.air=p.y>floor+(p.flight?.001:p.air?0:.34)
+  if(!p.air){
+    if(p.flight){
+      p.flight=0;p.glide=0;p.padCD=.6;p.boost=0;p.vx=x*s;p.vz=z*s
+    }
+    if(p.vy< -4)p.land=.22
+    p.vy=0;p.y=floor
+  }
+}
+// Returns bit signals so the first-person model and server simulation use
+// the same trigger, reload and swap timing. Fire time carries over sub-ticks.
+export const FIRE=1,RELOAD=2,SWAP=4
+export function cycle(p,c,dt=DT){
+  let flags=0
+  p.refire=Math.max(-dt+.000001,p.refire-dt)
+  p.swap=Math.max(0,p.swap-dt)
+  if(c.gun!==undefined&&c.gun!==p.gun&&!p.swap){
+    p.swap=.225;p.reload=0;p.gun=c.gun;p.refire=Math.max(.176,p.refire)
+    p.focus=0;p.ads=false
+    flags|=SWAP
+  }
+  if(p.reload){
+    p.reload=Math.max(0,p.reload-dt)
+    if(!p.reload)p.ammo[p.gun]=cap(p)
+  }
+  if(!p.reload&&!p.swap){
+    if((c.reload||p.ammo[p.gun]===0&&p.refire<=.06)&&p.ammo[p.gun]<cap(p)){
+      p.reload=loadTime(p);p.ads=false;flags|=RELOAD
+    }else if(c.fire&&p.refire<=.00006&&p.ammo[p.gun]){
+      p.charge=p.focus||0;p.focus=0
+      p.ammo[p.gun]--;p.flash=.09;p.shots++
+      p.refire=shotTime(p)+(c.held?Math.max(-dt*.93,p.refire):0)
+      flags|=FIRE
+    }
+  }
+  return flags
+}
