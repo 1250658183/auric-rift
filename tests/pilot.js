@@ -61,4 +61,4 @@ export function pilot(state,p,n,perfect=false){
   }
   return cmd
 }
-export const preferred=p=>[0,1,2,4,5,10,11,6,3,7,9,8].find(n=>p.options.includes(n))
+export const preferred=p=>[0,1,2,4,5,10,11,6,3,7,9,8].find(n=>p.options.includes(n))??p.options[0]

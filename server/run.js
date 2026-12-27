@@ -4,15 +4,26 @@ import {guardians} from '../shared/guardians.js'
 import {channeling,eclipseLimit} from '../shared/eclipse.js'
 import {forging,wheelLimit} from '../shared/wheel.js'
 import {advanceFlap} from '../shared/flightpose.js'
-import {DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,FIRE,SWAP,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free} from '../shared/rules.js'
+import {build,draftable,omens,tierOf} from '../shared/buildcraft.js'
+import {DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
+import {weaponId} from '../shared/weapons.js'
 import {target,between,cast,weak} from '../shared/target.js'
 import {EYE,aim,tip} from '../shared/rules.js'
 import {stepEnemy,stepThreats} from './ai.js'
 import {separate} from './fields.js'
 import {mirrors} from './prism.js'
 import {reveal,vigil,wake,intercept} from './pass.js'
-import {shoot,ability} from './arsenal.js'
+import {fireWeapon,ability,ailment,reloadBurst,harm,restore} from './arsenal.js'
 import {placeLookouts,patrol,counterPosition} from './outpost.js'
+import {stepWeaponActions,weaponTraces} from './weapon-actions.js'
+import {initKit,beginLootZone,giveOffers,grantCoins} from './loot.js'
+import {validateLoadout} from '../shared/loot.js'
+import {sanitizeTuning,resetDisciplines} from '../shared/disciplines.js'
+import {disciplineStep} from './disciplines.js'
+import {enemyRoles} from '../shared/enemy-roles.js'
+import {initEnemy,substituteWave,waveElite,roleSnapshot} from './squad.js'
+import {expeditionCollectibles,expeditionEnding} from '../shared/expedition.js'
+import {openExpedition,useExpedition,stepExpedition,expeditionEvent,expeditionState} from './expedition.js'
 
 const boss='titan'
 export function rng(seed){
@@ -20,17 +31,24 @@ export function rng(seed){
 }
 export class Run{
   constructor(code,solo=false,seed=Date.now()){
-    this.code=code;this.solo=solo;this.rand=rng(seed);this.players=[]
-    this.host=0;this.phase='lobby';this.run=0;this.t=0;this.time=0
+    this.code=code;this.solo=solo;this.rand=rng(seed);this.hitRand=rng(seed^0x9e3779b9);this.players=[];this.journal=[]
+    this.host=0;this.phase='lobby';this.run=0;this.t=0;this.time=0;this.tier=0;this.hard=false
+    this.omenRand=rng(seed^0x8fac3e91);this.lootRand=rng(seed^0x2c1b3c6d);this.worldRand=rng(seed^0x5bc16a13)
     this.counter=0;this.events=[];this.resetScene()
   }
   get map(){return maps[this.zone]}
   get online(){return this.players.filter(p=>p.online)}
   get alive(){return this.players.filter(p=>p.online&&p.hp>0)}
   uid(){return ++this.counter}
-  event(type,body={}){this.events.push({type,...body})}
+  event(type,body={}){
+    const event={type,...body}
+    this.events.push(event)
+    if(type==='hit'&&event.kill)expeditionEvent(this,event)
+    if(type==='expedition'&&Object.hasOwn(expeditionCollectibles,event.collect)&&!this.journal.includes(event.collect))
+      this.journal.push(event.collect)
+  }
   resetScene(){
-    this.enemies=[];this.projectiles=[];this.danger=[];this.history=[];this.drops=[]
+    this.enemies=[];this.projectiles=[];this.weaponEffects=[];this.danger=[];this.history=[];this.drops=[]
     this.queue=[];this.fallen=0;this.total=0;this.group=0;this.next=0;this.nextSpawn=0
     this.bossStage=0;this.paused=false;this.left=0;this.readyAge=0;this.cleared=false
     this.signals=[];this.site=0;this.visited=0;this.travel=[];this.patrol=false;this.hunt=null;this.posted=false;this.response=null
@@ -39,12 +57,14 @@ export class Run{
     Object.assign(p,{hp:0,sh:0,rank:0,gun:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
       casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
       runes:0,blueprints:[],etch:null,bursts:0,series:0,focusId:0,focusUntil:0})
+    initKit(p,p.startingKit)
+    p.tuning=p.startingTuning;resetDisciplines(p)
     place(p,this.map,p.slot)
   }
-  join(name,hero){
+  join(name,hero,wanted,tuning){
     const slot=[0,1,2,3].find(i=>!this.players.some(p=>p.slot===i))
     if(slot===undefined||this.solo&&this.players.length)return
-    const p={name,id:this.uid(),slot,hero,online:true}
+    const p={name,id:this.uid(),slot,hero,online:true,startingKit:validateLoadout(wanted),startingTuning:sanitizeTuning(tuning)}
     this.players.push(p)
     if(!this.host)this.host=p.id
     if(this.phase!=='lobby'){
@@ -55,10 +75,11 @@ export class Run{
       const guide=peers.find(b=>b.online&&b.hp&&!b.air)||
         peers.find(b=>b.online&&b.hp)||peers.find(b=>b.online)||peers[0]
       if(guide){
-        p.mods=[...guide.mods];p.runes=guide.runes
+        p.mods=guide.mods.map((n,i)=>boons[i].hero===undefined||boons[i].hero===p.hero?n:0);p.runes=guide.runes
         place(p,this.map,p.slot);p.inv=4
         this.arrive(p,guide)
       }
+      beginLootZone(this,p)
       if(this.phase==='forge')this.offer(p)
     }
     return p
@@ -85,20 +106,28 @@ export class Run{
     }
     if(fallback)Object.assign(p,fallback)
   }
-  start(hard=false){
-    this.hard=hard;this.time=0;this.run++;this.act=0;this.zones=[0,1,2,3]
-    this.zone=0;this.events=[];this.revives=Math.ceil(this.online.length*.66)+(hard?0:1)
-    for(const p of this.players)this.player(p)
+  start(tier=this.tier){
+    this.tier=tierOf(tier);this.hard=this.tier>0
+    const keys=Object.keys(omens)
+    this.omen=this.tier===2?keys[Math.floor(this.omenRand()*keys.length)]:undefined
+    this.time=0;this.run++;this.act=0;this.zones=[0,1,2,3]
+    this.journal=[];this.fork=0;this.ending=undefined;this.ecologyPattern=Math.floor(this.worldRand()*7)
+    this.zone=0;this.events=[];this.revives=Math.ceil(this.online.length*.66)+(this.hard?0:1)
+    for(const p of this.players){
+      this.player(p)
+      if(this.omen)p.mods[omens[this.omen].boon]=1
+    }
     this.begin()
   }
   begin(){
     this.resetScene()
     this.zone=this.zones[this.act];this.phase='play'
+    openExpedition(this)
     const b=this.map.bridge
     this.drops.push({kind:'spring',x:b.x,z:(b.lo+b.hi)/2,y:b.y,id:this.uid(),life:3600})
     for(const p of this.players){
       place(p,this.map,p.slot);p.choice=null;p.vote=null;p.options=[];p.blueprints=[];p.etch=null
-      p.prime=false
+      p.prime=false;beginLootZone(this,p);resetDisciplines(p,true)
     }
     this.wave(0)
     this.event('zone',{zone:this.zone})
@@ -155,6 +184,7 @@ export class Run{
         }
       }
     }
+    this.queue=substituteWave(this,this.queue)
     this.total+=this.queue.length
     this.event('wave',{index:this.group,site,by,opening,answer:this.response?true:undefined})
   }
@@ -210,21 +240,25 @@ export class Run{
     return spot||goal
   }
   health(kind,elite){
-    const n=Math.max(1,this.online.length),king=kind===boss,b=king?guardians[this.zone]:beasts[kind]
-    const factor=king?[0,1,2.24,3.62,5.06][n]*(1+this.act*.093):(1+.19*this.act+.16*(n-1))
-    return Math.round(b.hp*factor*(elite?2.04:1)*(this.hard?1.35:1))
+    const n=Math.max(1,this.online.length),king=kind===boss,b=king?guardians[this.zone]:enemyRoles[kind]
+    const factor=king?[0,1,1.92,2.68,3.42][n]*(1+this.act*.093):(1+.19*this.act+.16*(n-1))
+    return Math.round(b.hp*factor*(elite?2.04:1)*(this.tier===2?1.48:this.hard?1.35:1))
   }
-  spawn(kind,elite,spot){
-    const king=kind===boss,b=king?guardians[this.zone]:beasts[kind]
+  spawn(key,elite,spot,wave=false){
+    const king=key===boss,b=king?guardians[this.zone]:enemyRoles[key],kind=king?boss:b.family
     spot??=this.spawnPoint(kind)
-    const max=this.health(kind,elite)
+    const max=this.health(key,elite)
     const hover=b.kind==='wing'?3.35:kind==='wing'?1.7:kind==='ray'?2.46:kind==='hawk'?2.62:0
     const base=ground(this.map,spot.x,spot.z)
     const nearest=this.alive.sort((p,q)=>dist(p,spot)-dist(q,spot))[0]||{x:0,z:20}
-    const e={id:this.uid(),kind,elite,max,hp:max,x:spot.x,z:spot.z,y:base+hover,base,aspect:king?this.zone:undefined,
+    const sh=king?0:Math.round(max*(kind==='wing'||kind==='ray'?.32:elite?.16:0))
+    const ar=king?0:Math.round(max*(kind==='guard'?.22:elite?.18:0))+Math.round(max*(this.omen==='gilded'?.18:0))
+    const flesh=max-sh-ar
+    const e={id:this.uid(),kind,elite,max:flesh,hp:flesh,sh,ar,shMax:sh,arMax:ar,x:spot.x,z:spot.z,y:base+hover,base,aspect:king?this.zone:undefined,
       yaw:angle(spot,nearest),vx:0,vz:0,phase:'spawn',progress:0,duration:king?1.44:.62,
       side:this.rand()<.5?-1:1,seed:Math.floor(this.rand()*65536),cool:.72,pattern:0,pathAt:0,action:'',victim:0}
     if(kind==='hawk')advanceFlap(e,0)
+    initEnemy(this,e,key,{wave})
     this.enemies.push(e)
     if(king)this.total++
     return e
@@ -302,24 +336,27 @@ export class Run{
   hurt(p,amount,source){
     if(!p.hp||p.inv>0)return
     const dmg=Math.round(amount*(this.hard?1.28:1))
-    p.hp=Math.max(0,p.hp-Math.max(0,dmg-p.sh));p.sh=Math.max(0,p.sh-dmg)
+    const shield=Math.min(p.sh,dmg)
+    p.hp=Math.max(0,p.hp-(dmg-shield));p.sh-=shield
     p.healWait=4.18;p.inv=.19
-    this.event('hurt',{id:p.id,heading:angle(p,source),amount:dmg,hazard:source.type==='wheel'?'wheel':undefined})
+    this.event('hurt',{id:p.id,heading:angle(p,source),amount:dmg,layer:shield?'shield':'flesh',broken:shield&&!p.sh||undefined,
+      hazard:source.type==='wheel'||source.type==='expedition'?source.type:undefined})
     if(!p.hp){
-      p.down=12;p.revive=0;p.reload=0;p.ads=false
+      p.down=12;p.revive=0;p.reload=0;p.ads=false;cancelTrigger(p)
       if(!p.flight)p.vx=p.vz=0
       this.event('down',{id:p.id})
     }
   }
   revive(p,helper){
     if(helper)helper.saves++
-    p.down=0;p.revive=0;p.hp=Math.ceil(lifeMax(p)*.67);p.sh=20;p.inv=2.75
+    p.down=0;p.revive=0;p.hp=Math.ceil(lifeMax(p)*.67);p.sh=Math.min(20,shieldMax(p));p.inv=2.75
     this.event('revive',{id:p.id,by:helper?.id})
   }
   control(p,c){
     if(c?.n)p.ack=c.n
     if(!p.hp){
       if(p.air)motor(p,IDLE,this.map)
+      disciplineStep(this,p,IDLE)
       return
     }
     const input=c||IDLE
@@ -327,21 +364,26 @@ export class Run{
     motor(p,input,this.map)
     if(!flying&&p.flight)this.event('launch',{by:p.id,pos:point(p),to:p.flight})
     if(!boosting&&p.boost)this.event('dash',{id:p.id})
-    const healing=input.use&&rescueTarget(p,this.players,this.map)
+    const healing=(input.use||input.interact)&&rescueTarget(p,this.players,this.map)
     if(healing){
       healing.revive+=DT/1.34;healing.saved=true
       if(healing.revive>=1)this.revive(healing,p)
-    }
+    }else if(input.interact)useExpedition(this,p)
     if(input.skill)ability(this,p)
-    const f=cycle(p,healing?IDLE:input)
+    if(input.tactic||input.ultimate||p.ultTarget)
+      disciplineStep(this,p,healing?IDLE:input,{harm:(e,raw,source,element)=>harm(this,p,e,raw,false,source,{element}),restore})
+    else disciplineStep(this,p,IDLE)
+    const reloading=p.reload>0
+    if(healing)cancelTrigger(p)
+    const f=cycle(p,healing?IDLE:input,DT,(g,alt,commit)=>fireWeapon(this,p,input,g,alt,commit))
     if(f&SWAP&&p.mods[8])p.prime=true
-    if(f&FIRE)shoot(this,p,c)
-    if(!p.healWait)p.sh=Math.min(shieldMax(p),p.sh+13*DT)
+    if(reloading&&!p.reload&&!(f&SWAP)&&p.mods[build.shockReload])reloadBurst(this,p)
+    if(!p.healWait)p.sh=Math.min(shieldMax(p),p.sh+(this.omen==='drought'?8:13)*DT)
     for(const d of this.drops)if(d.life>0&&dist(d,p)<2.3&&Math.abs(p.y-d.y)<2.8&&line(point(p,1.2),point(d,.55),this.map)){
       if(d.kind==='spring'){
         if(Math.abs(p.y-d.y)>2.1)continue
         for(const q of this.alive){
-          q.dash=0;q.skill=0;q.reload=0
+          q.dash=0;q.skill=0;q.reload=0;cancelTrigger(q)
           q.ammo=q.ammo.map((_,j)=>cap(q,j))
         }
         d.life=0;this.event('loot',{id:p.id,kind:d.kind,pass:d.pass})
@@ -355,6 +397,21 @@ export class Run{
       d.life=0;this.event('loot',{id:p.id,kind:d.kind,mob:d.mob})
     }
   }
+  grantExpedition(p,reward){
+    const gift=([3,5,null,build.teamwork])[this.zone]
+    if(reward.kind==='relic'&&gift!==null&&p.mods[gift]<boons[gift].max){
+      p.mods[gift]++
+      this.event('expeditionGift',{by:p.id,boon:gift})
+    }else {
+      const coins=reward.kind==='relic'?5:reward.amount
+      grantCoins(p,coins)
+      this.event('expeditionGift',{by:p.id,coins})
+    }
+  }
+  rewardKill(p,e){
+    giveOffers(this,p,e.elite?'elite':'kill')
+    if(e.id===this.hunt?.leader)for(const q of this.online)giveOffers(this,q,'hunt')
+  }
   offer(p){
     p.options=[]
     p.etch=null
@@ -362,8 +419,14 @@ export class Run{
       const left=[i,i+1].filter(n=>!(p.runes&1<<n))
       return left[Math.floor(this.rand()*left.length)]??-1
     }):[]
-    const pool=boons.map((b,i)=>i).filter(i=>p.mods[i]<boons[i].max)
-    while(p.options.length<3&&pool.length)p.options.push(...pool.splice(Math.floor(this.rand()*pool.length),1))
+    const pool=boons.map((b,i)=>i).filter(i=>p.mods[i]<boons[i].max&&draftable(p,i))
+    const boonsOnly=pool.filter(i=>i<build.rail),safe=boonsOnly.filter(i=>i<build.overdrive)
+    if(safe.length){
+      const first=safe[Math.floor(this.rand()*safe.length)]
+      p.options.push(first);boonsOnly.splice(boonsOnly.indexOf(first),1)
+    }
+    if(this.group>=2||this.cleared)p.options.push(...pool.filter(i=>i>=build.rail).slice(0,3-p.options.length))
+    while(p.options.length<3&&boonsOnly.length)p.options.push(...boonsOnly.splice(Math.floor(this.rand()*boonsOnly.length),1))
     p.choice=null;p.vote=null
   }
   forge(cleared){
@@ -376,7 +439,8 @@ export class Run{
       const missed=this.drops.filter(d=>d.kind==='core'&&d.life>0).length
       for(const p of this.players)p.rank+=missed
     }
-    this.projectiles=[];this.danger=[];this.signals=[]
+    for(const p of this.players)p.ultTarget=p.ultWind=0
+    this.projectiles=[];this.weaponEffects=[];this.danger=[];this.signals=[]
   }
   choose(p,n,v,etch){
     if(this.phase!=='forge'||p.choice!==null||!p.options.includes(n))return
@@ -386,14 +450,15 @@ export class Run{
   validRune(p,wanted){
     if(!this.cleared)return null
     if(Number.isInteger(wanted)&&wanted>=0&&p.blueprints.includes(wanted))return wanted
-    if(p.blueprints[p.gun]>=0)return p.blueprints[p.gun]
+    const weapon=weaponId(p)
+    if(p.blueprints[weapon]>=0)return p.blueprints[weapon]
     return p.blueprints.find(i=>i>=0)??null
   }
   advance(){
     for(const p of this.players){
       const n=p.choice??p.options[0]
       if(n!==undefined)p.mods[n]++
-      if(n===5)p.sh=shieldMax(p)
+      p.sh=n===5?shieldMax(p):Math.min(p.sh,shieldMax(p))
       if(n===11)p.hp=lifeMax(p)
       const entry=this.validRune(p,p.etch)
       if(entry!==null)p.runes|=1<<entry
@@ -406,7 +471,8 @@ export class Run{
       if(!this.act){
         const votes=this.online.reduce((a,p)=>a+(p.vote===2?1:-1),0)
         const leader=this.online.find(p=>p.id===this.host)
-        if(votes>0||!votes&&leader?.vote===2){
+        this.fork=votes>0||!votes&&leader?.vote===2?2:1
+        if(this.fork===2){
           this.zones=[0,2,1,3]
           for(const p of this.players)p.rank++
         }else this.revives++
@@ -441,6 +507,8 @@ export class Run{
       }else this.phase='lost'
       return
     }
+    stepWeaponActions(this)
+    for(const e of this.enemies)ailment(this,e)
     // If a shot ends a boss fight this tick, its pending explosions must not
     // trigger a wipe while waiting for the death animation to finish.
     const defeated=this.site===4&&!this.enemies.some(e=>e.hp&&e.kind===boss)
@@ -450,6 +518,7 @@ export class Run{
       else if(!defeated||!e.hp)stepEnemy(e,this)
     }
     if(!defeated)stepThreats(this)
+    stepExpedition(this)
     this.followMarks()
     this.enemies=this.enemies.filter(e=>e.hp>0||e.progress<1)
     this.drops=this.drops.filter(d=>(d.life-=DT)>0)
@@ -458,10 +527,12 @@ export class Run{
     if(this.site===4){
       const king=alive.find(e=>e.kind===boss)
       if(!king){
-        this.queue=[];this.projectiles=[];this.danger=[]
+        this.queue=[];this.projectiles=[];this.weaponEffects=[];this.danger=[]
         for(const e of alive){e.hp=0;e.phase='dead';e.duration=.68;e.progress=0}
         if(!this.enemies.length){
-          if(this.act===3)this.phase='won'
+          for(const p of this.online)giveOffers(this,p,'guardian')
+          expeditionEvent(this,{type:'guardianClear'})
+          if(this.act===3){this.ending=expeditionEnding(this.fork,this.journal);this.phase='won'}
           else this.forge(true)
         }
         return
@@ -487,7 +558,7 @@ export class Run{
         spot={x,z:this.map.d-d}
         if(!free(x,spot.z,.78,this.map))spot=undefined
       }
-      const elite=this.site!==4&&this.queue.length===4&&(this.group%2===0||this.act>=1)
+      const elite=waveElite(this)||this.site!==4&&this.omen==='vanguard'&&this.queue.length===2
       const answer=this.response
       this.response=null
       if(answer&&answer.until>=this.time&&this.alive.every(q=>dist(q,answer.pos)>9.5)&&
@@ -500,8 +571,8 @@ export class Run{
       const grouped=seats>=3||seats===2&&this.hard
       const surge=this.act&&grouped&&this.site!==4&&!first?Math.min(1,.25*this.act+.09*(seats-1)):0
       const pressure=surge&&this.alive.length===seats?clamp((seats*2.05-alive.length)/seats,0,1)*surge:0
-      if(!spot&&pressure)spot=this.spawnPoint(kind,pressure)
-      const enemy=this.spawn(kind,elite,spot)
+      if(!spot&&pressure)spot=this.spawnPoint(enemyRoles[kind].family,pressure)
+      const enemy=this.spawn(kind,elite,spot,true)
       if(answer&&spot===answer.pos){
         enemy.aggro=answer.by;enemy.until=this.time+2.4
       }
@@ -511,26 +582,41 @@ export class Run{
     if(this.site!==4&&!this.queue.length&&!this.enemies.some(e=>e.hp&&!e.post)){
       if(!this.next)this.next=this.time+1.08
       if(this.next<=this.time){
+        for(const p of this.online)giveOffers(this,p,'encounter')
         this.visited|=1<<this.site
+        expeditionEvent(this,{type:'route',site:this.site})
         if(this.group===2)this.forge(false)
         else this.depart()
       }
     }
   }
   snapshot(){
-    const compact=this.phase==='lobby'
+    const compact=this.phase==='lobby',markers=expeditionState(this),mode=markers[0]?.state
+    const anomaly=mode==='fog'?.82:mode==='closing'?.42:mode==='armed'?.68:this.zone===0&&markers.length?.24:0
     return {type:'state',code:this.code,solo:this.solo,host:this.host,phase:this.phase,t:this.t,time:this.time,
       run:this.run,zone:this.zone,act:this.act,group:this.group,total:this.total,fallen:this.fallen,
       site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
-      left:Math.ceil(this.left),cleared:this.cleared,revives:this.revives,hard:this.hard,paused:this.paused,
-      players:this.players.map(p=>compact?{id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}:p),
-      mobs:this.enemies.map(e=>({...pose(e),kind:e.kind,max:e.max,hp:e.hp,seed:e.seed,elite:e.elite,
+      expedition:{markers,anomaly},journal:[...this.journal],fork:this.fork,ending:this.ending,
+      left:Math.ceil(this.left),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,
+      players:this.players.map(p=>publicPlayer(p,compact)),
+      mobs:this.enemies.map(e=>({...pose(e),...roleSnapshot(e),kind:e.kind,max:e.max,hp:e.hp,seed:e.seed,elite:e.elite,
+        sh:e.shMax?e.sh:undefined,shMax:e.shMax||undefined,ar:e.arMax?e.ar:undefined,arMax:e.arMax||undefined,
+        element:e.hp&&e.status?.until>this.time?e.status.element:undefined,
         beam:e.phase==='wind'&&e.action==='lance'?e.beam:undefined,
         landing:e.phase==='wind'||!e.contact?e.landing:undefined,
         disruption:channeling(e)?(e.stress||0)/eclipseLimit(e):forging(e)?(e.stress||0)/wheelLimit(e):undefined,
         duration:e.duration,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined,watch:e.watch,exposed:e.exposed})),
-      shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
+      traces:weaponTraces(this),shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
   }
+}
+const riderFields=('x y z vx vy vz yaw pitch air flight glide padCD buffer coyote land dash boost dx dz '+
+  'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
+  'weaponHeld triggerGap lastAlt shots gun loadout kit ammo rank mods runes choice vote options blueprints etch ack '+
+  'ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
+function publicPlayer(p,compact){
+  const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}
+  if(!compact)for(const field of riderFields)state[field]=p[field]
+  return state
 }
 function pose(e){
   const entry={id:e.id,x:e.x,y:e.y,z:e.z,base:e.base,aspect:e.aspect,yaw:e.yaw,vx:e.vx,vz:e.vz,side:e.side,action:e.action,phase:e.phase,progress:e.progress,kind:e.kind}

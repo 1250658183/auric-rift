@@ -2,19 +2,65 @@ import * as T from 'three'
 import {maps} from '../shared/maps.js'
 import {clamp,angle,diff,dist,beasts,heroes,point,line,EYE,moves,loadTime,lifeMax} from '../shared/rules.js'
 import {weak,clearLens,target} from '../shared/target.js'
+import {equippedGun} from '../shared/weapons.js'
 import {guardian} from '../shared/guardians.js'
 import {chart} from './chart.js'
 import {approaching} from './dodge.js'
 import {openHunt,nearbyBell} from '../shared/bells.js'
-import {prismWidth,prismReach,prismCharge} from '../shared/prism.js'
+import {prismWidth,prismReach,prismCharge,inCut,cutLeft} from '../shared/prism.js'
 import {firstShotRange} from '../shared/pass.js'
+import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
+import {expeditionColors,expeditionMarkers,nearbyExpedition} from '../shared/expedition.js'
 const PI=Math.PI,TAU=PI*2
 const v=new T.Vector3()
 const ink='#09121e',amber='#ffd686',aqua='#72fbea',white='#fff9ed',violet='#eab7ff'
+const impactSpan=.13,cutWindow=.48
+const roleTelegraph={bulwark:'铜垒刃斩',mender:'修复蓄能',runner:'燃芯扑击',weaver:'布网蓄能',spotter:'引猎呼叫',jammer:'缚步狙线',stalker:'伏影扑击'}
+const hex=color=>'#'+color.toString(16).padStart(6,'0')
+const damageStyle={
+  body:{prefix:'',color:white,size:20,span:.58,pop:.14,stretch:.16,rise:1},
+  weak:{prefix:'弱点 ',color:amber,size:25,span:.66,pop:.16,stretch:.28,rise:1.13},
+  lucky:{prefix:'幸运 ',color:'#ffa9e8',size:25,span:.69,pop:.13,stretch:.36,rise:1.16},
+  interrupt:{prefix:'破招 ',color:aqua,size:26,span:.72,pop:.21,stretch:.34,rise:1.19},
+  kill:{prefix:'击杀 ',color:'#ff9777',size:27,span:.76,pop:.23,stretch:.40,rise:1.28}
+}
+const reactionStyle={
+  flashover:{prefix:'闪燃 ',color:'#ffad68',size:26,span:.70,pop:.13,stretch:.38,rise:1.22},
+  overload:{prefix:'过载 ',color:'#b7adff',size:26,span:.70,pop:.16,stretch:.35,rise:1.19},
+  shatter:{prefix:'碎裂 ',color:'#b5f5ff',size:26,span:.70,pop:.11,stretch:.32,rise:1.16}
+}
+const materialTint=new Map([['shield','#97ecff'],['armor','#e4bc94']])
+const markTint={shock:'#b7adff',ember:'#ff9c67',frost:'#8be9ff'}
+function defenseMark(c,x,y,shield){
+  c.beginPath();c.moveTo(x-4,y-3);c.lineTo(x+4,y-3);c.lineTo(x+3,y+2)
+  if(shield)c.lineTo(x,y+4)
+  c.lineTo(x-3,y+2);c.closePath()
+  c.strokeStyle=ink;c.lineWidth=3;c.stroke()
+  c.fillStyle=materialTint.get(shield?'shield':'armor');c.fill()
+}
 function arc(c,x,y,r,start=0,end=TAU){c.beginPath();c.arc(x,y,r,start,end)}
 function text(c,value,x,y,color){
   c.strokeStyle='#080e18ae';c.lineWidth=3;c.strokeText(value,x,y)
   c.fillStyle=color;c.fillText(value,x,y)
+}
+function prismEdge(c,hazards,p,map,w,y,small){
+  let soon=Infinity
+  for(const h of hazards)if(h.type==='prism'&&h.locked&&h.facets){
+    const left=cutLeft(h)
+    if(left<=cutWindow&&left<soon&&inCut(h,p,map))soon=left
+  }
+  if(soon===Infinity)return
+  // A peripheral warning, not a suggested escape path through other cuts.
+  const urgent=1-soon/cutWindow,inset=small?10:18,len=small?15:23
+  c.save();c.globalAlpha=.65+.35*urgent
+  c.beginPath()
+  for(const side of [1,-1]){
+    const x=side>0?inset:w-inset
+    c.moveTo(x,y-len);c.lineTo(x+side*7,y-len*.56)
+    c.lineTo(x+side*7,y+len*.56);c.lineTo(x,y+len)
+  }
+  c.lineWidth=6;c.strokeStyle=ink;c.stroke()
+  c.lineWidth=2.4+1.6*urgent;c.strokeStyle='#ffcb81';c.stroke();c.restore()
 }
 export class Overlay{
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');this.reset()}
@@ -24,25 +70,38 @@ export class Overlay{
     this.canvas.width=Math.round(w*r);this.canvas.height=Math.round(h*r)
     this.c.setTransform(this.canvas.width/w,0,0,this.canvas.height/h,0,0)
   }
-  reset(){this.numbers=[];this.side=1;this.pulse=0;this.hit=0;this.hurt=0;this.dirs=[];this.dash=0;this.warning=''}
+  reset(){
+    this.numbers=[];this.side=1;this.pulse=0;this.hit=0;this.hitColor=null;this.impact=null
+    this.hurt=0;this.dirs=[];this.dash=0;this.spotted=0;this.warning=''
+  }
   shoot(p,hit){
     this.pulse=1
     if(hit?.id&&this.hit<.08){
-      this.hit=.085;this.crit=hit.critical;this.kill=false
+      this.hit=.085;this.crit=hit.critical;this.kill=false;this.hitColor=null
     }
   }
   event(e,id){
     if(e.type==='hit'&&e.by===id){
+      const reaction=Object.hasOwn(reactionStyle,e.reaction)?reactionStyle[e.reaction]:null,lucky=e.lucky===true
+      const style=e.kill?damageStyle.kill:e.stun?damageStyle.interrupt:
+        reaction||(lucky?damageStyle.lucky:e.crit?damageStyle.weak:damageStyle.body)
       this.hit=e.kill?.26:.158;this.crit=e.crit;this.kill=e.kill
+      this.hitColor=null
+      if(!e.kill&&!e.stun)this.hitColor=reaction||lucky?style.color:e.crit?null:materialTint.get(e.layer)
+      if((e.kill||e.stun||reaction)&&(reaction||e.layer||e.element||typeof e.lucky==='boolean')){
+        const rank=e.kill?3:e.stun?2:1
+        if(!this.impact||rank>this.impact.rank)this.impact={left:impactSpan,color:style.color,rank}
+      }
       if(this.numbers.length>=24)this.numbers.shift()
-      this.numbers.push({d:e.d,x:e.pos.x,y:e.pos.y,z:e.pos.z,age:0,crit:e.crit,stun:e.stun,kill:e.kill,w:(this.side*=-1)})
+      this.numbers.push({d:e.d,x:e.pos.x,y:e.pos.y,z:e.pos.z,age:0,style,w:(this.side*=-1)})
     }
     if(e.type==='hurt'&&e.id===id){
       this.hurt=.46;this.dirs.push({angle:e.heading,t:.67})
     }
     if(e.type==='dash'&&e.id===id)this.dash=.29
+    if(e.type==='squad'&&e.role==='spotter'&&e.target===id)this.spotted=2.8
     if((e.type==='intercept'||e.type==='chip'||e.type==='shatter')&&e.by===id){
-      this.hit=.205;this.crit=e.type!=='chip';this.kill=e.type==='shatter'
+      this.hit=.205;this.crit=e.type!=='chip';this.kill=e.type==='shatter';this.hitColor=null
     }
   }
   draw(state,p,cam,ads,dt,t,opt){
@@ -55,6 +114,19 @@ export class Overlay{
     c.textAlign='center';c.lineJoin='round';c.lineCap='round'
     this.hurt=Math.max(0,this.hurt-dt);this.hit=Math.max(0,this.hit-dt)
     this.dash=Math.max(0,this.dash-dt);this.pulse=Math.max(0,this.pulse-7*dt)
+    this.spotted=Math.max(0,this.spotted-dt)
+    const impact=this.impact
+    if(impact){
+      // Render-only impulse, behind incoming warnings and transparent near the sight.
+      if(opt.shake&&p.hp&&!opt.map){
+        c.save();c.translate(x,y);c.scale(x,y)
+        const g=c.createRadialGradient(0,0,.78,0,0,1.13)
+        g.addColorStop(0,impact.color+'00');g.addColorStop(1,impact.color)
+        c.globalAlpha=.23*opt.shake*(1-.45*ads)*(impact.left/impactSpan)**2
+        c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore()
+      }
+      if((impact.left-=dt)<=0)this.impact=null
+    }
     const red=this.hurt+(p.hp<28?.13+.06*Math.sin(t*6):0)
     if(red||p.inv>.33){
       const g=c.createRadialGradient(x,y,h*.245,x,y,Math.max(w,h)*.63)
@@ -79,6 +151,7 @@ export class Overlay{
     }
     this.dirs=this.dirs.filter(d=>{d.t-=dt;c.globalAlpha=clamp(d.t*3,0,1);bearing(d.angle,'#ff583f',.15*h,4);return d.t>0})
     c.globalAlpha=1
+    if(p.hp&&!state.wait&&!state.paused&&!opt.map)prismEdge(c,state.hazards,p,map,w,y,small)
     c.font='bold '+(small?11:14)+'px system-ui'
     const tags=[]
     if(state.players.length>1)tags.push([0,small?104:185,small?136:205,small?65:112])
@@ -220,6 +293,8 @@ export class Overlay{
     }
     for(const e of state.mobs){
       if(!e.hp)continue
+      const relay=p.relayLeft>0&&p.relayId===e.id,execute=p.ultTarget===e.id
+      if(e.cloaked&&!relay&&!execute)continue
       const wind=e.phase==='wind',isBoss=e.kind==='titan',height=(guardian(e)||beasts[e.kind]).h
       const front=project(point(e,height*.72))
       if(e.post){
@@ -252,7 +327,22 @@ export class Overlay{
         else ping(e,label,'#ff9b71')
       }
       const exposedMask=e.phase==='strike'&&(isBoss&&e.action==='wheel'||e.kind==='hawk')
-      if(!front||!wind&&!exposedMask&&!e.elite&&!e.link&&e.max===e.hp||!line(point(p,EYE),point(e,height*.82),map))continue
+      const d=dist(p,e),eye=point(p,EYE),role=enemyRoles[e.role],affix=enemyAffixes[e.affix]
+      const material=(e.sh||e.ar)&&d<37,status=markTint[e.element]
+      if(!front||!line(eye,point(e,height*.82),map))continue
+      if((relay||execute)&&line(eye,weak(e),map)){
+        const at=project(weak(e))
+        if(at){
+          const radius=clamp((isBoss?720:275)/Math.max(1,d)+7,14,57)
+          const turn=execute?0:state.time*1.75
+          c.strokeStyle=execute?amber:aqua;c.lineWidth=2
+          for(let i=0;i<4;i++){
+            const f=i*PI*.5+turn
+            arc(c,...at,radius,f+.22,f+.71);c.stroke()
+          }
+        }
+      }
+      if(!wind&&!exposedMask&&!e.elite&&!e.link&&!material&&!status&&e.max===e.hp&&!(role&&d<21))continue
       if((wind||exposedMask)&&!e.ward&&!e.steadfast&&dist(e,p)<(exposedMask?54:34)&&line(point(p,EYE),weak(e),map)){
         const aim=project(weak(e))
         if(aim){
@@ -273,14 +363,29 @@ export class Overlay{
       if(j<20||Math.hypot(u-x,j-y)<33||tags.some(overlap))continue
       tags.push([u,j])
       const width=clamp(831/(dist(e,p)+1),34,74)
-      if(wind||e.elite||e.link||e.phase==='stun'){
-        const desc=e.link?'灵链守卫':wind?moves[e.action].name:e.phase==='stun'?'破招':
-          (state.hunt?.leader===e.id?'猎钟 · ':'精英 · ')+beasts[e.kind].name
-        text(c,desc,u,j-6,e.link?violet:wind||e.elite?amber:aqua)
+      if(wind||e.elite||e.link||e.phase==='stun'||role&&d<21){
+        const desc=e.link?'灵链守卫':wind?roleTelegraph[e.role]??moves[e.action].name:e.phase==='stun'?'破招':
+          (state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+(role?.name??beasts[e.kind].name)
+        text(c,desc,u,j-6,e.link?violet:wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
       }
       c.fillStyle='#110e15db';c.fillRect(u-width*.5-1,j-1,width+2,5)
       c.fillStyle=e.elite?'#ffb747':'#ff6349';c.fillRect(u-width*.5,j,width*e.hp/e.max,3)
+      if(material)defenseMark(c,u-width*.5-8,j+1,!!e.sh)
+      if(status){
+        const k=u+width*.5+8
+        c.beginPath();c.moveTo(k,j-3);c.lineTo(k+4,j+1);c.lineTo(k,j+5);c.lineTo(k-4,j+1);c.closePath()
+        c.strokeStyle=ink;c.lineWidth=2;c.stroke();c.fillStyle=status;c.fill()
+      }
       if(wind){c.fillStyle='#ffe378';c.fillRect(u-width*.5,j+5,width*e.progress,1.7)}
+    }
+    if(ads<.22&&!p.flight)for(const marker of state.expedition.markers){
+      const d=dist(p,marker),pin=point(marker,marker.id.startsWith('wind-')?2.82:1.78)
+      if(d<2.6&&nearbyExpedition(map,[marker],p)||d>46||!line(point(p,EYE),pin,map))continue
+      const spec=expeditionMarkers[marker.id],pt=project(pin)
+      if(!pt)continue
+      const label=spec.label+' · '+(marker.until===undefined?Math.round(d)+' m':Math.max(0,marker.until-state.time).toFixed(1)+' s')
+      const at=slot(label,pt[0],pt[1]-12)
+      if(at)text(c,label,...at,hex(expeditionColors[spec.kind]))
     }
     if(ads<.16&&!p.flight&&openHunt(state))for(const trail of map.trails){
       const g=trail.bell,d=dist(g,p)
@@ -322,19 +427,19 @@ export class Overlay{
     }
     // Reserve the clearest position for the latest hit. Older numbers drift
     // up into free rows, leaving the sight and urgent dodge prompt visible.
-    this.numbers=this.numbers.filter(n=>(n.age+=dt)<.64)
+    this.numbers=this.numbers.filter(n=>(n.age+=dt)<n.style.span)
     for(let i=this.numbers.length-1;i>=0;i--){
-      const n=this.numbers[i]
-      const pt=project(n),life=1-n.age/.64
+      const n=this.numbers[i],{style,age}=n
+      const pt=project(n),life=1-age/style.span
       if(pt){
-        const size=(n.crit?27:20)*(small?.74:1)*(1+.34*Math.sin(Math.min(1,n.age*7)*PI))
+        const size=style.size*(small?.74:1)*(1+style.stretch*Math.sin(Math.min(1,age/style.pop)*PI))
         c.font='italic 900 '+Math.round(size)+'px Arial, system-ui'
         const [j,k]=pt
-        const label=(n.stun?'破招 ':'')+n.d
+        const label=style.prefix+n.d
         const half=Math.ceil(c.measureText(label).width*.5)+3
         n.side??=Math.abs(j-x)<65?n.w:Math.sign(j-x)
-        const nx=clamp(j+n.side*((small?17:27)+half)*(1+.87*n.age),half+2,w-half-2)
-        let ny=k-(small?14:22)-(small?81:128)*n.age
+        const nx=clamp(j+n.side*((small?17:27)+half)*(1+.87*age),half+2,w-half-2)
+        let ny=k-(small?14:22)-(small?81:128)*style.rise*age
         let free=false
         for(let row=0;row<4;row++,ny-=size*.64){
           if(ny<size+3)break
@@ -346,20 +451,21 @@ export class Overlay{
         if(!free)continue
         tags.push([nx,ny-size*.4,half,size*.43])
         c.globalAlpha=Math.min(1,life*3)
-        text(c,label,nx,ny,n.crit?amber:white)
+        text(c,label,nx,ny,style.color)
         c.globalAlpha=1
       }
     }
     if(p.hp){
       c.save();c.translate(x,y)
+      const g=equippedGun(p),spreadShot=g.primary==='scatter',charge=p.charging?p.weaponCharge:p.focus
       if(p.reload){
-        arc(c,0,0,22,-PI/2,-PI/2+TAU*(1-p.reload/loadTime(p)));c.lineWidth=2;c.strokeStyle=amber;c.stroke()
-      }else if(p.focus>0){
-        c.strokeStyle=p.focus>=.99?aqua:violet;c.lineWidth=2
-        arc(c,0,0,28,-PI/2,TAU*p.focus-PI/2);c.stroke()
+        arc(c,0,0,22,-PI/2,-PI/2+TAU*(1-p.reload/(p.reloadSpan||loadTime(p))));c.lineWidth=2;c.strokeStyle=amber;c.stroke()
+      }else if(charge>0){
+        c.strokeStyle=charge>=.99?aqua:violet;c.lineWidth=p.charging?3:2
+        arc(c,0,0,28,-PI/2,TAU*charge-PI/2);c.stroke()
       }
       if(ads<.93&&!p.swap){
-        const spread=(p.gun===1?14:6)+this.pulse*(p.gun===1?9:5)+Math.min(5,Math.hypot(p.vx,p.vz)*.42)
+        const spread=(spreadShot?14:6)+this.pulse*(spreadShot?9:5)+Math.min(5,Math.hypot(p.vx,p.vz)*.42)
         c.globalAlpha=1-ads
         for(let j=0;j<2;j++){
           c.lineWidth=j?1.75:3.6;c.strokeStyle=j?white:'#111924aa'
@@ -368,14 +474,15 @@ export class Overlay{
           c.stroke()
           arc(c,0,0,j?1.55:2.48);c.fillStyle=c.strokeStyle;c.fill()
         }
-        if(p.gun===1){c.globalAlpha*=.49;arc(c,0,0,spread+2);c.stroke()}
+        if(spreadShot){c.globalAlpha*=.49;arc(c,0,0,spread+2);c.stroke()}
       }
       if(this.hit>0){
         c.globalAlpha=clamp(this.hit*10,0,1)
         c.rotate(PI*.25)
         const v=8+this.hit*18
         for(let j=0;j<2;j++){
-          c.beginPath();c.lineWidth=j?2.35:4;c.strokeStyle=j?(this.kill?'#ff5942':this.crit?'#ffe774':white):'#20101095'
+          c.beginPath();c.lineWidth=j?2.35:4
+          c.strokeStyle=j?(this.kill?'#ff5942':this.hitColor??(this.crit?'#ffe774':white)):'#20101095'
           for(let i=0;i<4;i++){c.rotate(PI/2);c.moveTo(0,v);c.lineTo(0,v+(this.kill?9:6))}
           c.stroke()
         }
@@ -511,11 +618,28 @@ export class Overlay{
       c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(-3.8,-3.8,7.6,7.6)
       c.restore()
     }
+    for(const marker of state.expedition.markers){
+      if(!full&&dist(p,marker)>34)continue
+      const spec=expeditionMarkers[marker.id],u=marker.x*k,j=marker.z*k,color=hex(expeditionColors[spec.kind]),size=full?5.8:4.5
+      if(spec.kind==='pulse'&&marker.state==='armed'&&marker.by===p.id){
+        arc(c,u,j,spec.radius*k);c.fillStyle='#f7783c40';c.fill();c.strokeStyle=color;c.lineWidth=1.2;c.stroke()
+      }
+      c.save();c.translate(u,j);c.rotate(full?0:p.yaw)
+      c.fillStyle=ink;c.strokeStyle=color;c.lineWidth=1.6
+      arc(c,0,0,size);c.fill();c.stroke()
+      c.beginPath();c.moveTo(-size*.49,0);c.lineTo(0,-size*.59);c.lineTo(size*.49,0);c.lineTo(0,size*.59);c.closePath()
+      if(marker.state==='ready'){c.fillStyle=color;c.fill()}else c.stroke()
+      c.restore()
+      if(full){
+        c.font='650 11px system-ui';c.textAlign='center';c.textBaseline='middle'
+        text(c,spec.label,u,j+13,color)
+      }
+    }
     for(const h of state.hazards)if(h.type==='feather'){
       const u=h.x*k,j=h.z*k,d=h.r*k
       arc(c,u,j,d)
       c.fillStyle='#ff482a99';c.fill()
-      c.lineWidth=1.25;c.strokeStyle='#ff906c';c.stroke()
+      c.lineWidth=1.25;c.strokeStyle=h.role==='weaver'?'#b4a0ff':'#ff906c';c.stroke()
       arc(c,u,j,Math.max(1,d*h.life/h.span))
       c.lineWidth=1.1;c.strokeStyle='#ffdf85';c.stroke()
     }
@@ -528,7 +652,7 @@ export class Overlay{
       c.closePath();c.fillStyle='#ff441c9c';c.fill()
       c.strokeStyle='#ffa155';c.lineWidth=1.6;c.stroke()
     }
-    for(const e of state.mobs)if(e.hp){
+    for(const e of state.mobs)if(e.hp&&!e.cloaked){
       if(e.post){
         if(!state.travel?.includes(e.post)||!full&&dist(p,e)>30)continue
         c.strokeStyle='#ffc884';c.lineWidth=1.5

@@ -191,7 +191,7 @@ export function stepThreats(room){
     if(h.type==='wheel')return rotate(room,h,alive)
     if(h.type==='feather'){
       if(h.life>0)return true
-      room.event('ember',{pos:point(h,.14),r:h.r})
+      room.event('ember',{pos:point(h,.14),r:h.r,owner:h.owner,role:h.role})
       for(const p of alive)if(burnsFeet(h,p,room.map))room.hurt(p,h.dmg,h)
       return false
     }

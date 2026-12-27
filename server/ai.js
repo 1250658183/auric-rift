@@ -11,17 +11,19 @@ import {aimLeap} from './leap.js'
 import {altitude,bank,feather} from './hawk.js'
 import {advanceFlap} from '../shared/flightpose.js'
 import {storm,fault,pulse,seeker} from './fields.js'
+import {enemyRoles} from '../shared/enemy-roles.js'
+import {threatBias,squadOrder,roleBeam,roleAttack} from './squad.js'
 export {stepThreats} from './fields.js'
 
 export function change(e,phase,duration){
   e.progress=0;e.phase=phase;e.duration=duration
   if(phase!=='strike'){e.landing=undefined;e.leapRate=undefined}
 }
-function select(e,team,clock){
+function select(e,room){
   let pick=null,min=1e9
-  for(const p of team){
+  for(const p of room.players){
     if(!p.hp||!p.online)continue
-    const bias=p.id===e.target?-3.1:p.id===e.aggro&&e.until>clock?-6:0
+    const bias=threatBias(room,e,p)
     const cost=dist(e,p)+bias+(p.hide?32:0)+Math.sin(e.seed+p.slot*71)*3.9
     if(cost<min){pick=p;min=cost}
   }
@@ -29,7 +31,7 @@ function select(e,team,clock){
 }
 function chooseAttack(e,d,visible,room){
   const form=guardian(e)
-  if(!form)return {hound:'pounce',guard:'slash',wing:'shot',ray:'lance',hawk:'strafe'}[e.kind]
+  if(!form)return enemyRoles[e.role||e.kind].action
   if(e.aspect===2&&room.bossStage>=2&&!e.ward&&!e.wheelUsed)return 'wheel'
   if(e.aspect===3&&room.bossStage>=2&&!e.ward&&!e.eclipseUsed)return 'eclipse'
   const wanted=form.moves[e.pattern%form.moves.length]
@@ -44,6 +46,7 @@ function chooseAttack(e,d,visible,room){
 export function prepare(e,p,action,room){
   e.action=action;e.pattern++;e.side*=-1;e.victim=p.id;e.stress=0
   if(e.kind==='titan'){
+    e.breakBy=e.breakUntil=0
     e.steadfast=e.pattern===1||!!e.guardNext
     e.guardNext=false
     if(action==='eclipse'){
@@ -71,7 +74,7 @@ export function prepare(e,p,action,room){
 function track(e,p,room){
   if(e.beam?.locked)return
   const target={x:p.x+p.vx*.096,z:p.z+p.vz*.096,y:p.y+1.06}
-  e.beam=traceLance(room.map,weak(e),target)
+  e.beam=roleBeam(e,traceLance(room.map,weak(e),target))
   if(e.progress>=moves.lance.lock){
     e.beam.locked=true
     room.event('lock',{by:e.id,pos:e.beam.from,to:p.id})
@@ -79,6 +82,7 @@ function track(e,p,room){
 }
 function attack(e,p,room){
   const a=e.action,m=moves[a]
+  if(roleAttack(room,e,p))return
   if(a==='strafe'){feather(room,e,p);return}
   if(a==='eclipse'){
     const pos=sun(e)
@@ -127,7 +131,7 @@ function attack(e,p,room){
   }
 }
 function pursue(e,p,room){
-  const kind=e.kind,form=guardian(e),b=form||beasts[kind],t=room.time,d=dist(e,p)
+  const kind=e.kind,form=guardian(e),b=form||enemyRoles[e.role||kind],t=room.time,d=dist(e,p)
   const r=b.r
   const boss=!!form,ranged=(form?.kind||kind)==='wing'||kind==='ray'||kind==='hawk'
   const los=line(point(e,torsoHeight(e)),point(p,1.13),room.map)
@@ -136,17 +140,19 @@ function pursue(e,p,room){
     active++
     if(kind==='hawk'&&f.kind==='hawk')anotherHawk=true
   }
-  const close=boss||d<({hound:8.1,guard:7.23,wing:31,ray:47,hawk:34})[kind]
+  const order=squadOrder(room,e,p,los),goal=order?.position||p,tactical=goal!==p
+  const close=boss||d<b.range
   const canHit=boss||los&&(!ranged||d>1.4)
   const aligned=Math.abs(diff(e.yaw,angle(e,p)))<(boss?.34:.4)
-  if(e.cool<=0&&close&&canHit&&aligned&&active<(boss?10:4)&&!anotherHawk&&!p.hide){
+  if(e.cool<=0&&close&&canHit&&aligned&&active<(boss?10:4)&&!anotherHawk&&!p.hide&&order?.canAttack!==false){
     prepare(e,p,chooseAttack(e,d,los,room),room);return
   }
-  if(e.pathAt<=t||e.path&&dist(e,e.path)<.52){
-    e.path=waypoint(e,p,room.map,r)
+  if(e.pathAt<=t||e.path&&dist(e,e.path)<.52||!!e.order!==tactical||tactical&&dist(e.order,goal)>1){
+    e.order=tactical?goal:null
+    e.path=waypoint(e,goal,room.map,r)
     e.pathAt=t+.16+room.rand()*.117
   }
-  const path=e.path||p,open=path===p||dist(path,p)<.53
+  const path=e.path||goal,open=path===goal||dist(path,goal)<.53
   const a=angle(e,path)
   const targetYaw=los&&(d<13||ranged)||boss&&e.cool<.4?angle(e,p):a
   const turnSpeed=boss?(form.kind==='hound'?6.2:4.3):10
@@ -155,9 +161,11 @@ function pursue(e,p,room){
   let advance=open&&los&&ranged?clamp((d-(boss?16:kind==='ray'?24:kind==='hawk'?19:13))/4,-.96,1):d<2.1&&los?-.26:1
   if(boss&&!ranged&&los&&d<5.1)advance=-.31
   if(boss&&!ranged&&d>12)advance=1.34
+  if(tactical)advance=open?clamp((dist(e,goal)-.36)/1.35,0,1):1
   const flank=kind==='hound'&&d>10&&d<19?.53*e.side:turn*.29
-  const side=open&&los?(ranged?.71*e.side+.26*turn:boss?.27*turn:d<3.7?.54*e.side:flank):0
-  const s=b.speed*(e.elite?1.16:1)*(1+.074*Math.sin(t*3+e.seed))*(room.hard?1.13:1)
+  const side=!tactical&&open&&los?(ranged?.71*e.side+.26*turn:boss?.27*turn:d<3.7?.54*e.side:flank):0
+  const chill=e.status?.element==='frost'&&e.status.until>t
+  const s=b.speed*(e.elite?1.16:1)*(1+.074*Math.sin(t*3+e.seed))*(room.hard?1.13:1)*(chill?(boss?.91:.72):1)
   let vx=(Math.sin(a)*advance+Math.cos(a)*side)*s
   let vz=(-Math.cos(a)*advance+Math.sin(a)*side)*s
   for(const f of room.enemies){
@@ -184,8 +192,8 @@ export function stepEnemy(e,room){
     if(e.kind==='hawk')advanceFlap(e,DT)
     return
   }
-  if(e.phase==='move'||!e.target)e.target=select(e,room.players,t)?.id
-  const p=room.players.find(q=>q.id===e.target&&q.online&&q.hp)||select(e,room.players,t)
+  if(e.phase==='move'||!e.target)e.target=select(e,room)?.id
+  const p=room.players.find(q=>q.id===e.target&&q.online&&q.hp)||select(e,room)
   if(!p)return
   const high=onBridge(room.map,e.x,e.z,e.base,b.r+.58)
   const level=high?room.map.bridge.y:-1

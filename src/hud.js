@@ -1,10 +1,10 @@
-import {heroes,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt} from '../shared/rules.js'
+import {heroes,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
 import {maps} from '../shared/maps.js'
 import {visibleBell,sideRoute,huntCore} from '../shared/bells.js'
 import {onBridge} from '../shared/terrain.js'
 import {exposed} from '../shared/lance.js'
 import {guardians,callouts} from '../shared/guardians.js'
-import {icon,skillIcon} from './icons.js'
+import {icon,skillIcon,boonIcons} from './icons.js'
 import {touch} from './controls.js'
 import {approaching,ringCue} from './dodge.js'
 import {channeling,covered,secondsLeft} from '../shared/eclipse.js'
@@ -12,6 +12,12 @@ import {forging} from '../shared/wheel.js'
 import {burnsFeet} from '../shared/feather.js'
 import {inCut,cutLeft} from '../shared/prism.js'
 import {noticeTime,passRoad,firstShotRange} from '../shared/pass.js'
+import {activeAwakening,tiers} from '../shared/buildcraft.js'
+import {equippedGun} from '../shared/weapons.js'
+import {gearAltAmmo,gearItem} from '../shared/loot.js'
+import {disciplines,ultimateLevel} from '../shared/disciplines.js'
+import {expeditionMarkers,expeditionTuning,nearbyExpedition} from '../shared/expedition.js'
+import {enemyRoles} from '../shared/enemy-roles.js'
 export const $=id=>document.getElementById(id)
 export const show=(id,yes=true)=>$(id).hidden=!yes
 export const html=(id,v)=>{const el=$(id);if(el._last!==v){el.innerHTML=v;el._last=v}}
@@ -52,7 +58,7 @@ export function hud(g,p){
     walking?s.travel.length>1?'任选一路，依次清剿':'前往'+m.points[s.travel[0]].name:
     s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
   txt('objective',goal+'　·　'+clock(s.time))
-  txt('reviveCount','复起 × '+s.revives+(s.hard?'　·　炽日':''))
+  txt('reviveCount','复起 × '+s.revives+(s.tier?'　·　'+tiers[s.tier].name:''))
   document.querySelector('[data-key=mark]').hidden=s.solo
   const gap=g.arrivals?.peak
   const network=g.ping+' ms'+(gap?'　最大间隔 '+gap+' ms':'')
@@ -77,16 +83,26 @@ export function hud(g,p){
   html('armor',icon('shield')+Math.ceil(p.sh))
   $('vitals').querySelector('.red i').style.transform='scaleX('+p.hp/lifeMax(p)+')'
   $('vitals').querySelector('.blue i').style.transform='scaleX('+p.sh/shieldMax(p)+')'
-  const w=guns[p.gun]
+  const w=equippedGun(p),awakened=activeAwakening(p)
+  const skillName=boons[awakened]?.name||heroes[p.hero].skill
   const key=touch?'':(p.gun+1)+'　'
-  const perks=runes.filter((r,i)=>p.gun===(i>>1)&&engraved(p,i)).map(r=>r.name).join(' · ')
-  html('gun',(perks?'<small>'+perks+'</small>':'')+'<div class="'+(p.ammo[p.gun]/cap(p)<.24?'low':'')+'"><strong>'+p.ammo[p.gun]+'</strong> / '+cap(p)+'</div><span>'+key+w.name+'　'+(p.rank?'+'+p.rank+'　':'')+w.type+'</span>')
+  const perks=runes.filter((r,i)=>w.id===(i>>1)&&engraved(p,i)).map(r=>r.name)
+  const element={shock:'电弧 · 破盾',ember:'灼焰 · 攻血',frost:'寒蚀 · 破甲'}[w.element]
+  const ammo=p.ammo[p.gun],altCost=gearAltAmmo(p),gear=gearItem(p),capacity=cap(p)
+  html('gun','<small>'+[element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span><small class="altCue" '+(ammo<altCost?'data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+w.alt.name+' · '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p)
+  const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>
+    dist(q,p)<10&&Math.abs(q.y-p.y)<3&&line(point(p,EYE),point(q,1),m))
+  const reading=reader&&expeditionMarkers[reader.id],nearInfo=near&&expeditionMarkers[near.id]
+  const timer=q=>q.until===undefined?'':' · '+Math.max(0,q.until-s.time).toFixed(1)+' s'
+  const fieldCue=reading?(touch?'点按十字':'E')+' 交互 · '+reading.label+timer(reader):
+    nearInfo?(near.by&&near.by!==p.id?'队友正在解读 · '+nearInfo.label:near.state==='armed'?nearInfo.label+timer(near):
+      near.state==='fog'?'等雾开'+timer(near):near.state==='closing'?'雾将合拢 · 下一次再同步':nearInfo.hint):''
   const prompt=!p.hp?(s.players.some(q=>q.online&&q.hp)?'等待救援　'+(p.revive?Math.round(p.revive*100)+'%':s.revives?Math.ceil(p.down)+' 秒后复起':'需要队友靠近救起'):'正在复起'):
     ally?'长按 '+(touch?'救援':'E')+' 救起 '+ally.name+'　'+Math.round(ally.revive*100)+'%':
     !touch&&!g.controls.locked&&!g.controls.failed?'点击画面捕获鼠标':
     pad?'风跃台　'+(touch?'点按跳跃':'按空格')+'飞往'+m.points[pad.to].name:
-    p.reload?'换弹　'+Math.max(.1,p.reload).toFixed(1)+'s':
+    fieldCue|| (p.reload?'换弹　'+Math.max(.1,p.reload).toFixed(1)+'s':
     p.flight?'飞往'+m.points[p.flight].name+'　可瞄准射击、冲刺闪避':
     lookout&&dist(p,lookout)>firstShotRange?(p.ads?'':road?.high?'先射'+guardians[s.zone].spot+'　打断首领齐射':
       road?(s.drops.some(d=>d.pass)?'靠近青色风泉　全队补给':'沿低路接近首领'):
@@ -98,20 +114,35 @@ export function hud(g,p){
     walking&&s.travel.length===1&&m.pads.some(q=>q.to===s.travel[0]&&dist(p,q)<23)?'踏上青色风跃台，跳跃飞往对岸':
     walking?(touch?'沿光柱前进　按住小地图查看全图':'沿光柱前进　按住 Tab 查看全图　Shift 冲刺'):
     !touch&&g.controls.failed&&s.time<9?'按住右键拖动瞄准 · 左键射击 · L 重试捕获':
-    s.time<7&&!touch?'WASD 移动　空格 跳跃　Shift 冲刺　F 技能　1–3 切枪　Esc 菜单':
+    s.time<7&&!touch?'WASD 移动　空格 跳跃　Shift 冲刺　F / G / X 技能　Esc 菜单':
     s.time<11&&!touch?'瞄准发光弱点　打断蓄力攻击':
-    s.time<16&&!touch&&!s.solo?'Q 或鼠标中键　标记敌人和位置':''
+    s.time<16&&!touch&&!s.solo?'Q 或鼠标中键　标记敌人和位置':'')
   txt('hint',prompt)
-  for(const [name,key,ico] of [['dash','SHIFT','dash'],['skill','F',skillIcon[p.hero]]]){
-    const cd=p[name],el=touch?document.querySelector('[data-key='+name+']'):$(name)
-    const l=cd?Math.max(.1,cd).toFixed(1):ico
-    if(l!==el.dataset.rendered){
-      el.innerHTML=(cd?'<b>'+l+'</b>':icon(ico))+(touch?'':'<small>'+key+'</small>')
-      el.classList.toggle('spent',!!cd)
-      el.dataset.rendered=l
+  const kit=disciplines[p.hero],charge=ultimateLevel(p),ready=charge===1&&!p.ultTarget
+  const tactics=['focus','shield','dash'],finals=['chain','flame','blade']
+  for(const [name,key,ico,label,info] of [['dash','Shift','dash',kit.dash.name,kit.dash.info],['skill','F',boonIcons[awakened]||skillIcon[p.hero],skillName,boons[awakened]?.info||heroes[p.hero].info],
+    ['tactic','G',tactics[p.hero],kit.tactic.name,kit.tactic.info],['ultimate','X',finals[p.hero],kit.ultimate.name,kit.ultimate.info]]){
+    const end=name==='ultimate',cd=end?p.ultWind:p[name],el=touch?document.querySelector('[data-key='+name+']'):$(name)
+    const value=cd?Math.max(.1,cd).toFixed(1):end&&!ready?Math.floor(charge*100)+'%':''
+    const rendered=(value||ico)+'/'+label
+    if(end){
+      el.classList.toggle('ready',ready)
+      el.style.setProperty('--charge',ready?'#fff0ba':'#d9a94d5e')
+    }
+    if(rendered!==el.dataset.rendered){
+      el.innerHTML=value?'<b>'+value+'</b>':icon(ico)
+      if(!touch){
+        const caption=document.createElement('small')
+        caption.textContent=key+' · '+label
+        el.append(caption)
+      }
+      el.classList.toggle('spent',!!cd||end&&!ready)
+      el.setAttribute('aria-label',label)
+      el.title=label+' · '+info
+      el.dataset.rendered=rendered
     }
   }
-  document.querySelector('[data-key=use]').hidden=!ally
+  document.querySelector('[data-key=use]').hidden=!ally&&!reader
   const cue=ringCue(s,p,g.ping,g.pending?.at(-1))
   const echo=s.hazards.some(a=>a.type==='echo')
   const brand=s.hazards.find(a=>a.type==='brand'&&a.owner!==p.id&&dist(p,a)<a.r&&Math.abs(p.y-a.y)<4.4)
@@ -127,27 +158,30 @@ export function hud(g,p){
   })
   const attack=s.mobs.find(e=>e.victim===p.id&&e.phase==='wind'&&e.hp&&e.kind!=='titan')
   const sniper=s.mobs.find(e=>e.hp&&e.beam&&e.beam.locked&&exposed(p,e.beam))
+  const vent=markers.find(q=>q.id==='forge-vent'&&q.state==='armed'&&q.by===p.id&&
+    dist(q,p)<expeditionTuning.blast&&Math.abs(q.y-p.y)<expeditionTuning.blastHeight&&line(point(q,1),point(p,1),m))
   const action=cue&&(cue.stage==='jump'||cue.stage==='dash')
   const alert=$('alert')
   const remainSun=sun?Math.max(0,secondsLeft(s,boss)-(g.ping||0)/1000):0
   const sight=lookout?.exposed&&lookout.watch>0&&lookout.victim
   const warning=sight&&Math.max(0,(1-lookout.watch)*noticeTime(s.hard)-(g.ping||0)/1000).toFixed(1)
   if(action&&!alert.classList.contains('react'))g.audio?.action('vault')
-  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply)
+  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply||!!vent)
   const concealed=lookout?.watch>0&&!lookout.exposed
-  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember)
+  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember&&!vent)
   txt('alert',!p.hp?'':action?cue.stage==='dash'?(touch?'立即冲刺':'Shift　立即冲刺'):(touch?'现在起跳':'空格　现在起跳'):
     cut?(cuts.length>1?'交叉光带　':'闪出红带　')+Math.max(0,cutLeft(cut)-(g.ping||0)/1000).toFixed(1)+' s':
     sight?(sight===p.id?'首领警觉':'队友暴露')+'　'+warning+' s':concealed?'已脱离视线':
-    sniper?'狙线锁定　横移！':pinned?'扑击锁定　变向或侧闪':brand?'远离队友　'+brand.life.toFixed(1)+' s':
+    vent?'回压将至　退到圈外或找掩体'+timer(vent):
+    sniper?(sniper.role==='jammer'?'缚步锁定　横移！':'狙线锁定　横移！'):pinned?'扑击锁定　变向或侧闪':brand?'远离队友　'+brand.life.toFixed(1)+' s':
     danger?.reply?(danger.reply===1?'阵地暴露　移出红圈':'余震　离开红圈')+'　'+Math.max(0,danger.life-(g.ping||0)/1000).toFixed(1)+' s':
     lane?'离开光带':danger?'天坠　撤离':
-    cue?.feather?'掠火　离开红圈　'+cue.t.toFixed(1)+' s':ember?'掠火　保持移动':
+    cue?.feather?(ember?.role?enemyRoles[ember.role]?.name||'燃殉引信':'掠火')+'　离开红圈　'+cue.t.toFixed(1)+' s':ember?'离开火圈':
     gold?(gold.spent?'金弹锁定　立即变向':'优先击落金弹'):
     sun?(safe?'已遮蔽　':'躲到柱后　')+remainSun.toFixed(1)+' s':track?'击落追踪弹':
     ownLens&&!ownLens.locked?(ownLens.cut===1?'预判追踪　准备变向':s.solo?'追日镜　瞄准镜心':'击碎镜心　可替队友解围'):
     cue?(cue.wheel?'火刃将至　':'震波将至　')+cue.t.toFixed(1)+' s':
-    attack?.action==='strafe'?'掠火　射击额晶打断':
+    p.ultTarget?'绝影裁决　保持瞄准':g.view.ui.spotted>0?'被斥候标记　切断视线':attack?.action==='strafe'?'掠火　射击额晶打断':
     attack?.action==='lance'?(attack.beam?.locked?'':'发现狙线　击破光瞳'):
     echo?'下一道震波即将袭来':attack&&attack.action!=='shot'?moves[attack.action].name+'　侧闪':'')
   g.view.ui.warning=alert.textContent

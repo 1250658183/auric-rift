@@ -55,7 +55,7 @@ export function mirrors(room,e){
 }
 export function chip(room,p,h){
   if(!h.facets)return
-  h.facets=Math.max(0,h.facets-(p.gun===2?3:1))
+  h.facets=Math.max(0,h.facets-((p.loadout?.[p.gun]??p.gun)===2?3:1))
   const pos=point(h)
   if(!h.facets)p.breaks++
   room.event(h.facets?'chip':'shatter',{by:p.id,to:h.to,id:h.id,pos,left:h.facets})

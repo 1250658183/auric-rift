@@ -1,19 +1,25 @@
-import {heroes,beasts,guns,boons,runes} from '../shared/rules.js'
+import {heroes,guns,boons,runes} from '../shared/rules.js'
 import {guardians} from '../shared/guardians.js'
 import {icon,decorate,skillIcon,boonIcons} from './icons.js'
 import {$,txt,html,show,click,clock,esc,toast,summary} from './hud.js'
 import {touch} from './controls.js'
 import {maps} from '../shared/maps.js'
+import {tiers} from '../shared/buildcraft.js'
+import {weaponId} from '../shared/weapons.js'
+import {disciplines,metaProgress} from '../shared/disciplines.js'
+import {enemyRoles,enemyAffixes} from '../shared/enemy-roles.js'
+import {expeditionCollectibles,expeditionRegions,expeditionForks,expeditionEndings} from '../shared/expedition.js'
+import {armory,spoils,smithTools,refreshQuartermaster} from './quartermaster.js'
 const action=(id,label,light=true)=>'<button id="'+id+'" class="action '+(light?'warm':'')+'">'+label+'</button>'
 const portrait=i=>'<i class="portrait h'+i+'"></i>'
 const qualityNames={auto:'自适应',ultra:'极致',high:'高清',low:'流畅'}
 const rows=arr=>arr.map(([a,b])=>'<div class="line"><span>'+a+'</span><b>'+b+'</b></div>').join('')
 const via=()=>new URL('./',location.href).href
 const help=touch?[
-  ['左侧摇杆','移动'],['滑动屏幕右侧','瞄准'],['按住大准星并拖动','射击转向'],['轻触小准星','开镜或收镜'],['按住小地图','全图'],['同伴倒地后靠近','长按十字救援'],['定位图标','标记目标或求救']
+  ['左侧摇杆','移动'],['滑动屏幕右侧','瞄准'],['按住大准星并拖动','射击转向'],['轻触小准星','开镜或收镜'],['战术 / 终式','点按侧上方战技键'],['按住小地图','全图'],['靠近异象 / 倒地同伴','点按十字交互 / 长按十字救援'],['定位图标','标记目标或求救']
 ]:[
-  ['移动 / 跳跃','WASD　空格'],['开火 / 瞄准','左键　右键'],['换弹 / 切枪','R　1–3 或滚轮'],['冲刺 / 职业技能','Shift　F'],
-  ['靠近救援 / 全图','长按 E　长按 Tab'],['组队标记 / 倒地求救','Q 或鼠标中键'],['战斗菜单 / 静音','Esc　M'],['性能信息 / 重新捕获鼠标','F3　L']
+  ['移动 / 跳跃','WASD　空格'],['主射 / 瞄准 / 副射','左键　右键　V'],['换弹 / 切枪','R　1–3 或滚轮'],['冲刺 / 职业技能','Shift　F'],['战术技 / 终式','G　X'],
+  ['交互 / 救援 / 全图','E　长按 E　长按 Tab'],['组队标记 / 倒地求救','Q 或鼠标中键'],['战斗菜单 / 静音','Esc　M'],['性能信息 / 重新捕获鼠标','F3　L']
 ]
 export class Menu{
   constructor(g){
@@ -29,9 +35,10 @@ export class Menu{
     click('profile',()=>this.profile())
     click('volume',()=>this.mute())
     click('settings',()=>this.settings())
-    click('guide',()=>this.guide())
     click('records',()=>this.records())
     click('codex',()=>this.codex())
+    click('archive',()=>this.archive())
+    click('armory',()=>armory(this))
     click('full',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('浏览器当前无法全屏')}})
     click('host',()=>g.enter('create'))
     click('solo',()=>g.enter('create',true))
@@ -106,8 +113,9 @@ export class Menu{
   characters(){
     const g=this.g,h=g.me?.hero??g.opts.hero
     this.open('heroes','选择行者','<div class="roster">'+heroes.map((a,i)=>
-      '<button class="heroCard '+(h===i?'current':'')+'" data-hero="'+i+'" style="--role:'+a.color+'">'+portrait(i)+'<span class="role">'+a.role+'</span><div><strong>'+a.name+'</strong><label>'+icon(skillIcon[i])+a.skill+'</label><p>'+a.info+'</p><small>'+a.trait+'</small></div></button>'
-    ).join('')+'</div><p>三种武器随时切换。行者决定初始武器、被动特性和技能。</p>','wide')
+      '<button class="heroCard '+(h===i?'current':'')+'" data-hero="'+i+'" style="--role:'+a.color+'">'+portrait(i)+'<span class="role">'+a.role+'</span><div><strong>'+a.name+'</strong><label>'+icon(skillIcon[i])+a.skill+'</label><p>'+a.info+'</p><small>'+a.trait+'</small><small class="disciplineSummary">'+disciplines[i].dash.name+' / '+disciplines[i].tactic.name+' / '+disciplines[i].ultimate.name+'</small></div></button>'
+    ).join('')+'</div><p>三种武器随时切换。起始武器可在军械库配置。'+action('heroTuning','出征调校',false)+'</p>','wide')
+    click('heroTuning',()=>this.tuning())
     for(const el of document.querySelectorAll('[data-hero]'))el.onclick=()=>{
       g.opts.hero=Number(el.dataset.hero);g.save();this.homeHero()
       if(g.state)g.send({type:'hero',hero:g.opts.hero})
@@ -153,8 +161,8 @@ export class Menu{
   }
   lobby(){
     const g=this.g,s=g.state
-    if(this.mode==='heroes')return
-    const key=JSON.stringify([s.players,s.host,s.hard])
+    if(['heroes','armory','archive','tuning'].includes(this.mode)){refreshQuartermaster(this);return}
+    const key=JSON.stringify([s.players,s.host,s.tier])
     if(this.mode==='lobby'&&this.key===key)return
     const slots=Array.from({length:4},(_,slot)=>{
       const p=s.players.find(p=>p.slot===slot)
@@ -162,13 +170,13 @@ export class Menu{
       const a=heroes[p.hero]
       return '<div class="slot" style="--role:'+a.color+'">'+portrait(p.hero)+'<label>'+(!p.online?'重连中':p.id===s.host?'房主':'已加入')+'</label><div><strong>'+esc(p.name)+'</strong><small>'+a.name+' · '+a.role+(g.id===p.id?'　我':'')+'</small></div></div>'
     })
-    this.open('lobby','远征小队',this.inviteHTML(s.code)+'<div class="squad">'+slots.join('')+'</div>'+this.difficulty(s.hard,!g.host)+'<div class="actions">'+
-      '<button class="plain" id="leave">离开</button>'+action('heroPick','切换行者',false)+
+    this.open('lobby','远征小队',this.inviteHTML(s.code)+'<div class="squad">'+slots.join('')+'</div>'+this.difficulty(s.tier,!g.host)+'<div class="actions">'+
+      '<button class="plain" id="leave">离开</button>'+action('heroPick','切换行者',false)+action('kitPick','军械库',false)+action('tuningPick','调校',false)+
       (g.host?action('start','开始远征'):'<span>等待房主出发</span>')+'</div><p>队伍最多四人，战斗中也可以通过链接加入。</p>','wide',false)
     this.key=key
-    click('copy',()=>this.copy());click('heroPick',()=>this.characters())
+    click('copy',()=>this.copy());click('heroPick',()=>this.characters());click('kitPick',()=>armory(this));click('tuningPick',()=>this.tuning())
     this.difficultyEvents(true)
-    click('leave',()=>g.leave());click('start',()=>g.start(!!s.hard))
+    click('leave',()=>g.leave());click('start',()=>g.start(s.tier))
     for(const el of document.querySelectorAll('[data-empty]'))el.onclick=()=>this.copy()
   }
   loading(){
@@ -190,25 +198,29 @@ export class Menu{
   pause(){
     const g=this.g,s=g.state
     this.open('pause',s.solo?'远征暂停':'战斗菜单',(s.solo?'':this.inviteHTML(s.code)+'<p>队伍仍在战斗</p>')+
-      '<p>'+esc(summary(g.me))+'</p>'+action('resume','继续战斗')+action('options','设置',false)+action('keys','操作指南',false)+'<button class="plain exit" id="quit">退出远征</button>','',false)
+      '<p>'+esc(summary(g.me))+'</p>'+action('resume','继续战斗')+action('spoils','军械战利品',false)+action('journal','裂境档案',false)+action('options','设置',false)+action('keys','操作指南',false)+'<button class="plain exit" id="quit">退出远征</button>','',false)
     click('copy',()=>this.copy());click('resume',()=>g.resume());click('keys',()=>this.guide());click('options',()=>this.settings());click('quit',()=>g.leave())
+    click('spoils',()=>spoils(this));click('journal',()=>this.archive())
   }
-  difficulty(hard,locked=false){
-    return '<div class="routes difficulty"><b>远征难度</b>'+['普通','炽日'].map((v,i)=>'<button data-hard="'+i+'" class="'+(i===Number(!!hard)?'chosen':'')+'" '+(locked?'disabled':'')+'>'+v+'</button>').join('')+'<small>炽日敌人更快，复起更少</small></div>'
+  difficulty(tier,locked=false){
+    return '<div class="routes difficulty"><b>远征难度</b>'+tiers.map((v,i)=>'<button data-tier="'+i+'" class="'+(i===tier?'chosen':'')+'" '+(locked?'disabled':'')+'>'+v.name+'</button>').join('')+'<small>'+tiers[tier].info+'</small></div>'
   }
   difficultyEvents(team=false){
     const g=this.g
-    for(const el of document.querySelectorAll('[data-hard]'))el.onclick=()=>{
-      const hard=+el.dataset.hard===1
-      g.opts.hard=hard;g.save()
-      if(team)g.send({type:'difficulty',hard})
-      else for(const b of el.parentNode.querySelectorAll('button'))b.classList.toggle('chosen',b===el)
+    for(const el of document.querySelectorAll('[data-tier]'))el.onclick=()=>{
+      const tier=+el.dataset.tier
+      g.opts.tier=tier;g.save()
+      if(team)g.send({type:'difficulty',tier})
+      else{
+        for(const b of el.parentNode.querySelectorAll('button'))b.classList.toggle('chosen',b===el)
+        el.parentNode.querySelector('small').textContent=tiers[tier].info
+      }
     }
   }
   settings(){
     const g=this.g,o=g.opts
     const slider=(id,label,min,max,scale=1)=>'<label class="line">'+label+'<input type="range" min="'+min+'" max="'+max+'" value="'+Math.round(o[id]*scale)+'" id="'+id+'" aria-label="'+label+'"><b id="'+id+'Text">'+Math.round(o[id]*scale)+'</b></label>'
-    this.open('settings','设置',(!g.state?this.difficulty(o.hard):'')+'<div class="line"><span>画面品质</span><div class="qualities">'+
+    this.open('settings','设置',(!g.state?this.difficulty(o.tier):'')+'<div class="line"><span>画面品质</span><div class="qualities">'+
       Object.entries(qualityNames).map(([key,name])=>'<button data-quality="'+key+'" class="'+(key===o.quality?'chosen':'')+'">'+name+'</button>').join('')+'</div></div>'+
       '<p class="tip" id="qdesc"></p>'+slider('fov','垂直视野',58,95)+slider('sensitivity','灵敏度',20,220)+slider('shake','镜头震动',0,100,100)+
       '<div class="line">性能显示<button id="stats">'+(o.stats?'开启':'关闭')+'</button></div>'+
@@ -230,16 +242,47 @@ export class Menu{
   }
   guide(){
     this.open('guide','操作指南',rows(help)+'<p>沿光柱前进，两侧据点任选先后。踏上风跃台跳到对岸，也可走桥面或桥下。桥心风泉能补满全队弹匣，刷新冲刺和技能。</p><p>清完前哨可绕行两翼。瞄准巡逻哨兵可远程开战。靠近猎钟并射击钟心，在高地挑战逐光鳐，或在谷地迎战刃卫。每张图全队只能选一处，也可直接通过。</p><p>绯翎隼侧飞时会连发三枚火羽，第二枚会预判走位。变向避开落点，或集火额晶打断连射。已经出手的火羽仍会落地。</p><p>山脊后方有三条路。金旗高路适合远射，青旗低路藏有全队风泉，中路直达首领。持续暴露会引来齐射，躲入掩体能消除警觉。</p><p>每张图深处都有首领。射击弱点打断蓄力，霸体时闪避。按提示跳过震波或旋转火刃，击落追踪弹，躲开光带。紫链出现时优先击杀守卫。</p><p>拾取绿色补给和金色增伤核心。队友倒地时靠近并持续救援。共享复起耗尽后，全队倒地将结束远征。</p>'+action('got','明白了'))
-    click('got',()=>this.back())
+    click('got',()=>this.codex())
   }
   records(){
     const b=this.g.opts.records
     this.open('records','远征记录',rows([['完成远征',b.runs],['日蚀神像讨伐',b.wins],['累计击杀',b.kills],['救起队友',b.saves],['最快通关',b.best?clock(b.best):'—']])+'<p>战绩保存在本机浏览器，包含单人和组队远征。</p>')
   }
   codex(){
-    this.open('codex','裂境图鉴','<div class="subhead">武器</div>'+rows(guns.map((w,i)=>[w.name,['连续射击，开镜适合中距离','近身 11 弹片，远距离衰减','穿透交战目标，弱点爆发'][i]]))+
-      '<div class="subhead">守卫</div>'+rows(Object.values(beasts).slice(0,5).map((m,i)=>[m.name,['侧闪跃扑，瞄准前额','闪避横斩，射击头部','左右移动，瞄准浮空炮口','狙线转红后横移，射击光瞳破招','变向避开火羽，射击额晶'][i]]))+
+    this.open('codex','战斗手册',action('codexGuide','操作指南',false)+'<div class="subhead">武器</div>'+rows(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' / '+w.alt.name]))+
+      '<p>蓝盾先于黄甲吸收伤害。短时间内改用另一种属性，或让队友接力：电弧＋灼焰过载破盾，灼焰＋寒蚀闪燃波及近处敌人，寒蚀＋电弧碎晶破甲。队友接连命中首领弱点也更容易破招。</p>'+
+      '<div class="subhead">守卫</div>'+rows(Object.values(enemyRoles).map(m=>[m.name,m.summary]))+
+      '<div class="subhead">精英词缀</div>'+rows(Object.values(enemyAffixes).map(m=>[m.name,m.description]))+
       '<div class="subhead">区域首领</div>'+rows(guardians.map(b=>[b.name,b.lesson]))+'<p>首领警觉时，距离至少 32 米，首枪命中弱点可额外削减 4% 生命，并打断齐射。远处连续开火会暴露阵地，红圈出现后立即换位，等第二击落下再回来。</p><p>金色光环代表精英。每拾取一枚太阳核心，全队增加 9.5% 基础伤害，持续到本局结束。紫色连线为首领提供减伤，优先击杀连线守卫。</p><p>焚轮会扫过桥面和桥下，看到起跳提示再跳，落地后留意第二次扫击。火刃转动时，集中射击熔锋的面甲可以打断焚轮。</p><p>蚀日裁决蓄力时，集中射击胸核可为全队打断。也可前往小地图标出的青色方框，躲在石柱后，直到「已遮蔽」倒计时结束。</p><p>赫曜残血时会召来追日镜。紫带追踪，转红后横移，第二次会预判走位。射中镜心三发，或用星轨命中一次，即可解除这面镜子的剩余攻击。队友也能帮忙。</p>','settings')
+    click('codexGuide',()=>this.guide())
+  }
+  archive(){
+    const {archive,endings}=this.g.opts
+    const entries=expeditionRegions.map((r,i)=>{
+      const ids=Object.keys(expeditionCollectibles).filter(id=>id.startsWith(r.key+':'))
+      const count=ids.filter(id=>archive.includes(id)).length
+      return '<details class="archiveLeaf" '+(count?'open':'')+'><summary>'+maps[i].name+' <small>'+count+' / '+ids.length+'</small></summary>'+
+        ids.map(id=>archive.includes(id)?'<article><b>'+expeditionCollectibles[id].title+'</b><p>'+expeditionCollectibles[id].text+'</p></article>':
+          '<article class="emptyLeaf">'+(id.endsWith(':lore')?'尚未完成区域求记':id.endsWith(':finale')?'尚未记录守关者终章':'沿途尚有残页')+'</article>').join('')+'</details>'
+    })
+    this.open('archive','裂境档案','<div class="archiveLead">风标 · 潮谱 · 炉火 · 星砂 <b>'+archive.length+' / '+Object.keys(expeditionCollectibles).length+'</b></div>'+
+      '<p>前人留了几条回家的路。肃清支路、探查异象或击败守关者，就能补全地图。档案与结局记录保存在本机。</p>'+entries.join('')+
+      '<div class="subhead">归路终章　'+endings.length+' / '+Object.keys(expeditionEndings).length+'</div>'+Object.entries(expeditionEndings).map(([id,e])=>
+        endings.includes(id)?'<article class="endingNote"><b>'+e.name+'</b><p>'+e.text+'</p></article>':'<div class="emptyLeaf">未记录终章</div>').join(''),'settings')
+  }
+  tuning(){
+    const g=this.g,profile=metaProgress(g.opts.records.runs),d=disciplines[g.me?.hero??g.opts.hero]
+    this.open('tuning','出征调校','<div class="archiveLead">仅装配一项 <b>上限 '+profile.budget+' 点</b></div>'+
+      '<p>完成远征可开启本机预设。预设仅微调冷却或闪避窗口，下次出征生效。</p><div class="tuningChoices">'+profile.presets.map(p=>
+        '<button data-tune="'+p.id+'" aria-pressed="'+(g.opts.tuning===p.id)+'" '+(p.unlocked?'':'disabled')+'><span><b>'+p.name+'</b><small>'+p.info+'</small></span><strong>'+(p.unlocked?p.cost+' 点':'再完成 '+p.remaining+' 局')+'</strong></button>').join('')+'</div>'+
+      '<div class="subhead">当前行者技能组</div>'+rows([[d.dash.name,d.dash.info],[d.tactic.name,d.tactic.info],[d.ultimate.name,d.ultimate.info]]),'settings')
+    for(const el of document.querySelectorAll('[data-tune]'))el.onclick=()=>{
+      const id=Number(el.dataset.tune)
+      if(!profile.presets[id]?.unlocked)return
+      g.opts.tuning=id;g.save()
+      if(g.state)g.send({type:'tuning',id})
+      for(const button of el.parentNode.children)button.setAttribute('aria-pressed',String(button===el))
+    }
   }
   highlight(i){
     if(this.choosing)return
@@ -258,18 +301,19 @@ export class Menu{
     if(this.mode!=='forge'||this.key!==key){
       this.choosing=selected
       this.chosen=0;this.route=1
-      this.etch=p.etch??(p.blueprints?.[p.gun]>=0?p.blueprints[p.gun]:p.blueprints?.find(n=>n>=0))
+      const weapon=weaponId(p)
+      this.etch=p.etch??(p.blueprints?.[weapon]>=0?p.blueprints[weapon]:p.blueprints?.find(n=>n>=0))
       const labels=p.options.map((n,i)=>{
         const b=boons[n]
         return '<button data-choice="'+i+'" class="gift '+(selected?n===p.choice?'chosen':'':!i?'chosen':'')+'" '+(selected?'disabled':'')+'><span>0'+(i+1)+'　·　'+b.category+'</span>'+icon(boonIcons[n])+'<b>'+b.name+'</b><p>'+b.info+'</p></button>'
       })
-      const routes=[1,2].map(i=>'<button data-route="'+i+'" class="'+((p.vote||1)===i?'chosen':'')+'">'+maps[i].name+(i===1?' · 复起 +1':' · 增伤 +9.5%')+'</button>').join('')
+      const routes=[1,2].map(i=>'<button data-route="'+i+'" class="'+((p.vote||1)===i?'chosen':'')+'">'+expeditionForks[i].name+' · '+maps[i].name+(i===1?' · 复起 +1':' · 增伤 +9.5%')+'</button>').join('')
       const gear=s.cleared?'<div class="engraveTitle">额外选择一项武器铭刻</div><div class="inscriptions">'+p.blueprints.map((n,i)=>{
         const text=n<0?'铭刻已满':runes[n].info
         return '<button data-rune="'+i+'" class="'+(this.etch===n?'chosen':'')+'" '+(selected||n<0?'disabled':'')+'><b>'+(touch?'':'ZXC'[i]+'　')+guns[i].name+' · '+(runes[n]?.name||'完成')+'</b><small>'+text+'</small></button>'
       }).join('')+'</div>':''
       this.open('forge',s.cleared?'首领击破 · 选择祝福':'选择祝福','<div class="gifts">'+labels.join('')+'</div>'+gear+
-        (fork?'<div class="routes"><b>路线投票</b>'+routes+'</div>':'')+'<p id="timer"></p>'+
+        (fork?'<div class="routes"><b>路线投票</b>'+routes+'</div>':'')+'<div id="smithTools"></div><p id="timer"></p>'+
         (selected?'':action('pick',s.cleared?'携带祝福前往下一站':'携带祝福继续战斗')),'wide',false,selected)
       this.key=key
       document.querySelectorAll('[data-rune]').forEach(el=>el.onclick=()=>this.engrave(+el.dataset.rune))
@@ -280,6 +324,7 @@ export class Menu{
       })
       click('pick',()=>this.pick())
     }
+    smithTools(this,$('smithTools'))
     txt('timer',(selected?'等待队友':touch?'点选祝福'+(s.cleared?'和铭刻':''):'1 / 2 / 3 祝福　'+(s.cleared?'Z / X / C 铭刻　':'')+'Enter 确认')+(s.solo?'':'　·　'+s.left+' 秒'))
   }
   pick(){
@@ -291,17 +336,18 @@ export class Menu{
   }
   result(){
     const g=this.g,s=g.state,p=g.me
-    if(this.mode==='heroes')return
+    if(['heroes','armory','archive','tuning'].includes(this.mode)){refreshQuartermaster(this);return}
     const key=JSON.stringify([s.host,s.players.map(q=>[q.id,q.online,q.hero])])
     if(this.mode==='result'&&key===this.key)return
     const won=s.phase==='won'
-    this.open('result',won?'日蚀消散':'远征失利','<p>'+maps[s.zone].name+'　·　'+clock(s.time)+'　·　'+(s.hard?'炽日':'普通')+'</p>'+
+    const ending=won&&expeditionEndings[s.ending]
+    this.open('result',ending?.name??(won?'日蚀消散':'远征失利'),'<p>'+maps[s.zone].name+'　·　'+clock(s.time)+'　·　'+tiers[s.tier].name+'</p>'+(ending?'<article class="endingNote"><b>归路终章</b><p>'+ending.text+'</p></article>':'')+
       '<div class="resultTable"><div><span>行者</span><span>击杀</span><span>伤害</span><span>破招</span><span>救援</span></div>'+
       s.players.map(q=>'<div><span>'+esc(q.name)+'</span><span>'+q.kills+'</span><span>'+q.damage+'</span><span>'+q.breaks+'</span><span>'+q.saves+'</span></div>').join('')+'</div>'+
       '<p>命中率 '+Math.round(100*p.hits/Math.max(1,p.shots))+'%　弱点命中 '+p.crits+'　技能 '+p.casts+'</p><p>'+summary(p)+'</p>'+
-      (g.host?action('retry','再来一局')+(won||s.hard?action('hard','挑战炽日难度',false):''):'<p>等待房主开启下一局</p>')+
-      '<div class="actions"><button id="change" class="plain">切换行者</button><button id="exit" class="plain">返回大厅</button></div>','settings',false)
+      (g.host?action('retry','再来一局')+(won&&s.tier<2?action('hard','挑战'+tiers[s.tier+1].name+'难度',false):''):'<p>等待房主开启下一局</p>')+
+      '<div class="actions"><button id="change" class="plain">切换行者</button><button id="resultKit" class="plain">军械库</button><button id="resultTune" class="plain">调校</button><button id="resultArchive" class="plain">档案</button><button id="exit" class="plain">返回大厅</button></div>','settings',false)
     this.key=key
-    click('retry',()=>g.start(false));click('hard',()=>g.start(true));click('change',()=>this.characters());click('exit',()=>g.leave())
+    click('retry',()=>g.start(s.tier));click('hard',()=>g.start(s.tier+1));click('change',()=>this.characters());click('resultKit',()=>armory(this));click('resultTune',()=>this.tuning());click('resultArchive',()=>this.archive());click('exit',()=>g.leave())
   }
 }

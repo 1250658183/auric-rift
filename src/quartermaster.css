@@ -1,0 +1,57 @@
+.qm{--qm-line:#a9bcc33a;--qm-surface:#0b1c2bba;display:grid;gap:12px;min-width:0;text-align:left;color:var(--paper);font-variant-numeric:tabular-nums}
+.qm :is(p,h3,h4){margin:0;font-size:13px;line-height:1.52;letter-spacing:.025em;overflow-wrap:anywhere}
+.qm .qm-quiet,.qm .qm-status{color:var(--muted)}
+.qm .qm-heading{color:var(--sand);font-weight:700}
+.qm h3.qm-heading{font:800 19px var(--serif)}
+.qm-heading:focus{outline:none}
+.qm-kit-grid,.qm-compare,.qm-fields,.qm-smith-grid,.qm-offers{display:grid;gap:9px;min-width:0}
+.qm-kit-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.qm-compare,.qm-fields,.qm-smith-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.qm-offers{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.qm-offers:empty{display:none}
+.qm-card{display:grid;align-content:start;gap:7px;min-width:0;padding:11px 12px;border:1px solid var(--qm-line);background:var(--qm-surface);border-radius:2px}
+.qm-weapon,.qm-inspect{display:grid;align-content:start;gap:4px;min-width:0}
+.qm-inspect{gap:10px;border-top:1px solid var(--qm-line);padding-top:11px}
+.qm-name{color:var(--paper);font:800 21px var(--serif);overflow-wrap:anywhere}
+.qm-purpose,.qm-alt{color:var(--paper)}
+.qm .qm-alt{margin-top:3px;font-weight:650;color:var(--blue)}
+.qm .qm-affix{margin-bottom:3px}
+.qm .qm-quality{font-weight:700;border-left:2px solid;padding-left:7px;color:#d8e5e5}
+.qm .qm-quality-1{color:#9ce2bc}
+.qm .qm-quality-2{color:#a7d4ff}
+.qm .qm-quality-3{color:var(--sand)}
+.qm-field{display:grid;gap:5px;min-width:0;color:var(--sand);font-size:13px;font-weight:650}
+.qm-field kbd{width:max-content;padding:2px 6px;background:#152a3a;border:1px solid var(--qm-line);font:inherit;letter-spacing:.09em}
+.qm select{min-width:0;width:100%;min-height:44px;padding:6px 8px;background:#0b1a29;color:var(--paper);border:var(--border);border-radius:2px;font:inherit;font-size:14px;cursor:pointer}
+.qm :is(button,select,summary):focus-visible{outline:2px solid var(--sand);outline-offset:2px}
+.qm-bar{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+.qm-coins,.qm-price{color:var(--sand);font-size:13px;font-weight:700}
+.qm-button,.qm-offer{min-height:44px;padding:7px 11px;border:1px solid var(--qm-line);background:#15293b;color:var(--paper);border-radius:2px;letter-spacing:.035em;font-size:14px}
+.qm-offer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;justify-items:start;text-align:left;min-width:0}
+.qm-offer span{grid-column:1;color:var(--muted);font-size:12px}
+.qm-offer small{grid-area:1 / 2 / 3 / 3;align-self:center;color:var(--sand);font-size:12px}
+.qm-offer[aria-pressed=true]{border-color:var(--sand);background:#62472552;box-shadow:inset 2px 0 var(--sand)}
+.qm .action{width:auto;min-height:44px;padding:7px 16px;margin:0;font-size:15px;letter-spacing:.09em}
+.qm-inspect .action{justify-self:start}
+.qm .qm-status{min-height:1.52em}
+.qm-empty{padding:13px 12px;background:var(--qm-surface);border:1px dashed var(--qm-line)}
+.qm [aria-disabled=true],.qm [aria-disabled=true]:hover,.qm [aria-disabled=true]:active{background:#172a39;color:var(--muted);border-color:var(--qm-line);cursor:default;box-shadow:none;text-shadow:none;filter:none;scale:1}
+.qm [aria-disabled=true]::before{display:none}
+.qm [aria-disabled=true] .qm-price{color:var(--muted)}
+.qm-forge{margin-top:12px}
+.qm-fold{border:1px solid var(--qm-line);background:var(--qm-surface);border-radius:2px}
+.qm-fold>summary{min-height:44px;padding:11px 12px;color:var(--sand);font-size:14px;font-weight:700;cursor:pointer;line-height:22px}
+.qm-fold[open]>summary{border-bottom:1px solid var(--qm-line)}
+.qm-fold>.qm{padding:11px 12px;gap:9px}
+.qm-smith-grid .qm-button{justify-content:space-between;flex-wrap:wrap;text-align:left}
+.qm-smith-grid .qm-risk{border-color:#e69f6266;grid-column:1/-1}
+.qm-risk .qm-button:not([aria-disabled=true]){color:#ffd2a6;border-color:#e69f62a3}
+@media(max-width:610px){
+  .qm-kit-grid,.qm-fields,.qm-smith-grid,.qm-compare{grid-template-columns:minmax(0,1fr)}
+  .qm-card{padding:9px 10px}
+  .qm-modal .qm-bar .action,.qm-inspect .action{width:100%}
+}
+@media(max-height:620px) and (orientation:landscape){
+  #panel .qm p{margin-top:0}
+  #panel .qm p.qm-alt{margin-top:3px}
+}

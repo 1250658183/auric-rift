@@ -1,6 +1,6 @@
 // Consume exactly one command per simulation tick. Keep input from slow
 // displays in batches, but retire stale held controls after a render stall.
-const edge=q=>q.skill||q.jump||q.dash||q.reload||q.fire&&!q.held
+const edge=q=>q.skill||q.jump||q.dash||q.reload||q.alt||q.release||q.tactic||q.ultimate||q.interact||q.fire&&!q.held
 const rest=q=>!q.f&&!q.r&&!q.ads&&!q.fire&&!q.use&&!edge(q)
 // Timer precision matters when replaying a snapshot from the wire.
 const accurate=new Set(['refire','reload','swap','dash','boost','buffer','skill','coyote','padCD'])

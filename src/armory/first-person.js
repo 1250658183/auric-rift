@@ -13,7 +13,11 @@ const spring=(dt,w,t,v)=>{
 
 export function createArms(){
   const root=node('hands'),muzzle=vec(),guns=tracks.map((_,i)=>weapon(i))
-  for(const g of guns){root.add(g.root);g.root.visible=false}
+  for(const g of guns){
+    root.add(g.root);g.root.visible=false
+    g.rotor.material=g.rotor.material.clone()
+  }
+  const glow=new T.Color()
   const support=glove(root,-1),trigger=glove(root,1),eject=ejector(root)
   const target=vec(),hold=vec(),magHold=vec()
   const roll=new T.Quaternion(),gripRot=new T.Quaternion(),looseRot=new T.Quaternion()
@@ -40,7 +44,7 @@ export function createArms(){
     if(fired){
       since=0
       pending=i!==2
-      velocity+=speed[i]*Math.E
+      velocity+=speed[i]*Math.E*(p.recoil||1)
       phase+=(i===1?Math.PI/2:1.2566)
     }
     since+=dt
@@ -83,7 +87,10 @@ export function createArms(){
     eject(gun,i,aim,phase,pending?elapsed:-1,dt)
     if(elapsed>=0)pending=false
     g.rotor.rotation.z=phase-.86*recoil+time*.34+2.79*chamber
-    if(i===next)g.gauge(p.ammo??spec.count,p.capacity||spec.count)
+    if(i===next){
+      g.rotor.material.emissive.copy(glow.set(p.color)).multiplyScalar(.24+.24*(p.wind||0))
+      g.gauge(p.ammo??spec.count,p.capacity||spec.count)
+    }
     g.mag.position.set(-extract*.031,-.097-extract*loadDrop[i]+drive*.014,spec.mag+.079*extract)
     g.mag.rotation.set(.09+.36*extract,extract*.24,-.17*extract)
     hold.set(i===1?-.028:0,i===1?-.01:0,spec.support+(i===1?g.bolt.position.z:0))

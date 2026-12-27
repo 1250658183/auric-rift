@@ -301,7 +301,7 @@ function drive(){
     // Allow the browser to reach the first pad before the other clients
     // enter the next outpost. This only affects the explicit input test.
     if(launchControl&&s.zone===0&&s.group===2&&s.travel?.length===1&&!s.players[0].flight)continue
-    send({type:'commands',epoch:s.epoch,cmd:[pilot(s,me,++q.n),pilot(s,me,++q.n)]})
+    send({type:'commands',epoch:s.epoch,kit:me.kit,cmd:[pilot(s,me,++q.n),pilot(s,me,++q.n)]})
   }
 }
 let timer

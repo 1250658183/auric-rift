@@ -134,16 +134,18 @@ test('a high rider cannot pulse or receive close-range bonuses against the groun
   const m=maps[0],q=m.pads[0],{r,p}=start(m,q,1)
   const e=r.spawn('guard',false,{x:q.x,z:q.z+.85})
   e.hp=1000
+  const vitality=()=>e.hp+e.sh+e.ar,before=vitality()
   p.y=q.y+22
   r.projectiles=[point(q,1),point(q,22)]
   ability(r,p)
-  assert.equal(e.hp,1000)
+  assert.equal(vitality(),before)
   assert.deepEqual(r.projectiles,[point(q,1)])
   harm(r,p,e,100)
-  assert.equal(e.hp,900)
+  assert.equal(vitality(),before-100)
   p.y=q.y;p.skill=0
   harm(r,p,e,100)
-  assert.equal(e.hp,775)
+  assert.equal(vitality(),before-225)
   ability(r,p)
-  assert.ok(e.hp<600&&!r.projectiles.length)
+  assert.equal(vitality(),before-225-Math.round(158*1.25*1.16))
+  assert.equal(r.projectiles.length,0)
 })

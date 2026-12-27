@@ -1,0 +1,134 @@
+import {guardians} from './guardians.js'
+import {maps} from './maps.js'
+import {dist,EYE,heroes,line,point} from './rules.js'
+
+export const expeditionTuning={reach:2.6,rise:1.45,cooldown:.42,
+  clear:8,fog:4,relayLead:3,fuse:2.4,blast:5.8,blastHeight:2.4,damage:24,
+  cacheSite:3,cacheTime:16,cacheRange:28}
+
+export const expeditionMarkers={
+  'wind-vane':{kind:'wind',label:'逆羽风标',hint:'读这面旗，再沿逐风栈桥往山脊找回声风标。',flowZ:1},
+  'wind-echo':{kind:'wind',label:'回声风标',hint:'记录第二个风向，拼全栈桥风记。',flowZ:-1},
+  'mist-gauge':{kind:'mist',label:'折潮读数台',hint:'雾开时同步；雾幕遮读数，不挡子弹。',radius:8},
+  'mist-echo':{kind:'mist',label:'回光读数台',hint:'沿落英溪往下游，赶在雾回来前读数。',radius:8},
+  'forge-vent':{kind:'pulse',label:'炉心回压阀',hint:'启动后 2.4 秒内退到 5.8 米外或躲到石柱后；反冲只追接线者。',radius:expeditionTuning.blast},
+  'star-latch':{kind:'cache',label:'星砂引信',hint:'长明之巅交战时接通，亲手击败附近一名普通敌人。'},
+  'star-cache':{kind:'cache',label:'星砂封匣',hint:'限时走到匣前开启。'}
+}
+
+export const expeditionColors={wind:0xf5d07f,mist:0x8bf5d6,pulse:0xff9459,cache:0xb7a5ff}
+const relic={kind:'relic',amount:1,label:'遗物 ×1'}
+export const expeditionRegions=[
+  {key:'rift',title:'逆羽风',speaker:'砂羽 · 测风员',markers:['wind-vane','wind-echo'],reward:relic,
+    lore:['栈桥双旗风记','谷风下沉，桥风却往山上走。旧路队靠两面方向相反的旗辨清高低。'],
+    routes:[['西风账角','集市商人曾把失踪者的名字写在赊账背面，货单比石碑留得更久。'],
+      ['断渠水印','水退后露出一排向上的箭头。修渠人早就把断水后的路刻在了石上。']],
+    finale:['赤獠的缺齿','风测旧图上那道缺口不是峡谷，而是一颗牙脱落的位置。'],
+    start:'过逐风栈桥时看旗，别把桥下的谷风当成归路。',
+    reveal:'赤獠在断层尽头。金帆岗露出前额，流沙沟有补给。',
+    phases:['赤獠在叫护卫，先打断灵链，扑击锁定后再变向。','震波接得更紧，留一次跳跃给落地后的那道。'],
+    barks:{linked:'第一面旗入册。沿桥去另一面，不必下到河床。',recorded:'两面旗都记下了。栈桥风记归档。'}},
+  {key:'lagoon',title:'折潮雾',speaker:'汀白 · 潮位员',markers:['mist-gauge','mist-echo'],reward:relic,
+    lore:['落英溪双潮谱','水尺没有升降，雾却一进一退。记下两岸回光，才知道不是海在涨潮。'],
+    routes:[['白鹭回巢牌','涨水时引路牌浸没，白鹭便从同一条干石线飞回。'],
+      ['水院阀签','翡翠水院的旧阀签都写着人名。开哪道闸，便把水送到哪一家。']],
+    finale:['镜湖盲点','镜面照出了花庭每一扇门，唯独漏掉守湖者自己的炮口。'],
+    start:'落英溪会折潮。等雾开再读数，光线不会改你的弹道。',
+    reveal:'蜃后在镜湖另一端。云瀑崖能看炮口，镜湖滩可补给。',
+    phases:['跟踪弹分两路：先击落最近的一枚，再横移离开水柱。','第二颗追魂星会截你的去路。等它定向再折返。'],
+    barks:{linked:'回光已同步。趁雾未合，去下游读数台。',failed:'回光丢了。等下一次雾开，可以重新同步。',recorded:'两台读数吻合。落英溪潮谱归档。'}},
+  {key:'furnace',title:'炉心回压',speaker:'灰尺 · 炉工',markers:['forge-vent'],reward:{kind:'coin',amount:2,label:'铸币 ×2'},
+    lore:['沉炉泄压条','炉工把泄压口朝向铁砧脊的空地。高柱挡回压，人和队列都能原路撤走。'],
+    routes:[['旧工坊领料签','上一班没取走铁片，只领了三根离炉用的引路索。'],
+      ['熔脉空轨','这道轨原来运的是人。矿车更重，从旁边的老坡下去。']],
+    finale:['百炼冷面','面甲从内侧烧蚀。锻炉熄灭之前，王座从未真正冷却。'],
+    start:'去铁砧脊留意回压阀。真要接线，先找好挡热的石柱。',
+    reveal:'熔锋守着百炼王座。铁砧脊远射，冷灰道补给。',
+    phases:['先拆灵链；光带亮起就横移，别顺着地裂跑。','火刃从脚下过，跳起来打发亮的面甲。'],
+    barks:{armed:'回压将至！退到标圈外，或绕到石柱背后。',failed:'回压阀已碎，铸币没能回收。',recorded:'安全卸压。铸币与旧泄压条都回收了。'}},
+  {key:'altar',title:'星砂计时',speaker:'夜筹 · 守时人',markers:['star-latch','star-cache'],reward:relic,
+    lore:['长明星砂漏','旧守台人在夜袭时打落一颗星，才能赶在封匣合拢前留下姓名。'],
+    routes:[['陨石落点图','星陨祭坛的坑正对长明之巅。旧图把连线画成了撤离方向。'],
+      ['无影誓片','月影圣所的长誓被磨去，只剩下四个字：不要独守。']],
+    finale:['蚀日后的第一刻','胸核熄灭以后，日晷才第一次投下自己的影子。'],
+    start:'长明之巅的星砂只在交战时计时。先找引信，再看匣子在哪。',
+    reveal:'赫曜立在天堑尽头。月冠岭可找胸核，星屑溪有补给。',
+    phases:['护卫还连着胸核。先拆灵链，站开一点。','镜阵把人分开了。镜心可替同伴打碎，红线锁定后就横移。'],
+    barks:{armed:'星砂开始落了：亲手打倒附近一名敌人，再去封匣。',primed:'引信通过。现在去封匣旁开锁，计时还没停。',
+      failed:'封匣闭合了。主路不受影响，继续前进。',recorded:'封匣及时打开。星砂漏归档。'}}
+]
+
+function entry(region,suffix,[title,text]){
+  const id=`${region.key}:${suffix}`
+  return [id,{id,title,text}]
+}
+export const expeditionCollectibles=Object.fromEntries(expeditionRegions.flatMap(r=>[
+  entry(r,'lore',r.lore),entry(r,'route:1',r.routes[0]),entry(r,'route:2',r.routes[1]),entry(r,'finale',r.finale)
+]))
+
+export const expeditionForks={
+  1:{name:'随潮归渡',line:'汀白来信：先找回潮标。让渡船再等一趟，给走散的人留个座。'},
+  2:{name:'循火重锻',line:'灰尺来信：先去锻炉。把火分给路标，让后来的人看得见归路。'}
+}
+export const expeditionEndings={
+  tide:{name:'渡灯重燃',text:'第一盏灯浮出水面。汀白没有点名，只把船头转向仍在等候的人。'},
+  forge:{name:'山火作路',text:'炉火沿引路索一盏盏传过山脊。灰尺收起最后一块火种，留给下一支队伍。'},
+  atlas:{name:'裂境归图',text:'星砂漏补齐了归路的最后一刻。三位行者把风、潮与炉火写进同一张图，放在裂境入口。'}
+}
+export function expeditionEnding(fork,journal){
+  const records=journal.filter(id=>id.endsWith(':lore'))
+  return records.includes('altar:lore')&&records.length>=3?'atlas':fork===2?'forge':'tide'
+}
+
+// Both the predicted prompt and the authoritative E action use the same ray
+// and floor band. A reader on the deck cannot be used from the underpass.
+export function nearbyExpedition(map,markers=[],p){
+  if(!p?.hp||p.air||p.flight)return
+  let nearest=expeditionTuning.reach,which
+  for(const m of markers){
+    if(m.state!=='ready'||m.by!==undefined&&m.by!==p.id||Math.abs(p.y-m.y)>expeditionTuning.rise)continue
+    const d=dist(p,m)
+    if(d<nearest&&line(point(p,EYE),point(m,1),map)){which=m;nearest=d}
+  }
+  return which
+}
+
+function voice(s,id,fallback){
+  const hero=id&&s?.players?.find(p=>p.id===id)?.hero
+  return Number.isInteger(hero)?heroes[hero]?.name||fallback:fallback
+}
+
+// No player-supplied names or event text reach the bark/archive. Expedition
+// events carry their own zone because a clear can share a transition frame.
+export function storyLine(e,s,p){
+  const zone=e?.zone??s?.zone,r=Number.isInteger(zone)&&expeditionRegions[zone]
+  if(!e||!r)return
+  const bark=(key,text,speaker=r.speaker)=>({id:`${s?.run??0}:${zone}:${e.type}:${key}`,speaker,text})
+  if(e.type==='expedition'){
+    let suffix,text
+    if(e.intent==='recorded')suffix='lore'
+    else if(e.intent==='route'&&(e.site===1||e.site===2)){
+      suffix=`route:${e.site}`;text=`${maps[zone].points[e.site].name}已肃清，沿路找到了一份旧记。`
+    }else if(e.intent==='finale'){
+      suffix='finale';text=`${guardians[zone].name}已倒下。这里的终章也能写完了。`
+    }else if(!Object.hasOwn(r.barks,e.intent))return
+    const id=suffix&&`${r.key}:${suffix}`
+    if(id&&e.collect!==id)return
+    const result={id:e.id,speaker:r.speaker,text:text||r.barks[e.intent]}
+    if(id)result.collectible=expeditionCollectibles[id]
+    return result
+  }
+  if(e.type==='zone'||e.type==='start')return bark('start',r.start)
+  if(e.type==='travel'&&e.goals?.[0]===4||e.type==='guardianReveal')return bark('reveal',r.reveal)
+  if(e.type==='wave'&&e.site===4)return bark('guardian',guardians[zone].lesson)
+  if(e.type==='enrage'&&(e.phase===2||e.phase===3))return bark(e.phase,r.phases[e.phase-2],r.speaker)
+  if(e.type==='hunt'){
+    const trail=maps[zone].trails.find(t=>t.site===e.site)
+    if(trail)return bark(e.site,`${trail.name}猎钟已响。${trail.high?'避开狙线，打鳐的光瞳。':'别深入夹道，先打精英刃卫。'}`)
+  }
+  if(e.type==='revive'&&(!p||e.id===p.id||e.by===p.id))
+    return bark(`${e.id}:${e.by??0}`,e.by?'站稳，我来照看这侧。':'归队了。趁护盾起来，先找掩体。',voice(s,e.by||e.id,r.speaker))
+  if(e.type==='hit'&&e.teamBreak)return bark(`${e.mob}:${e.by}`,'合击破势，趁现在打弱点。',voice(s,e.by,r.speaker))
+  if((e.type==='shatter'||e.type==='assist')&&e.by&&e.to!==e.by&&(!p||e.by===p.id||e.to===p.id))
+    return bark(`${e.id??e.to}:${e.by}`,e.type==='shatter'?'你的镜心碎了。往没有红线的一侧退。':'这边有我，向掩体靠。',voice(s,e.by,r.speaker))
+}

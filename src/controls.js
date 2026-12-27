@@ -45,7 +45,7 @@ export class Controls{
       this.drag=true
     })
     document.addEventListener('mouseup',e=>{
-      if(e.button===0)this.held.fire=false
+      if(e.button===0&&this.held.fire){this.held.fire=false;this.tap.release=true}
       if(e.button===2)this.held.ads=false
       this.drag=!!(this.held.fire||this.held.ads)
     })
@@ -75,6 +75,7 @@ export class Controls{
     })
     const release=e=>{
       const p=this.touches.get(e.pointerId);if(!p)return
+      if(p.key==='fire'&&e.type==='pointerup')this.tap.release=true
       if(p.key!=='ads')this.held[p.key]=false
       if(p.key==='Tab')game.opts.map=false
       if(p.key==='move'){this.x=this.y=0;document.querySelector('#stick i').style.transform=''}
@@ -142,17 +143,19 @@ export class Controls{
     this.held[e.code]=true
     if(e.code==='Tab')g.opts.map=true
     if(/^Digit[123]$/.test(e.code))g.gun=+e.code.at(-1)-1
-    const tap={Space:'jump',KeyR:'reload',ShiftLeft:'dash',ShiftRight:'dash',KeyF:'skill'}[e.code]
+    const tap={Space:'jump',KeyR:'reload',ShiftLeft:'dash',ShiftRight:'dash',KeyF:'skill',KeyV:'alt',KeyG:'tactic',KeyX:'ultimate',KeyE:'use'}[e.code]
     if(tap){e.preventDefault();this.tap[tap]=true}
   }
   command(n){
     const {held:h,tap:t,game:g}=this
     const c={n,yaw:this.yaw,pitch:this.pitch,gun:g.gun,
       f:clamp((h.KeyW?1:0)-(h.KeyS?1:0)-this.y,-1,1),r:clamp((h.KeyD?1:0)-(h.KeyA?1:0)+this.x,-1,1)}
-    if(h.fire||t.fire){c.fire=true;c.held=!!h.fire&&!t.fire;c.at=g.view.aimTick}
+    if(h.fire||t.fire){c.fire=true;c.held=!!h.fire&&!t.fire}
     if(h.ads)c.ads=true
     if(h.KeyE||h.use)c.use=true
-    for(const key of ['dash','jump','reload','skill'])if(t[key])c[key]=true
+    if(t.use)c.interact=true
+    for(const key of ['dash','jump','reload','skill','alt','release','tactic','ultimate'])if(t[key])c[key]=true
+    if(c.fire||c.alt||c.release)c.at=g.view.aimTick
     this.tap={}
     return c
   }

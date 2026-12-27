@@ -9,10 +9,15 @@ import {createSun,corona} from './corona.js'
 import {createWheel,drawWheel} from './forgewheel.js'
 import {featherPoint} from '../shared/feather.js'
 import {makePrism,drawPrism,cutEffect} from './prism.js'
+import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
+import {expeditionColors,expeditionMarkers,expeditionTuning} from '../shared/expedition.js'
 
 const pi=Math.PI, rand=Math.random
 const up=new T.Vector3(0,1,0),v=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3()
 const GLOW=0xffb646,FIRE=0xff4426,AQUA=0x5dfff5,WARD=0xb962ff
+const LUCKY=0xffa9e8,FLASHOVER=0xffad68,OVERLOAD=0xb7adff,SHATTER=0xb5f5ff
+const elementTint=new Map([['shock',0x929eff],['ember',0xff6c35],['frost',0x8fdcff]])
+const PARTICLE_CAP=640
 const NEW=(p)=>new T.Vector3(p.x,p.y,p.z)
 class Batch{
   constructor(root,geometry,material,max){
@@ -86,6 +91,11 @@ function warning(){
       vec3 base=mix(vec3(1.,.029,.004),vec3(1.5,.30,.013),pulse*.27);
       vec3 c=mix(base,vec3(2.,.67,.09),clamp(edge+lines*.81,0.,1.));
       float alpha=.175+.1*pulse+.5*edge+.36*lines+.136*t;
+      if(kind<0.){
+        vec3 tint=kind< -1.5?vec3(.48,.26,1.):vec3(1.4,.26,.036);
+        c=mix(tint*.46,tint,clamp(edge+lines,0.,1.));
+        alpha=.08+.045*pulse+.68*edge+.42*lines;
+      }
       if(kind>1.5){
         float lock=step(2.5,kind);
         vec3 shade=mix(vec3(.32,.033,.72),vec3(1.4,.015,.067),lock);
@@ -129,7 +139,7 @@ export class Effects{
     for(const m of this.marks)m.visible=false
   }
   spark(pos,color,count=12,power=1){
-    for(let j=0;j<count&&this.entries.length<640;j++){
+    for(let j=0;j<count&&this.entries.length<PARTICLE_CAP;j++){
       const r=rand()*pi*2,s=(1+rand()*5)*power
       this.entries.push({type:'spark',p:NEW(pos),vel:new T.Vector3(s*Math.cos(r),(.21+rand())*s,s*Math.sin(r)),color:j%3?color:0xfff3bd,time:0,span:.18+rand()*.34})
     }
@@ -150,21 +160,97 @@ export class Effects{
       this.ray(prev,next,color,.046,.195);prev=next
     }
   }
+  hitRing(pos,color,r,span,double=false){
+    if(this.entries.length<PARTICLE_CAP)this.entries.push({type:'hitRing',p:NEW(pos),color,r,time:0,span,double})
+  }
+  fragments(pos,color,count,power,span){
+    for(let j=0;j<count&&this.entries.length<PARTICLE_CAP;j++){
+      const a=(j+rand())*2*pi/count,s=(1.2+rand()*1.4)*power
+      const vel=new T.Vector3(Math.cos(a)*s,(.45+rand())*s,Math.sin(a)*s)
+      this.entries.push({type:'shard',p:NEW(pos),vel,a,color,time:0,span:span+rand()*.08})
+    }
+  }
+  hit(e){
+    const {pos}=e
+    if(e.kill){
+      this.spark(pos,0xff9777,23,1.7)
+      this.shock(pos,0xff9777,1.24,.32)
+    }else if(e.stun){
+      this.spark(pos,AQUA,11,1.25)
+      this.shock(pos,AQUA,1.8,.38)
+    }else if(e.reaction==='flashover'){
+      this.hitRing(pos,FLASHOVER,1.22,.27)
+      this.spark(pos,FLASHOVER,13,1.5)
+    }else if(e.reaction==='overload'){
+      for(let j=0;j<4&&this.entries.length+2<=PARTICLE_CAP;j++){
+        const a=j*pi/2+rand()*.62,s=Math.sin(a),c=Math.cos(a)
+        const bend={x:pos.x+.37*s,y:pos.y+(j%2?.25:-.25),z:pos.z+.37*c}
+        const end={x:pos.x+.71*s+.16*c,y:pos.y+.06,z:pos.z+.71*c-.16*s}
+        this.ray(pos,bend,OVERLOAD,.053,.12)
+        this.ray(bend,end,OVERLOAD,.037,.16)
+      }
+      this.spark(pos,OVERLOAD,5,1.2)
+    }else if(e.reaction==='shatter'){
+      this.fragments(pos,SHATTER,7,1.7,.23)
+      this.spark(pos,SHATTER,5,1.08)
+    }else if(e.lucky===true){
+      if(this.entries.length+2<=PARTICLE_CAP){
+        this.ray(point(pos,-.33),point(pos,.43),LUCKY,.066,.15)
+        this.ray({x:pos.x-.27,y:pos.y+.06,z:pos.z-.27},{x:pos.x+.27,y:pos.y+.06,z:pos.z+.27},LUCKY,.047,.12)
+      }
+      this.spark(pos,LUCKY,10,1.12)
+    }else{
+      this.spark(pos,e.crit?GLOW:(elementTint.get(e.element)??FIRE),e.crit?9:6,e.crit?1.13:.92)
+    }
+    // The first contacted layer is a small accent, not a second damage tier.
+    if(e.layer==='shield')this.hitRing(pos,0x5be4ff,.61,.16,true)
+    else if(e.layer==='armor')this.fragments(pos,0xd6a279,3,1,.12)
+  }
   event(e,id){
-    if(e.type==='hit'){
-      this.spark(e.pos,e.crit?GLOW:FIRE,e.kill?29:6,e.kill?1.7:.92)
-      if(e.kill||e.stun)this.shock(e.pos,e.stun?AQUA:GLOW,e.stun?1.8:1.24)
-    }else if(e.type==='shot'){
-      if(e.by!==id)this.ray(e.from,e.to,guns[e.gun].color,e.gun===2?.054:.031)
-      if(!e.hit)this.spark(e.to,GLOW,4,.62)
+    if(e.type==='hit')this.hit(e)
+    else if(e.type==='shot'){
+      const g=guns[e.weapon??e.gun]
+      if(e.to&&!e.projectile&&(e.by!==id||g.id>2||e.alt))this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,e.charge>.7?.16:.077)
+      if(e.to&&!e.hit&&!e.projectile)this.spark(e.to,g.color,4,.62)
     }else if(e.type==='hunt'){
       this.shock(e.pos,GLOW,6,.68)
       this.spark(e.pos,GLOW,36,2.1)
     }else if(e.type==='launch')this.shock(e.pos,AQUA,2.26,.36)
     else if(e.type==='unbound')this.shock(e.pos,WARD,6)
-    else if(e.type==='ability')this.shock(e.pos,heroes[e.hero].color,e.hero===1?11:4)
-    else if(e.type==='bolt')this.beam(e.from,e.to,heroes[e.hero].color)
-    else if(e.type==='sunline')cutEffect(this,e,maps[this.zone??3])
+    else if(e.type==='ability'){
+      const color=heroes[e.hero].color
+      if(e.discipline==='tactic'){
+        this.hitRing(e.pos,color,e.hero===1?2.1:1.2,.31,true)
+        if(e.hero===1)this.shock(e.pos,color,3.6,.36)
+        else this.fragments(e.pos,color,e.hero===2?9:5,.9,.27)
+      }else if(e.discipline==='ultimate'){
+        this.hitRing(e.pos,color,2.1,.45,true)
+        if(e.hero===0)this.shock(e.pos,color,5,.46)
+      }else this.shock(e.pos,color,e.hero===1?11:4)
+    }else if(e.type==='bolt'){
+      const color=heroes[e.hero].color
+      if(e.discipline==='tactic'){
+        this.ray(e.from,e.to,color,.044,.19)
+        this.hitRing(e.to,color,.92,.43,true)
+      }else if(e.discipline==='ultimate'&&e.hero===2){
+        this.ray(e.from,e.to,color,.094,.23)
+        this.ray(e.from,e.to,0xffefda,.028,.17)
+        this.fragments(e.to,color,13,1.6,.28)
+      }else{
+        this.beam(e.from,e.to,color)
+        if(e.discipline==='ultimate')this.hitRing(e.to,color,1.34,.32,true)
+      }
+    }else if(e.type==='squad'){
+      const color=enemyRoles[e.role].color,repair=e.role==='mender'
+      this.ray(e.from,e.to,color,repair?.071:.031,.29)
+      this.hitRing(e.to,color,repair?1.1:.83,.5,true)
+      if(repair)this.spark(e.to,color,8,.72)
+    }else if(e.type==='expedition'&&e.pos){
+      const color=expeditionColors[['wind','mist','pulse','cache'][e.zone]]
+      if(e.intent==='recorded')this.shock(e.pos,color,2.5,.57)
+      else if(e.intent==='armed')this.hitRing(point(e.pos,.9),color,1.24,.48,true)
+      else if(e.intent==='failed'&&e.zone===2)this.shock(e.pos,FIRE,expeditionTuning.blast,.46)
+    }else if(e.type==='sunline')cutEffect(this,e,maps[this.zone??3])
     else if(e.type==='chip'||e.type==='shatter'){
       const broken=e.type==='shatter'
       this.spark(e.pos,AQUA,broken?23:7,broken?2.4:1.5)
@@ -181,11 +267,12 @@ export class Effects{
       if(broken)this.entries.push({type:'lensBurst',p:NEW(e.pos),span:.29,time:0})
     }
     else if(e.type==='lance'){
-      this.ray(e.from,e.to,0xff2652,.21,.22)
+      const color=e.role==='jammer'?enemyRoles.jammer.color:0xff2652
+      this.ray(e.from,e.to,color,.21,.22)
       this.ray(e.from,e.to,0xfff6c1,.078,.12)
-      this.spark(e.from,GLOW,13,.63)
-      this.spark(e.to,FIRE,22,1.2)
-      this.shock(e.to,FIRE,1.45,.19)
+      this.spark(e.from,color,13,.63)
+      this.spark(e.to,color,22,1.2)
+      this.shock(e.to,color,1.45,.19)
     }else if(e.type==='meteor'){
       this.ray({x:e.x+1,y:e.y+20,z:e.z-1},e,0xff9437,.46,.24)
       this.shock(point(e,.15),FIRE,e.r)
@@ -232,8 +319,10 @@ export class Effects{
       this.spark(e.pos,AQUA,26)
     }else if(e.type==='pulse'){
       this.spark(e.pos,GLOW,44,1.7)
-    }else if(e.type==='blast')this.shock(e.pos,FIRE,e.r)
-    else if(e.type==='swing'){
+    }else if(e.type==='blast'){
+      this.shock(e.pos,FIRE,e.r,e.discipline==='ultimate'?.56:.4)
+      if(e.discipline==='ultimate')this.hitRing(e.pos,GLOW,3.1,.33,true)
+    }else if(e.type==='swing'){
       const m=moves[e.action]
       const origin=new T.Vector3(e.x,(e.y||0)+.15,e.z)
       this.spark(origin,GLOW,e.action==='slam'?45:12)
@@ -248,7 +337,7 @@ export class Effects{
       }
     }
   }
-  fire(gun){this.fireTime=gun===1?.092:.066;this.fireColor=guns[gun].color}
+  fire(weapon){const g=guns[weapon];this.fireTime=g.model===1?.092:.066;this.fireColor=g.color}
   muzzle(dt,pos,ads){
     const k=clamp(this.fireTime/.07,0,1)
     this.fireTime=Math.max(0,this.fireTime-dt)
@@ -309,6 +398,44 @@ export class Effects{
         const dx=rad+(len?Math.abs(sn)*len*.5:0),dz=rad+(len?Math.abs(cs)*len*.5:0)
         if(bridge&&Math.abs(y-bridge.y)<=range&&Math.abs(mark.position.x-bridge.x)<=bridge.w+dx
           &&mark.position.z+dz>=bridge.lo&&mark.position.z-dz<=bridge.hi)warn(x,z,rad,t,arc,yaw,len,y,range,true,style)
+      }
+    }
+    for(const m of state.expedition.markers){
+      if(dist(p,m)>68)continue
+      const spec=expeditionMarkers[m.id],color=expeditionColors[spec.kind]
+      const dim=m.state==='ready'||m.state==='armed'?1:.43
+      const pulse=.67+.23*Math.sin(t*(m.state==='armed'?10:3.4))
+      const origin=point(m,.096)
+      circle(origin,1.05,color,dim*1.3)
+      glow(point(m,.85),2.2,color,dim*pulse)
+      if(spec.kind==='wind'){
+        const direction=spec.flowZ
+        this.line(origin,point(m,2.77),.081,0xb99b62,.9)
+        let last=point(m,2.51)
+        for(let i=1;i<=6;i++){
+          const a=i/6,end={x:m.x+.11*Math.sin(t*5-i*.5)*a,y:m.y+2.51-a*.39+.12*Math.sin(t*4-i*.65)*a,z:m.z+direction*a*1.63}
+          this.line(last,end,.104,color,.9+(.3-a*.3)*pulse)
+          this.line(point(last,-.16),point(end,-.16),.078,color,dim*.83)
+          last=end
+        }
+      }else if(spec.kind==='mist'){
+        this.line(origin,point(m,1.52),.19,0x83a593,.86)
+        for(let i=0;i<3;i++)circle(point(m,.86+i*.24),.47-i*.057,color,dim*(i===1?1.57:.94))
+        this.stars.put(point(m,1.52),.22,.29,.22,color,dim*1.9)
+      }else if(spec.kind==='pulse'){
+        const head=point(m,1.07)
+        this.line(origin,head,.29,0xce926b,.84)
+        this.rings.put(head,.49,.49,1,color,dim*1.73,cam.quaternion)
+        this.stars.put(head,.24,.24,.24,color,dim*1.85)
+        if(m.state==='armed'&&m.by===p.id){
+          const progress=clamp(1-(m.until-state.time)/expeditionTuning.fuse,0,1)
+          warn(m.x,m.z,spec.radius,progress,pi,0,0,m.y,expeditionTuning.blastHeight,false,-1)
+        }
+      }else{
+        const head=point(m,m.id==='star-latch'?1.32:.77)
+        rotation.setFromAxisAngle(spinAxis,t*1.42)
+        this.stars.put(head,.43,.33,.43,color,dim*1.63,rotation)
+        circle(point(m,.53),.61,color,dim*1.33)
       }
     }
     if(openHunt(state))for(const trail of map.trails){
@@ -378,15 +505,15 @@ export class Effects{
     }
     for(const m of state.mobs){
       if(!m.hp)continue
-      const size=({guard:2.25,wing:1.9,ray:3.45,hound:2.35,titan:6.4})[m.kind]
+      const size=({guard:2.25,wing:1.9,ray:3.45,hound:2.35,hawk:2.68,titan:6.4})[m.kind]
       const base=m.base??floor(m.x,m.z)
-      this.shade.put(v.set(m.x,base+.036,m.z),size,size,1,0,1,flat)
+      if(!m.cloaked)this.shade.put(v.set(m.x,base+.036,m.z),size,size,1,0,1,flat)
       if(m.phase==='spawn'){
         v.set(m.x,base+.08,m.z);circle(v,size*(1-m.progress)*.61,GLOW,2)
         glow(v,size,GLOW,.54)
       }
       if(m.elite){
-        v.set(m.x,base+.062,m.z);circle(v,1.14,GLOW,.88)
+        v.set(m.x,base+.062,m.z);circle(v,1.14,enemyAffixes[m.affix]?.color??GLOW,.88)
       }
       if(m.post===4){
         const pin=weak(m),c=m.exposed?FIRE:GLOW
@@ -438,7 +565,7 @@ export class Effects{
         if(m.action==='eclipse')corona(this,map,m,p,cam,t,glow,circle)
         if(m.beam){
           const {locked,from,to}=m.beam,start=locked?from:weak(m)
-          const color=locked?0xff1539:0xfc7322
+          const color=m.role==='jammer'?(locked?0xf466ed:enemyRoles.jammer.color):locked?0xff1539:0xfc7322
           this.line(start,to,locked?.037:.024,color,locked?1.93:1.43)
           const phase=m.progress*4.5
           for(let j=0;j<7;j++){
@@ -462,7 +589,7 @@ export class Effects{
         }
         else if(atk.r)warn(m.x,m.z,atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
         else if(m.action==='nova')warn(m.x,m.z,3.5+5*m.progress,m.progress)
-        glow(v.set(m.x,m.y+size*.57,m.z),size*1.05,FIRE,.36+.26*m.progress)
+        glow(v.set(m.x,m.y+size*.57,m.z),size*1.05,enemyRoles[m.role]?.color??FIRE,.36+.26*m.progress)
       }
       if(m.kind==='titan'&&m.action==='seek'&&(m.phase==='wind'||m.phase==='strike')){
         const pin=weak(m)
@@ -506,13 +633,14 @@ export class Effects{
       if(m.type==='feather'){
         const u=1-m.life/m.span,head=featherPoint(m,u)
         const k=clamp(cam.position.distanceTo(head)*.26,.2,1)
-        warn(m.x,m.z,m.r,u,pi,0,0,m.y,3.2)
+        const color=enemyRoles[m.role]?.color??enemyAffixes[m.role]?.color??FIRE
+        warn(m.x,m.z,m.r,u,pi,0,0,m.y,3.2,false,m.role==='weaver'?-2:m.role?-1:0)
         const x=m.x,z=m.z
         const core=v.set(x,m.y+.18,z)
         circle(core,.36+.96*(1-u),GLOW,1.66)
-        glow(core,.84,FIRE,1.78)
+        glow(core,.84,color,1.78)
         this.stars.put(head,.152,.152,.152,0xffe2a1,3.16)
-        glow(head,1.67,FIRE,2.02*k)
+        glow(head,1.67,color,2.02*k)
         const a=Math.atan2(m.z-m.from.z,m.x-m.from.x),dx=Math.sin(a),dz=-Math.cos(a)
         let last=head
         for(let j=0;j<5;j++){
@@ -586,6 +714,22 @@ export class Effects{
       }
     }
     for(let i=count;i<this.marks.length;i++)this.marks[i].visible=false
+    for(const d of state.traces||[]){
+      if(dist(d,p)>76)continue
+      const color=guns[d.gun].color,field=d.mode==='ember-patch'||d.mode==='mine'&&d.r
+      if(field){
+        const pulse=.64+.28*Math.sin(t*8+d.id)
+        circle(v.set(d.x,d.y+.046,d.z),d.r,color,1.34*pulse)
+        circle(v.set(d.x,d.y+.082,d.z),d.r*(.63+.23*pulse),color,.64)
+        glow(v,d.r*1.12,color,.55*pulse)
+        if(d.mode==='mine')this.stars.put(v,.20,.13,.20,color,2.2)
+      }else{
+        const fade=clamp(cam.position.distanceTo(d)*.32,.13,1),size=(d.mode==='return'?.24:.13)*fade
+        rotation.setFromAxisAngle(spinAxis,t*(d.mode==='return'?19:7)+d.id)
+        this.stars.put(d,size,d.mode==='return'?size*.28:size,size,color,2.5,rotation)
+        glow(d,1.86*fade,color,1.7*fade)
+      }
+    }
     for(const d of state.shots){
       if(d.seek){
         const gold=d.cutoff
@@ -640,6 +784,12 @@ export class Effects{
       if(fade<=0)return false
       f.time+=dt
       if(f.type==='ray')this.line(f.a,f.b,f.size*(.33+.67*fade),f.color,2.65*fade)
+      if(f.type==='hitRing'){
+        const r=f.r*(1-.6*fade*fade)
+        this.rings.put(f.p,r,r,1,f.color,2.5*fade,cam.quaternion)
+        if(f.double)this.rings.put(f.p,r*.74,r*.74,1,f.color,1.8*fade,cam.quaternion)
+        else if(high)glow(f.p,r*2.65,f.color,1.16*fade*fade)
+      }
       if(f.type==='lensBurst'){
         const r=.46+(1-fade*fade)*1.68
         this.rings.put(f.p,r,r,1,AQUA,2.5*fade,cam.quaternion)

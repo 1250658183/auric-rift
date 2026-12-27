@@ -11,75 +11,147 @@ import {firstLens} from '../shared/prism.js'
 import {firstShotRange} from '../shared/pass.js'
 import {chip} from './prism.js'
 import {reply} from './fields.js'
+import {awakening} from './awakening.js'
+import {build,buildTuning as tuning} from '../shared/buildcraft.js'
+import {equippedGun} from '../shared/weapons.js'
+import {gearDamage,resonanceElement,lootTuning} from '../shared/loot.js'
+import {weaponAction} from './weapon-actions.js'
+import {chargeUltimate} from './disciplines.js'
+import {roleDefense,noteThreat,eliteDeath} from './squad.js'
 const center=e=>point(e,torsoHeight(e))
 // Ranged perks and explosions have a finite vertical reach, including when
 // the shooter is riding twenty metres above the target.
 const range=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)
 const reach=(a,b)=>range(center(a),center(b))
-const restore=(p,h,s)=>{p.hp=Math.min(lifeMax(p),p.hp+h);p.sh=Math.min(shieldMax(p),p.sh+s)}
+export const restore=(p,h,s)=>{if(p.hp){p.hp=Math.min(lifeMax(p),p.hp+h);p.sh=Math.min(shieldMax(p),p.sh+s)}}
+const affinity={shock:[1.55,.9,.97],ember:[.82,.9,1.16],frost:[.96,1.52,.96]}
+const reactions={'ember:shock':'overload','ember:frost':'flashover','frost:shock':'shatter'}
+const response={overload:[1.22,2.1,1],flashover:[1.24,1,1],shatter:[1.19,1,2]}
+const neutral=[1,1,1]
 
-export function harm(room,p,e,amount,critical=false,source='gun'){
+function splitDamage(e,raw,element,reaction,breaker){
+  const [s,a,h]=affinity[element]||neutral
+  const [,toShield,toArmor]=response[reaction]||neutral
+  let remaining=raw,shield=0,armor=0
+  const layer=e.sh||e.ward?'shield':e.ar?'armor':'flesh'
+  if(e.sh&&remaining>0){
+    const force=Math.max(1,Math.round(remaining*s*toShield*breaker))
+    shield=Math.min(e.sh,force);e.sh-=shield
+    remaining*=1-shield/force
+  }
+  if(e.ar&&remaining>0){
+    const force=Math.max(1,Math.round(remaining*a*toArmor*breaker))
+    armor=Math.min(e.ar,force);e.ar-=armor
+    remaining*=1-armor/force
+  }
+  const flesh=Math.min(e.hp,Math.round(remaining*h))
+  e.hp-=flesh
+  return {layer,shield,armor,flesh,broken:!!(shield&&!e.sh||armor&&!e.ar),dealt:shield+armor+flesh}
+}
+
+export function ailment(room,e){
+  const status=e.status
+  if(!status||!e.hp||e.post)return
+  if(status.until<=room.time){e.status=null;return}
+  if(status.element!=='ember'||status.next>room.time)return
+  status.next+=.6
+  const p=room.players.find(q=>q.id===status.by)
+  if(p)harm(room,p,e,8,false,'burn')
+}
+
+export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   if(!e.hp)return
   let ambush=false
   if(e.post){
-    if(source!=='gun')return
+    if(source!=='gun'||hit.allowPost===false)return
     if(e.post===4){
       ambush=critical&&range(point(p,EYE),weak(e))>=firstShotRange
       room.wave(4,p.id,ambush?'ambush':'alert')
     }else engage(room,e,p)
   }
-  const distance=range(point(p,1.2),center(e)),direct=source==='gun'
-  let multiplier=1+.095*(p.rank||0)
-  if(e.ward)multiplier*=.23
-  if(e.kind==='titan'){
-    if(direct)multiplier*=critical?1.09:.69
-    else multiplier*=.82
-  }
-  if(e.elite||e.kind==='titan')multiplier*=1+p.mods[10]*.45
-  if(p.hero===1&&distance<10)multiplier*=1.25
-  if(p.hero===2&&p.over>0)multiplier*=1.4
+  const {element,lucky}=hit,direct=source==='gun',g=guns[hit.weapon]||equippedGun(p)
+  const active=e.status?.until>room.time?e.status:null
+  const reaction=active&&element&&element!==active.element&&!(e.reactionAt>room.time)?
+    reactions[[element,active.element].sort().join(':')]:undefined
+  const linked=direct&&e.tag?.t>room.time&&(e.tag.p!==p.id||e.tag.g!==g.id)
+  const assisted=active&&active.by!==p.id
+  const resonance=active&&active.element===hit.resonance?1+lootTuning.elementDamage:1
+  const base=amount*(hit.gearScale??1)*resonance*(1+.095*(p.rank||0))
+  const weakpoint=direct&&critical?g.crit*(1+.5*p.mods[4]):1
+  const mark=direct&&critical&&e.weaponMark?.until>room.time&&!hit.marking?e.weaponMark:null
+  if(mark)e.weaponMark=null
+  const defense=roleDefense(room,hit.origin||p,e,{source,critical})*(e.ward?.23:1)*(e.kind==='titan'?(direct?(critical?1.09:.69):.82):1)
+  const vulnerable=(linked?1+.5*p.mods[9]:1)*(active?.element==='shock'?1.09:1)*
+    (e.brittleUntil>room.time?1.12:1)*(assisted?1+tuning.teamworkPerRank*p.mods[build.teamwork]:1)
+  const style=(e.elite||e.kind==='titan'?1+p.mods[10]*.45:1)*(p.hero===1&&range(point(p,1.2),center(e))<10?1.25:1)*
+    (p.hero===2&&p.over>0?1.4:1)*(element||source==='burn'?1+tuning.elementPerRank*p.mods[build.element]:1)*
+    (p.mods[build.overdrive]?tuning.overdriveDamage:1)
   if(direct){
     if(critical){
-      multiplier*=guns[p.gun].crit*(1+.5*p.mods[4])
       if(p.hero===0)p.skill=Math.max(0,p.skill-.26)
       if(p.mods[4])restore(p,0,p.mods[4]*3)
       p.crits++
     }
-    if(e.tag&&e.tag.t>room.time&&(e.tag.p!==p.id||e.tag.g!==p.gun))
-      multiplier*=1+.5*p.mods[9]
-    e.tag={t:room.time+1.8,p:p.id,g:p.gun}
+    e.tag={t:room.time+1.8,p:p.id,g:g.id}
   }
-  const dealt=Math.min(e.hp,Math.round(amount*multiplier+(ambush?e.max*.04:0)))
-  e.hp-=dealt;p.damage+=dealt;e.aggro=p.id;e.until=room.time+1
-  let stun=ambush
+  const raw=(base*weakpoint*(lucky?1.55:1)*vulnerable*style*(response[reaction]?.[0]||1)+(mark?.bonus||0))*defense
+  const split=splitDamage(e,raw,element,reaction,1+tuning.sunderPerRank*p.mods[build.sunder])
+  const opening=ambush?Math.min(e.hp,Math.round(e.max*.04)):0
+  e.hp-=opening
+  const dealt=split.dealt+opening
+  p.damage+=dealt;e.aggro=p.id;e.until=room.time+1
+  if(element&&e.hp&&dealt){
+    e.status=reaction?null:{element,by:p.id,until:room.time+2.8+tuning.markSecondsPerRank*p.mods[build.element],
+      next:active?.element===element?active.next:room.time+.6}
+    if(reaction)e.reactionAt=room.time+.88
+    if(reaction==='shatter')e.brittleUntil=room.time+1.85
+  }
+  let stun=ambush,teamBreak
   if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
-    e.stress=(e.stress||0)+dealt
+    const team=e.kind==='titan'&&e.breakBy!==p.id&&e.breakUntil>room.time
+    if(e.kind==='titan'){e.breakBy=p.id;e.breakUntil=room.time+1.45}
+    e.stress=(e.stress||0)+dealt*(team?1.55:1)
     const threshold=channeling(e)?eclipseLimit(e):forging(e)?wheelLimit(e):e.kind==='titan'?e.max*.049:e.max*(e.kind==='hawk'?.215:.27)
     if(e.stress>=threshold){
       if(channeling(e))room.event('eclipsed',{pos:weak(e)})
       if(forging(e))room.event('quenched',{pos:weak(e)})
-      if(e.kind==='titan')e.guardNext=true
-      e.stress=0;stun=true;change(e,'stun',e.kind==='titan'?1.23:.7);p.breaks++
+      if(e.kind==='titan'){e.guardNext=true;teamBreak=team||undefined}
+      e.stress=0;stun=true;change(e,'stun',e.kind==='titan'?(team?1.61:1.23):.7);p.breaks++
     }
   }
-  if(direct&&e.kind==='titan'&&e.hp)reply(room,e,p)
-  const pos=critical?weak(e):center(e)
-  room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill:!e.hp,stun,pos,source})
-  if(e.hp)return
-  if(e.link){
-    const king=room.enemies.find(b=>b.kind==='titan'&&b.hp)
-    if(king&&king.ward&&!--king.ward)room.event('unbound',{pos:center(king)})
+  if(hit.interrupt&&e.hp&&dealt){stun=true;p.breaks++}
+  if(direct){
+    chargeUltimate(p,dealt,critical,stun)
+    if(e.kind==='titan'&&e.hp)reply(room,e,p)
   }
-  p.kills++;room.fallen++
-  if(room.time-p.lastKill<2.5&&p.mods[7])p.ammo[p.gun]=cap(p)
-  p.lastKill=room.time
-  restore(p,p.mods[11]*5,p.mods[5]*6)
-  change(e,'dead',e.kind==='titan'?1.32:.82)
-  e.vx=e.vz=0
-  if(e.elite||room.rand()<.18){
-    room.drops.push({x:e.x,z:e.z,y:e.base||0,id:room.uid(),mob:e.id,kind:e.elite?'core':'heal',life:28})
+  if(e.hp)noteThreat(room,p,e,dealt,{source})
+  const pos=critical?weak(e):center(e),kill=!e.hp
+  room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill,stun,pos,source,lucky,element,reaction,
+    layer:split.layer,broken:split.broken||undefined,health:split.flesh+opening,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak})
+  if(kill){
+    if(e.link){
+      const king=room.enemies.find(b=>b.kind==='titan'&&b.hp)
+      if(king&&king.ward&&!--king.ward)room.event('unbound',{pos:center(king)})
+    }
+    p.kills++;room.fallen++;room.rewardKill?.(p,e)
+    eliteDeath(room,e)
+    if(room.time-p.lastKill<2.5&&p.mods[7])p.ammo[p.gun]=cap(p)
+    p.lastKill=room.time
+    restore(p,p.mods[11]*5,p.mods[5]*6)
+    change(e,'dead',e.kind==='titan'?1.32:.82)
+    e.vx=e.vz=0
+    if(e.elite||room.rand()<.18){
+      room.drops.push({x:e.x,z:e.z,y:e.base||0,id:room.uid(),mob:e.id,kind:e.elite?'core':'heal',life:28})
+    }
   }
-  if(p.mods[1]&&source!=='blast'){
+  if(reaction==='flashover'){
+    let left=3
+    for(const f of room.enemies)if(f!==e&&f.hp&&!f.post&&reach(e,f)<4&&line(pos,center(f),room.map)){
+      harm(room,p,f,Math.min(55,amount*.28),false,'flashover')
+      if(!--left)break
+    }
+  }
+  if(kill&&p.mods[1]&&source!=='blast'){
     room.event('blast',{pos,r:5})
     for(const f of room.enemies)
       if(f.hp&&range(pos,center(f))<5&&line(pos,center(f),room.map))harm(room,p,f,66*p.mods[1],false,'blast')
@@ -100,17 +172,88 @@ function chain(room,p,start,count,damage,skip){
     selected.add(foe.id)
     const end=center(foe)
     room.event('bolt',{from:pos,to:end,hero:0})
-    harm(room,p,foe,damage,false,'arc')
+    harm(room,p,foe,damage,false,'arc',{element:'shock'})
     pos=end
   }
 }
 
+export function reloadBurst(room,p){
+  const o=point(p,1.2)
+  room.event('blast',{by:p.id,pos:o,r:5})
+  let left=4
+  for(const e of room.enemies)if(e.hp&&!e.post&&range(o,center(e))<5&&line(o,center(e),room.map)){
+    harm(room,p,e,45,false,'eject',{element:'shock'})
+    if(!--left)break
+  }
+}
+
+const luckyRoll=(room,p)=>room.hitRand()<tuning.luckyBase+tuning.luckyPerRank*p.mods[build.lucky]
+const shotSpec=(p,g)=>({weapon:g.id,element:g.element,gearScale:gearDamage(p)/g.dmg,resonance:resonanceElement(p),origin:point(p)})
+
+export function fireWeapon(room,p,c,g,alt,commit){
+  if(!alt&&g.id<3){commit();shoot(room,p,c);return true}
+  const spec=shotSpec(p,g),prime=p.prime
+  let counted=false,rolled=false,lucky=false
+  const confirm=()=>{if(!counted){p.hits++;counted=true}}
+  const shot=(from,to,contact,visual={})=>{
+    commit();p.prime=false;p.series=p.focusId=0
+    room.event('shot',{by:p.id,n:c.n,serial:p.shots,gun:p.gun,weapon:g.id,alt,from,to,hit:contact,...visual})
+  }
+  if(!alt&&fieldShot(room,p,c,g,shot)){confirm();return true}
+  return weaponAction(room,p,c,g,alt,{
+    shot,confirm,
+    hit(e,raw,critical,details){
+      const first=!rolled
+      if(first){lucky=luckyRoll(room,p);rolled=true}
+      confirm()
+      harm(room,p,e,raw*(prime?2:1),critical,'gun',{...spec,...details,lucky:lucky||undefined,marking:alt&&g.alt.mode==='weak-mark'})
+      if(first&&p.mods[0]&&p.hits%5===0)chain(room,p,center(e),3,65*p.mods[0],e.id)
+      if(first&&prime)primeBlast(room,p,e)
+    }
+  })
+}
+
+function fieldShot(room,p,c,g,shot){
+  const trail=nearbyBell(room.map,room,p),seeking=room.projectiles.some(b=>b.seek)
+  if(!trail&&!seeking&&!room.danger.some(h=>h.type==='prism'&&h.facets))return false
+  const o=point(p,EYE),d=aim(p.yaw,p.pitch),k=g.primaryParams
+  const reach=k.range??k.speed*k.fuse
+  let limit=Math.min(reach,cast(o,d,room.map,room.targets(c.at)).length)
+  const lens=firstLens(room.danger,o,d,limit)
+  if(lens)limit=lens.distance
+  const bell=trail&&bellHit(o,d,trail.bell,limit)
+  let orb
+  const back=Math.min(.18,Math.max(0,(room.t-(c.at||room.t))/60))
+  for(const b of room.projectiles)if(b.seek){
+    const x=b.x-b.vx*back-o.x,y=b.y-b.vy*back-o.y,z=b.z-b.vz*back-o.z,f=x*d.x+y*d.y+z*d.z
+    if(f>=0&&f<limit&&x*x+y*y+z*z-f*f<.49){orb=b;limit=f}
+  }
+  const visual={charge:g.primary==='charge'?p.weaponCharge:undefined}
+  if(bell&&(!orb||bell<limit)&&ring(room,p,trail)){
+    shot(o,tip(o,d,bell),true,visual);return true
+  }
+  if(!orb&&!lens)return false
+  shot(o,orb?point(orb):tip(o,d,limit),true,visual)
+  if(orb){
+    room.projectiles.splice(room.projectiles.indexOf(orb),1)
+    room.event('intercept',{by:p.id,pos:point(orb)})
+  }else chip(room,p,lens.h)
+  return true
+}
+
+function primeBlast(room,p,e){
+  const pos=center(e)
+  room.event('blast',{pos,r:4})
+  for(const f of room.enemies)if(f.hp&&f!==e&&reach(e,f)<4&&line(pos,center(f),room.map))
+    harm(room,p,f,71,false,'shock',{element:'shock'})
+}
+
 export function shoot(room,p,c){
-  const g=guns[p.gun],o=point(p,EYE),targets=room.targets(c.at)
+  const g=equippedGun(p),spec=shotSpec(p,g),o=point(p,EYE),targets=room.targets(c.at)
   const hits=new Map()
   let end=null,intercepted=false
   const trail=nearbyBell(room.map,room,p)
-  const choke=p.gun===1&&p.ads&&engraved(p,3)
+  const choke=g.id===1&&p.ads&&engraved(p,3)
   const cone=g.cone*(choke?.265:p.ads?.58:1)
   for(let i=0;i<g.pellets;i++){
     const theta=i*2.4+p.shots*1.28
@@ -133,7 +276,7 @@ export function shoot(room,p,c){
       chip(room,p,lens.h)
       if(!i)end=tip(o,dir,lens.distance)
       intercepted=true
-      if(p.gun!==2)continue
+      if(g.id!==2)continue
     }
     if(trail&&!i){
       const hit=bellHit(o,dir,trail.bell,near)
@@ -147,7 +290,7 @@ export function shoot(room,p,c){
       room.event('intercept',{by:p.id,pos:point(b)})
       if(!i)end=point(b)
       intercepted=true
-      if(p.gun!==2)continue
+      if(g.id!==2)continue
     }
     if(!i)end=tip(o,dir,length)
     const e=room.enemies.find(e=>e.id===id&&e.hp>0)
@@ -156,44 +299,41 @@ export function shoot(room,p,c){
     // beside the reticle, a penetrator exiting a different target or a
     // round used to destroy an orb must not pull an untouched outpost.
     if(e.post&&(i&&!hits.has(e)||!i&&intercepted))continue
-    const dmg=g.dmg*(p.gun===1?Math.min(1,(choke?24:12)/Math.max(1,length)):1)*(choke?1.15:1)
+    const dmg=g.dmg*(g.id===1?Math.min(1,(choke?24:12)/Math.max(1,length)):1)*(choke?1.15:1)
     const a=hits.get(e)||{d:0,critical:false}
     a.d+=dmg
     if(!e.post||!i)a.critical||=critical
     hits.set(e,a)
     // The rail weapon can pass through one target, never a piece of cover.
-    if(p.gun===2){
+    if(g.id===2){
       const b=cast(o,dir,room.map,targets,id)
       const other=room.enemies.find(f=>f.id===b.id&&f.hp&&!f.post)
       if(other)hits.set(other,{d:g.dmg*.8,critical:b.critical})
       if(other)end=tip(o,dir,b.length)
     }
   }
-  const charge=p.gun===2&&engraved(p,5)?p.charge:0
-  room.event('shot',{by:p.id,n:c.n,serial:p.shots,gun:p.gun,from:o,to:end,hit:hits.size>0||intercepted,charge})
+  const charge=g.id===2&&engraved(p,5)?p.charge:0
+  room.event('shot',{by:p.id,n:c.n,serial:p.shots,gun:p.gun,weapon:g.id,from:o,to:end,hit:hits.size>0||intercepted,charge})
   if(hits.size||intercepted)p.hits++
-  if(!hits.size||p.gun!==0)p.series=p.focusId=0
+  if(!hits.size||g.id!==0)p.series=p.focusId=0
+  const lucky=hits.size>0&&luckyRoll(room,p)
   let ignited=false
   for(const [e,h] of hits){
     let bonus=1+charge*.9
-    if(!p.gun&&engraved(p,1)){
+    if(!g.id&&engraved(p,1)){
       p.series=e.id===p.focusId&&room.time<p.focusUntil?Math.min(p.series+1,4):0
       p.focusId=e.id;p.focusUntil=room.time+.84;bonus+=p.series*.12
     }
-    harm(room,p,e,h.d*(p.prime?2:1)*bonus,h.critical)
-    if(!p.gun&&engraved(p,0)&&++p.bursts%4===0)chain(room,p,center(e),2,65,e.id)
-    if(p.gun===2&&h.critical&&engraved(p,4))chain(room,p,center(e),1,148,e.id)
-    if(p.gun===1&&engraved(p,2)&&range(o,center(e))<=10&&!ignited){
+    harm(room,p,e,h.d*(p.prime?2:1)*bonus,h.critical,'gun',{...spec,lucky:lucky||undefined})
+    if(!g.id&&engraved(p,0)&&++p.bursts%4===0)chain(room,p,center(e),2,65,e.id)
+    if(g.id===2&&h.critical&&engraved(p,4))chain(room,p,center(e),1,148,e.id)
+    if(g.id===1&&engraved(p,2)&&range(o,center(e))<=10&&!ignited){
       ignited=true;room.event('blast',{pos:center(e),r:4})
       for(const f of room.enemies)if(f!==e&&f.hp&&reach(f,e)<=4&&line(center(f),center(e),room.map))
-        harm(room,p,f,98,false,'shock')
+        harm(room,p,f,98,false,'shock',{element:'ember'})
     }
     if(p.mods[0]&&p.hits%5===0)chain(room,p,center(e),3,65*p.mods[0],e.id)
-    if(p.prime){
-      room.event('blast',{pos:center(e),r:4})
-      for(const f of room.enemies)if(f.hp&&f!==e&&reach(e,f)<4&&line(center(e),center(f),room.map))
-        harm(room,p,f,71,false,'shock')
-    }
+    if(p.prime)primeBlast(room,p,e)
   }
   p.prime=false
 }
@@ -203,6 +343,7 @@ export function ability(room,p){
   if(p.mods[6])p.inv=Math.max(p.inv,2)
   const o=point(p,1.2)
   room.event('ability',{by:p.id,hero:p.hero,pos:o})
+  if(awakening(room,p,o,{harm:(e,raw,source,element)=>harm(room,p,e,raw,false,source,{element}),restore}))return
   if(p.hero===0){
     p.ammo[p.gun]=cap(p);p.reload=0
     chain(room,p,o,6,139)
@@ -210,7 +351,7 @@ export function ability(room,p){
     for(const q of room.alive)restore(q,0,48)
     room.projectiles=room.projectiles.filter(b=>range(o,b)>11)
     for(const e of room.enemies)if(e.hp&&!e.post&&range(o,center(e))<11&&line(o,center(e),room.map)){
-      harm(room,p,e,158,false,'pulse')
+      harm(room,p,e,158,false,'pulse',{element:'ember'})
       if(e.hp&&e.kind!=='titan'){
         const a=angle(p,e)
         e.vx=Math.sin(a)*22;e.vz=-Math.cos(a)*22;change(e,'stun',.8)
@@ -222,7 +363,7 @@ export function ability(room,p){
     for(const e of list)for(let n=0;n<2;n++){
       const from={...o,x:p.x+(n-.5)*1.45,y:p.y+1.65}
       room.event('bolt',{from,to:center(e),hero:2})
-      harm(room,p,e,85,false,'blade')
+      harm(room,p,e,85,false,'blade',{element:'frost'})
     }
   }
 }

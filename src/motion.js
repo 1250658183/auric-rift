@@ -1,4 +1,5 @@
 import {clamp} from '../shared/rules.js'
+import {equippedGun} from '../shared/weapons.js'
 
 // Reconcile the camera only. Inputs, shots, actor collisions and the landing
 // point always use the current authoritative state plus unacknowledged inputs.
@@ -69,9 +70,9 @@ export class ArrivalMeter{
 export class Kick{
   constructor(){this.reset()}
   reset(){this.x=this.y=this.vx=this.vy=0}
-  fire(p,amount){
-    const gain=amount*(p.ads?.61:1)
-    const y=[.0057,.027,.016][p.gun]*gain
+  fire(p,amount,g=equippedGun(p),alt=false){
+    const gain=amount*g.recoil*(p.ads?.61:1)*(alt?1.32:1)
+    const y=[.0057,.027,.016][g.model]*gain
     this.vy+=y*Math.E*23
     this.vx+=Math.sin(p.shots*2.17)*y*10
   }

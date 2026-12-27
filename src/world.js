@@ -12,6 +12,7 @@ import {cover,northernGate} from './scenery/temple.js'
 import {districts} from './scenery/districts.js'
 import {crossing} from './scenery/crossing.js'
 import {launchPads} from './scenery/launch.js'
+import {riftAtmosphere} from './rift-atmosphere.js'
 
 export {warmWorldAssets}
 
@@ -55,26 +56,30 @@ export function createWorld(index,high=true){
   if(greens.coords.length)casting(greens.mesh(context.skin,'Date palms and arid gardens',true))
   detail.add(fragments.mesh(context.skin,'Windblown petals and chips',false,true))
   atmosphere(detail,map,index,context)
+  const rift=riftAtmosphere(index,root)
   detail.name='Fine atmospheric details'
   root.add(detail)
   function setQuality(full){
     quality.value=+!!full
     light.castShadow=!!full
     detail.visible=!!full
+    rift.setQuality(full)
   }
   setQuality(high)
   const sunOffset=light.position.clone()
   root.add(light.target)
   fog.density*=.73
-  function update(dt,elapsed,camera){
+  function update(dt,elapsed,camera,state){
     time.value=Number.isFinite(elapsed)?elapsed:time.value+dt
     sky.position.copy(camera.position)
     light.target.position.copy(camera.position).round()
     light.position.addVectors(sunOffset,light.target.position)
     rotations(time.value)
     levitate?.(time.value)
+    rift.update(dt,time.value,camera,state)
   }
   function dispose(){
+    rift.dispose()
     root.removeFromParent()
     const mats=new Set([context.windDepth]),geoms=new Set()
     root.traverse(item=>{

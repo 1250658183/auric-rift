@@ -1,0 +1,320 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
+import {DT,angle,beasts,line,moves,point} from '../shared/rules.js'
+import {traceLance} from '../shared/lance.js'
+import {weak} from '../shared/target.js'
+import {stepThreats} from '../server/fields.js'
+import {eliteDeath,initEnemy,noteThreat,roleAttack,roleBeam,roleDefense,roleSnapshot,squadOrder,substituteWave,threatBias,waveElite} from '../server/squad.js'
+
+function player(spec={}){
+  return {id:1,slot:0,online:true,hp:105,x:0,y:0,z:0,yaw:0,inv:0,dash:0,skill:0,...spec}
+}
+function arena(players=[player()]){
+  let next=100
+  return {time:0,t:0,site:2,group:2,act:0,players,map:{w:65,d:65,blocks:[]},enemies:[],danger:[],projectiles:[],events:[],
+    get alive(){return this.players.filter(p=>p.online&&p.hp>0)},
+    uid:()=>++next,event(type,props){this.events.push({type,...props})},hurt(p,n,source){if(!p.inv){p.hp-=n;this.event('hurt',{id:p.id,n,source})}},
+    rand:()=>assert.fail('consumed gameplay RNG'),hitRand:()=>assert.fail('consumed hit RNG')}
+}
+function mob(room,key,spec={},wave=true){
+  const b=enemyRoles[key],p=room.players[0],y=b.family==='wing'?1.7:b.family==='ray'?2.46:0
+  const e={id:room.uid(),kind:b.family,x:0,y,z:6,base:0,seed:655,vx:0,vz:0,side:1,phase:'move',action:b.action,
+    hp:b.hp,max:b.hp,ar:0,arMax:0,sh:0,shMax:0,cool:0,target:p.id,victim:p.id,contact:0,...spec}
+  e.yaw=spec.yaw??angle(e,p)
+  initEnemy(room,e,key,{wave})
+  room.enemies.push(e)
+  return e
+}
+const step=(room,n)=>{for(let i=0;i<n;i++){room.t++;room.time+=DT;stepThreats(room)}}
+const wall=(x,z,w=.25,d=.25,h=5)=>({x,z,w,d,h})
+
+test('catalog keeps twelve distinct identifiers and inherits the existing weak-point rigs',()=>{
+  const base=['hound','guard','wing','ray','hawk'],all=Object.values(enemyRoles)
+  assert.equal(all.length,12)
+  assert.equal(new Set(all.map(b=>b.color)).size,12)
+  for(const key of base){
+    const b=enemyRoles[key]
+    assert.equal(b.family,key)
+    for(const k of ['name','hp','speed','r','h'])assert.equal(b[k],beasts[key][k])
+  }
+  for(const b of all){
+    assert.ok(base.includes(b.family)&&moves[b.action]&&b.range>1&&b.summary)
+    assert.equal(b.r,beasts[b.family].r)
+    assert.equal(b.h,beasts[b.family].h)
+  }
+  assert.deepEqual(Object.keys(enemyAffixes),['plated','skirmisher','volatile'])
+})
+
+test('substitution is deterministic, never adds spawns, and reserves all original special slots',()=>{
+  const seen=new Set()
+  for(const act of [0,1,2,3])for(const group of [1,2,3,4])for(const n of [1,2,3,4])for(const lookout of [false,true]){
+    if(lookout&&group===1)continue
+    const room={site:1,act,group,rand:()=>assert.fail('consumed gameplay RNG')}
+    const budget=6+2*group+2*act+Math.ceil((n-1)*(3+group*.69))
+    const trial=Array.from({length:budget},(_,j)=>['guard','hound','wing','hound'][j%4])
+    if(group>1||act>0)trial[4]='ray'
+    if(n>=3&&group>1)trial[budget-3]='ray'
+    if(n>=3&&act>=2)trial[6]='hawk'
+    if(lookout){trial.shift();[trial[0],trial[3]]=[trial[3],trial[0]]}
+    const queue=Object.freeze(trial),result=substituteWave(room,queue)
+    assert.deepEqual(result,substituteWave(room,queue))
+    assert.equal(result.length,budget-Number(lookout))
+    assert.deepEqual(result.slice(0,4),queue.slice(0,4))
+    if(!act&&group===1)assert.deepEqual(result,queue)
+    let changes=0,elites=0
+    for(let i=0;i<result.length;i++){
+      const elite=waveElite(room,result.length-i)
+      if(elite||['ray','hawk'].includes(queue[i]))assert.equal(result[i],queue[i])
+      elites+=elite
+      if(result[i]!==queue[i]){changes++;if(n===1)seen.add(result[i])}
+    }
+    assert.equal(elites,Number(act>=1||group%2===0))
+    assert.ok(changes<=2)
+    assert.equal(substituteWave({...room,site:4},queue),queue)
+    assert.ok(!waveElite({...room,site:4},4))
+  }
+  assert.deepEqual(seen,new Set(['bulwark','mender','runner','weaver','spotter','jammer','stalker']))
+})
+
+test('only actual regular elites roll, and plating reallocates rather than adding health',()=>{
+  const room=arena(),rolls=[.01,.5,.99]
+  room.eliteRand=()=>rolls.shift()
+  const plain=mob(room,'hound'),runner=mob(room,'runner')
+  assert.equal(plain.role,undefined)
+  assert.equal(runner.kind,'hound')
+  assert.equal(runner.role,'runner')
+  assert.equal(runner.squad,2)
+  for(const opts of [{kind:'titan'},{kind:'guard',link:true},{kind:'guard',post:1}]){
+    const e={...opts,elite:true}
+    assert.equal(initEnemy(room,e).affix,undefined)
+  }
+  const layers={elite:true,hp:180,max:180,ar:40,arMax:40,sh:30,shMax:30}
+  const armored=mob(room,'guard',layers)
+  assert.equal(armored.affix,'plated')
+  assert.deepEqual([armored.hp,armored.sh,armored.ar],[180,13,57])
+  assert.equal(armored.hp+armored.ar+armored.sh,250)
+  initEnemy(room,armored)
+  assert.equal(armored.ar,57)
+  assert.equal(mob(room,'ray',layers).affix,'skirmisher')
+  assert.equal(mob(room,'hound',layers).affix,'volatile')
+  assert.equal(rolls.length,0)
+  assert.equal(mob({...room,site:4},'hound',layers).affix,undefined)
+  const seeded=arena()
+  assert.equal(mob(seeded,'guard',{...layers,id:50}).affix,mob(seeded,'guard',{...layers,id:50}).affix)
+})
+
+test('bulwark blocks only front body shots during brace and still exposes its usual weak point',()=>{
+  const room=arena(),p=room.players[0],e=mob(room,'bulwark')
+  assert.equal(roleDefense(room,p,e),.48)
+  assert.equal(roleDefense(room,p,e,{critical:true}),1)
+  assert.equal(roleDefense(room,p,e,{source:'blast'}),1)
+  assert.equal(roleDefense(room,{...p,x:9,z:6},e),1)
+  assert.equal(roleDefense(room,{...p,y:10},e),1)
+  assert.equal(roleDefense(room,p,e,{pose:{...e,yaw:Math.PI}}),1)
+  for(const phase of ['strike','recover','stun'])assert.equal(roleDefense(room,p,{...e,phase}),1)
+  assert.deepEqual(weak(e),weak({...e,role:undefined}))
+  assert.equal(roleAttack(room,e,p),false)
+})
+
+test('runner fuse is fixed, visibly delayed, and checks jumps, stone and the bridge at impact',()=>{
+  for(const where of ['stand','exit','jump','cover','deck']){
+    const room=arena(),p=room.players[0],e=mob(room,'runner',{z:0,phase:'strike'})
+    assert.ok(roleAttack(room,e,p))
+    assert.equal(p.hp,105)
+    const [h]=room.danger
+    assert.equal(h.type,'feather')
+    assert.equal(h.life,h.span)
+    assert.ok(h.span>=1)
+    assert.deepEqual([h.x,h.y,h.z],[e.x,e.base,e.z])
+    if(where==='exit')p.x=h.r+.8
+    if(where==='jump')p.y=1.1
+    if(where==='cover'){p.x=2;room.map.blocks.push(wall(1,0,.25,2))}
+    if(where==='deck'){p.y=2.4;room.map.bridge={x:0,w:2,lo:-3,hi:3,y:2.4}}
+    step(room,Math.ceil(h.span/DT)-1)
+    assert.equal(p.hp,105)
+    assert.equal(room.danger.length,1)
+    step(room,1)
+    assert.equal(room.danger.length,0)
+    assert.equal(p.hp,where==='stand'?71:105,where)
+    assert.ok(room.events.some(a=>a.type==='ember'))
+  }
+})
+
+test('weaver places two fixed, spaced casts at the committed aim instead of four boss pulses',()=>{
+  const p=player({x:8}),room=arena([p]),locked={x:0,y:0,z:0}
+  const e=mob(room,'weaver',{z:14,dest:locked,phase:'strike'})
+  for(e.contact=0;e.contact<4;e.contact++)assert.equal(roleAttack(room,e,p),true)
+  assert.equal(room.danger.length,2)
+  const [a,b]=room.danger
+  assert.deepEqual([a.x,a.y,a.z],[0,0,0])
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>a.r+b.r)
+  assert.ok(b.span>a.span)
+  const blocked=arena([p]);blocked.map.blocks.push(wall(0,7,10,.5))
+  const f=mob(blocked,'weaver',{z:14,dest:locked,phase:'strike'})
+  assert.ok(roleAttack(blocked,f,p))
+  assert.deepEqual(blocked.danger,[])
+})
+
+test('mender patches one reachable ordinary ally per volley, not itself or elites/links',()=>{
+  const room=arena(),p=room.players[0],e=mob(room,'mender',{phase:'strike',hp:70})
+  const ally=mob(room,'wing',{hp:80,max:100,sh:17,shMax:30,x:3})
+  const elite=mob(room,'guard',{elite:true,affix:'volatile',hp:1,x:-2})
+  const link=mob(room,'guard',{link:true,hp:1,x:-3})
+  const screened=mob(room,'wing',{hp:8,shMax:30,x:0,z:12})
+  room.map.blocks.push(wall(0,9,1,.5))
+  for(e.contact=0;e.contact<3;e.contact++)assert.ok(roleAttack(room,e,p))
+  assert.deepEqual([ally.hp,ally.sh,e.hp,elite.hp,link.hp,screened.hp],[100,30,70,1,1,8])
+  assert.deepEqual(room.events.map(({type,role})=>[type,role]),[['squad','mender']])
+  e.contact=0
+  assert.equal(roleAttack(room,e,p),false)
+  ally.hp=70
+  e.contact=1
+  assert.equal(roleAttack(room,e,p),false,'the stock volley finishes rather than switching to support')
+})
+
+test('spotter focus is squad-local, breaks on cover or death, and yields to a living taunt',()=>{
+  const p=player(),q=player({id:2,x:5}),room=arena([p,q])
+  const e=mob(room,'spotter',{phase:'strike'}),mate=mob(room,'guard',{x:3,target:q.id})
+  const stranger=mob(room,'ray',{x:2,squad:3,target:q.id},false)
+  const isolated=mob(room,'wing',{x:-9,target:q.id})
+  room.map.blocks.push(wall(-4,6))
+  assert.ok(roleAttack(room,e,p))
+  assert.equal(threatBias(room,mate,p),-12)
+  assert.equal(threatBias(room,stranger,p),0)
+  assert.equal(threatBias(room,isolated,p),0)
+  mate.taunt=q.id;mate.tauntUntil=2
+  assert.equal(threatBias(room,mate,q),-26)
+  assert.equal(threatBias(room,mate,p),0)
+  q.online=false
+  assert.equal(threatBias(room,mate,p),-12)
+  room.map.blocks.push(wall(0,3,2,.4))
+  assert.equal(threatBias(room,mate,p),0)
+  room.map.blocks.pop()
+  e.hp=0
+  assert.equal(threatBias(room,mate,p),0)
+  e.hp=1;room.time=2.8
+  assert.equal(threatBias(room,mate,p),0)
+})
+
+test('a jammer closes inside stock-ray stand-off and only a clear, dodgable locked beam suppresses',()=>{
+  const approach=arena(),p0=approach.players[0],far=mob(approach,'jammer',{z:25})
+  const order=squadOrder(approach,far,p0,true)
+  assert.ok(order.position.z<19&&order.position.z>10)
+  assert.equal(order.canAttack,false)
+  for(const response of ['stand','sidestep','dash','wall','far','hidden','unlocked','cooling']){
+    const room=arena(),p=room.players[0],e=mob(room,'jammer',{phase:'strike',z:14})
+    e.beam=roleBeam(e,traceLance(room.map,weak(e),point(p,1.1)))
+    e.beam.locked=response!=='unlocked'
+    const {from,to}=e.beam
+    assert.ok(Math.abs(Math.hypot(from.x-to.x,from.y-to.y,from.z-to.z)-19)<1e-8)
+    if(response==='sidestep')p.x=2
+    if(response==='dash'){p.inv=.14;p.boost=.13}
+    if(response==='wall')room.map.blocks.push(wall(0,7,2,.3))
+    if(response==='far')p.z=-6
+    if(response==='hidden')p.hide=.5
+    if(response==='cooling'){p.dash=1.8;p.skill=4}
+    assert.ok(roleAttack(room,e,p))
+    const hit=response==='stand'||response==='cooling'
+    assert.equal(p.hp,hit?89:105,response)
+    assert.equal(p.dash,response==='stand'?.85:response==='cooling'?1.8:0,response)
+    assert.equal(p.skill,response==='stand'?1.05:response==='cooling'?4:0,response)
+    const release=room.events.find(a=>a.type==='lance')
+    if(response==='unlocked')assert.equal(release,undefined)
+    else assert.deepEqual(release.to,to)
+  }
+})
+
+test('stalker flanks, reveals on a hit or wind, and deals reduced damage if faced',()=>{
+  const room=arena(),p=room.players[0],e=mob(room,'stalker')
+  squadOrder(room,e,p,true)
+  assert.equal(roleSnapshot(e).cloaked,true)
+  noteThreat(room,p,e,8)
+  squadOrder(room,e,p,true)
+  assert.equal(roleSnapshot(e).cloaked,undefined)
+  room.time=1.3;squadOrder(room,e,p,true)
+  assert.equal(roleSnapshot(e).cloaked,true)
+  p.yaw=Math.PI
+  const order=squadOrder(room,e,p,true)
+  assert.ok(order.position.z<0&&Math.abs(order.position.x)>2)
+  assert.equal(order.canAttack,false)
+  p.yaw=0;squadOrder(room,e,p,true)
+  e.phase='wind'
+  assert.equal(roleSnapshot(e).cloaked,undefined)
+  e.phase='strike';e.z=2
+  assert.ok(roleAttack(room,e,p))
+  assert.equal(p.hp,66)
+  p.yaw=Math.PI
+  assert.ok(roleAttack(room,e,p))
+  assert.equal(p.hp,47)
+  room.map.blocks.push(wall(0,1))
+  assert.ok(roleAttack(room,e,p))
+  assert.equal(p.hp,47)
+})
+
+test('repeated damage prompts a bounded, layer-safe retreat; taunt cancels it',()=>{
+  const p=player({z:7}),q=player({id:2,x:5,z:6}),room=arena([p,q])
+  room.map.blocks.push(wall(0,0,1.3,1))
+  const e=mob(room,'mender',{x:2.4,z:1.4})
+  const open=line(point(p,1.59),point(e,1.1),room.map)
+  assert.ok(open)
+  noteThreat(room,p,e,24)
+  assert.equal(squadOrder(room,e,p,open),undefined)
+  room.time=.1;noteThreat(room,p,e,24)
+  assert.ok(threatBias(room,e,p)<-6)
+  const cover=squadOrder(room,e,p,open)
+  assert.equal(cover.canAttack,false)
+  assert.equal(cover.position.y,e.base)
+  assert.ok(!line(point(p,1.59),point(cover.position,2.5),room.map))
+  room.time=1.5
+  assert.deepEqual(squadOrder(room,e,p,open),cover)
+  e.taunt=q.id;e.tauntUntil=3
+  assert.equal(threatBias(room,e,q),-26)
+  assert.equal(threatBias(room,e,p),-3.1)
+  assert.equal(squadOrder(room,e,q,true),undefined)
+  room.time=3.1
+  assert.equal(squadOrder(room,e,p,open),undefined)
+})
+
+test('ready squadmates alternate rush/lock priority and avoid overlapping live telegraphs',()=>{
+  const room=arena(),p=room.players[0],runner=mob(room,'runner'),ray=mob(room,'ray',{x:5,z:16})
+  assert.equal(squadOrder(room,runner,p,true),undefined)
+  assert.equal(squadOrder(room,ray,p,true).canAttack,false)
+  room.t=108;room.time=108*DT
+  assert.equal(squadOrder(room,runner,p,true).canAttack,false)
+  assert.equal(squadOrder(room,ray,p,true),undefined)
+  room.map.blocks.push(wall(2.7,8))
+  assert.equal(squadOrder(room,runner,p,true),undefined,'cover puts the marksman out of contention')
+  ray.phase='wind'
+  assert.equal(squadOrder(room,runner,p,true).canAttack,false)
+  ray.victim=2
+  assert.equal(squadOrder(room,runner,p,true),undefined)
+  ray.victim=1;ray.squad++
+  assert.equal(squadOrder(room,runner,p,true),undefined)
+})
+
+test('volatile death warns once and only in a nearby, clear lane',()=>{
+  for(const response of ['near','far','screen','different floor','other affix','boss']){
+    const room=arena([player({z:2})]),p=room.players[0]
+    const e=mob(room,'hound',{elite:true,affix:'volatile',z:0})
+    assert.ok(!eliteDeath(room,e))
+    e.hp=0
+    if(response==='far')p.z=12
+    if(response==='screen')room.map.blocks.push(wall(0,1,2,.2))
+    if(response==='different floor')p.y=5.1
+    if(response==='other affix')e.affix='plated'
+    if(response==='boss')room.site=4
+    assert.equal(eliteDeath(room,e),response==='near')
+    assert.ok(!eliteDeath(room,e))
+    assert.equal(p.hp,105)
+    if(response!=='near')assert.equal(room.danger.length,0)
+    else{
+      const [h]=room.danger
+      const ticks=Math.ceil(h.span/DT)
+      step(room,ticks-1)
+      assert.equal(p.hp,105)
+      step(room,1)
+      assert.equal(p.hp,73)
+    }
+  }
+})

@@ -5,9 +5,13 @@ import {randomInt,randomBytes,createHash} from 'node:crypto'
 import {WebSocketServer} from 'ws'
 import {performance} from 'node:perf_hooks'
 import {Run} from './run.js'
-import {PROTOCOL,DT,clamp,beasts} from '../shared/rules.js'
+import {PROTOCOL,DT,clamp,beasts,cancelTrigger} from '../shared/rules.js'
+import {isSlot,validateLoadout} from '../shared/loot.js'
+import {claimOffer,smith,lootState,lootRevision} from './loot.js'
 import {maps} from '../shared/maps.js'
 import {guardians} from '../shared/guardians.js'
+import {tierOf} from '../shared/buildcraft.js'
+import {sanitizeTuning} from '../shared/disciplines.js'
 import {warmNavigation} from './nav.js'
 import {enqueue,consume,round} from './inputs.js'
 import {compression,send,broadcast} from './transport.js'
@@ -83,12 +87,23 @@ function erase(s){
   elect(r)
   if(!r.players.length)rooms.delete(r.code)
 }
+function flushCommands(s){
+  s.pending=[];s.ahead=0;cancelTrigger(s.p)
+}
 function attach(ws,s){
   if(s.ws&&s.ws!==ws){s.ws.s=null;s.ws.close(4000)}
   s.ws=ws;ws.s=s;s.p.online=true;s.expire=Infinity
-  s.pending=[];s.last=0;s.p.ack=0
+  flushCommands(s);s.last=0;s.p.ack=0;s.inventory=null
   elect(s.r)
   send(ws,{type:'welcome',code:s.r.code,id:s.p.id,token:s.token,solo:s.r.solo})
+}
+function sendInventory(s,epoch){
+  const {p,r,ws}=s
+  if(r.phase==='lobby'||ws?.readyState!==1||ws.bufferedAmount>=128000)return
+  const rev=lootRevision(p),key=`${r.run}:${epoch}:${p.kit}:${rev}`
+  if(key===s.inventory)return
+  send(ws,{type:'inventory',run:r.run,epoch,rev,...lootState(p)})
+  s.inventory=key
 }
 function enter(ws,m){
   if(m.version!==PROTOCOL)return fail(ws,'游戏已更新，请刷新页面')
@@ -106,12 +121,12 @@ function enter(ws,m){
     if(!r||r.solo)return fail(ws,'未找到队伍，请确认房间码或让房主重新发链接')
   }else return
   const name=typeof m.name==='string'?m.name.replace(/[^\p{L}\p{N} _-]/gu,'').trim().slice(0,12):''
-  const p=r.join(name||'游侠',hero(m.hero))
+  const p=r.join(name||'游侠',hero(m.hero),m.loadout,m.tuning)
   if(!p)return fail(ws,'四个席位已满，请换一支队伍')
   const token=randomBytes(24).toString('hex')
   const s={p,r,token}
   r.seats.add(s);seats.set(token,s)
-  if(m.type==='create')r.hard=!!m.hard
+  if(m.type==='create'){r.tier=tierOf(m.tier);r.hard=r.tier>0}
   attach(ws,s)
 }
 function receive(ws,m){
@@ -123,10 +138,12 @@ function receive(ws,m){
   const {p,r}=s
   const leader=p.id===r.host
   if(['lobby','won','lost'].includes(r.phase)){
-    if(m.type==='difficulty'&&leader&&r.phase==='lobby'){r.hard=m.hard===true;r.dirty=true}
+    if(m.type==='difficulty'&&leader&&r.phase==='lobby'){r.tier=tierOf(m.tier);r.hard=r.tier>0;r.dirty=true}
     if(m.type==='hero'){p.hero=hero(m.hero);r.dirty=true}
+    if(m.type==='loadout')p.startingKit=validateLoadout(m.loadout)
+    if(m.type==='tuning')p.startingTuning=sanitizeTuning(m.id)
     if(m.type==='start'&&leader){
-      r.start(m.hard===true)
+      r.start(m.tier===undefined?r.tier:tierOf(m.tier))
       readyRoom(r)
     }
     return
@@ -137,31 +154,38 @@ function receive(ws,m){
     return
   }
   if(m.type==='ready'&&r.wait&&m.epoch===r.epoch){p.ready=true;r.dirty=true;return}
-  if(m.type==='pause'&&r.solo&&r.phase==='play'){r.paused=!!m.pause;s.pending=[];r.dirty=true;return}
+  if(m.type==='pause'&&r.solo&&r.phase==='play'&&!r.wait){r.paused=m.pause===true;flushCommands(s);r.dirty=true;return}
   if(m.type==='mark'&&m.epoch===r.epoch){
     r.mark(p,number(m.yaw,1e5),number(m.pitch,1.48),m.at)
     return
   }
-  if(r.phase!=='play'||r.paused||r.wait||m.type!=='commands'||m.epoch!==r.epoch||!Array.isArray(m.cmd))return
+  if(m.epoch!==r.epoch||m.kit!==p.kit||r.wait)return
+  if(m.type==='claim'||m.type==='smith'){
+    if(r.phase==='forge'&&p.choice!==null)return
+    const kit=p.kit,accepted=m.type==='claim'?claimOffer(r,p,m.id,m.slot):smith(r,p,m.action,m.slot,m.other,m.mode)
+    if(accepted){if(p.kit!==kit)flushCommands(s);r.dirty=true}
+    return
+  }
+  if(r.phase!=='play'||r.paused||m.type!=='commands'||!Array.isArray(m.cmd))return
   for(const c of m.cmd.slice(0,7)){
     if(!c||!Number.isSafeInteger(c.n)||c.n<=s.last)continue
-    const q={n:c.n,f:number(c.f),r:number(c.r),yaw:number(c.yaw,1e5),pitch:number(c.pitch,1.48),gun:hero(c.gun)}
+    const q={n:c.n,f:number(c.f),r:number(c.r),yaw:number(c.yaw,1e5),pitch:number(c.pitch,1.48),gun:isSlot(c.gun)?c.gun:undefined}
     s.last=c.n
-    for(const k of ['fire','held','skill','jump','dash','reload','use','ads'])q[k]=c[k]===true
+    for(const k of ['fire','held','skill','jump','dash','reload','use','interact','ads','alt','release','tactic','ultimate'])q[k]=c[k]===true
     if(q.jump&&(c.pad===0||c.pad===1||c.pad===2))q.pad=c.pad
-    if(q.fire&&Number.isFinite(c.at))q.at=c.at
+    if((q.fire||q.alt||q.release)&&Number.isFinite(c.at))q.at=c.at
     enqueue(s.pending,q)
   }
 }
 function readyRoom(r){
   r.wait=true;r.epoch=(r.epoch||0)+1;r.waitStart=performance.now()
-  for(const s of r.seats){s.pending=[];s.p.ready=false}
+  for(const s of r.seats){flushCommands(s);s.p.ready=false}
   r.dirty=true
 }
 wss.on('connection',ws=>{
-  ws.count=0;ws.last=Date.now();ws.alive=true
+  ws.count=0;ws.last=Date.now();ws.missedPongs=0
   ws.on('error',()=>ws.terminate())
-  ws.on('pong',()=>ws.alive=true)
+  ws.on('pong',()=>ws.missedPongs=0)
   ws.on('message',(data,binary)=>{
     if(Date.now()-ws.last>=1000){ws.count=0;ws.last=Date.now()}
     if(binary||++ws.count>135)return ws.close(1008)
@@ -172,14 +196,14 @@ wss.on('connection',ws=>{
   ws.on('close',()=>{
     const s=ws.s
     if(!s)return
-    s.ws=null;s.p.online=false;s.expire=Date.now()+60000;s.pending=[]
+    s.ws=null;s.p.online=false;s.expire=Date.now()+60000;flushCommands(s)
     elect(s.r)
   })
 })
 setInterval(()=>{
   for(const ws of wss.clients){
-    if(!ws.alive){ws.terminate();continue}
-    ws.alive=false;ws.ping()
+    if(ws.missedPongs>=2){ws.terminate();continue}
+    ws.missedPongs++;ws.ping()
   }
 },10000).unref()
 let tick=0
@@ -202,7 +226,7 @@ function advance(){
       r.step(cmds)
       if(phase!==r.phase){
         if(r.phase==='play'&&r.group===1)readyRoom(r)
-        for(const s of r.seats)s.pending=[]
+        for(const s of r.seats)flushCommands(s)
         r.dirty=true
       }
     }
@@ -213,6 +237,7 @@ function advance(){
     if(r.phase==='play'&&!r.wait&&!r.paused)r.remember()
     state.wait=!!r.wait;state.epoch=r.epoch||0
     const frame=JSON.stringify(state,round)
+    for(const s of r.seats)sendInventory(s,state.epoch)
     broadcast(r.seats,frame)
     r.dirty=false;r.events=[]
   }

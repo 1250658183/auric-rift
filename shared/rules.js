@@ -1,11 +1,11 @@
 import {ground,earthRay,deck} from './terrain.js'
+import {build,buildTuning,extraBoons} from './buildcraft.js'
+import {equippedGun,weaponId} from './weapons.js'
+import {gearCap,gearReload,gearAltAmmo,resonanceReload,isSlot} from './loot.js'
+import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
+export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=15
-export const guns=[
-  {name:'风隼',type:'自动步枪',mag:30,period:.1,reload:1.42,dmg:26,crit:1.85,cone:.013,zoom:.71,pellets:1,color:'#6efbea'},
-  {name:'熔脉',type:'裂焰霰弹',mag:7,period:.645,reload:1.84,dmg:22,crit:1.47,cone:.098,zoom:.85,pellets:11,color:'#ffb353'},
-  {name:'星轨',type:'电磁精确步枪',mag:10,period:.434,reload:1.6,dmg:109,crit:2.3,cone:.005,zoom:.48,pellets:1,color:'#bbadff'}
-]
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=19
 // Two unique, stackable inscriptions per weapon. Each area clear offers
 // one remaining inscription per gun, independently of the blessing.
 export const runes=[
@@ -42,7 +42,8 @@ export const boons=[
   {name:'拔刃',category:'强袭',info:'切枪后首发伤害翻倍，额外引发冲击波。',max:1},
   {name:'共振',category:'合击',info:'对同伴或其他武器近期命中的目标额外造成 50% 伤害。',max:2},
   {name:'破甲',category:'重击',info:'强化对精英和首领的伤害，额外提高 45%。',max:2},
-  {name:'丰饶',category:'再生',info:'生命上限增加 45，每次击杀额外回复 5 生命。',max:2}
+  {name:'丰饶',category:'再生',info:'生命上限增加 45，每次击杀额外回复 5 生命。',max:2},
+  ...extraBoons
 ]
 export const moves={
   pounce:{name:'跃扑',wind:.46,strike:.39,recover:.46,r:2.45,arc:1.87,dmg:26},
@@ -67,13 +68,13 @@ export const mix=(a,b,t)=>a+(b-a)*t
 export const dist=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)
 export const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
 export const diff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
-export const cap=(p,g=p.gun)=>Math.round(guns[g].mag*(1+.4*p.mods[7]))
-export const loadTime=p=>guns[p.gun].reload/(1+.25*p.mods[2])
-export const shotTime=p=>guns[p.gun].period/(1+.2*p.mods[2])
-export const dashCD=p=>2.35*.7**p.mods[3]
-export const skillCD=p=>heroes[p.hero].cd*.72**p.mods[6]
-export const lifeMax=p=>heroes[p.hero].life+45*p.mods[11]
-export const shieldMax=p=>heroes[p.hero].shield+42*p.mods[5]
+export const cap=gearCap
+export const loadTime=(p,empty=!p.ammo?.[p.gun])=>gearReload(p)*(empty?1:.82)*(p.mods[build.shockReload]?buildTuning.shockReloadTime:1)/(1+.25*p.mods[2])
+export const shotTime=(p,alt=false)=>(alt?equippedGun(p).alt.period:equippedGun(p).period)/(1+.2*p.mods[2])
+export function cancelTrigger(p){p.charging=false;p.weaponCharge=0;p.weaponHeld=false;p.triggerGap=0}
+export const skillCD=p=>heroes[p.hero].cd*.72**p.mods[6]*(p.mods[build.lightframe]?buildTuning.lightframeSkill:1)
+export const lifeMax=p=>Math.round((heroes[p.hero].life+45*p.mods[11])*(p.mods[build.lightframe]?buildTuning.lightframeLife:1))
+export const shieldMax=p=>Math.round((heroes[p.hero].shield+42*p.mods[5])*(p.mods[build.overdrive]?buildTuning.overdriveShield:1))
 export const xyz=(x,y,z)=>({x,y,z})
 export const aim=(yaw,pitch=0)=>xyz(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
 export const tip=(o,d,r)=>xyz(o.x+d.x*r,o.y+d.y*r,o.z+d.z*r)
@@ -136,7 +137,7 @@ export function place(p,map,slot=0){
     reload:0,swap:0,refire:0,skill:0,ads:false,flash:0,inv:1.6,hide:0,over:0,down:0,revive:0,healWait:0,focus:0,charge:0})
   p.y=ground(map,p.x,p.z)
   p.hp=lifeMax(p);p.sh=shieldMax(p)
-  p.ammo=guns.map((g,j)=>cap(p,j))
+  p.ammo=[0,1,2].map(j=>cap(p,j));cancelTrigger(p)
 }
 export const PAD_RADIUS=1.72
 export const PAD_GRACE=.24
@@ -161,16 +162,17 @@ function launch(p,pad,map){
 export function motor(p,c,map,dt=DT){
   p.yaw=c.yaw??p.yaw;p.pitch=c.pitch??p.pitch
   p.ads=!!c.ads&&!p.reload&&!p.swap
-  p.focus=p.ads&&p.gun===2&&engraved(p,5)?Math.min(1,p.focus+dt/.8):0
+  p.focus=p.ads&&weaponId(p)===2&&engraved(p,5)?Math.min(1,p.focus+dt/.8):0
   for(const k of ['boost','dash','land','inv','hide','over','flash','skill','healWait','padCD'])
     if(p[k]>0)p[k]=Math.max(0,p[k]-dt)
   const h=heroes[p.hero],len=Math.hypot(c.f,c.r),inv=1/Math.max(1,len)
   const co=Math.cos(p.yaw),si=Math.sin(p.yaw)
   let x=(c.f*si+c.r*co)*inv,z=(-c.f*co+c.r*si)*inv
   if(c.dash&&!p.dash){
-    p.boost=.157;p.dash=dashCD(p)
-    p.dx=len>.1?x/Math.min(len,1):si;p.dz=len>.1?z/Math.min(len,1):-co
-    p.inv=Math.max(p.inv,.25);p.over=2
+    const style=dashStyle(p),speed=style.speed/LEGACY_DASH_SPEED
+    p.boost=style.seconds;p.dash=style.cd
+    p.dx=(len>.1?x/Math.min(len,1):si)*speed;p.dz=(len>.1?z/Math.min(len,1):-co)*speed
+    p.inv=Math.max(p.inv,style.immune);p.over=2
     if(p.mods[3])p.ammo[p.gun]=Math.min(cap(p),p.ammo[p.gun]+Math.ceil(cap(p)*.3))
   }
   p.buffer=p.flight?0:c.jump?.115:Math.max(0,p.buffer-dt)
@@ -197,7 +199,7 @@ export function motor(p,c,map,dt=DT){
   }else{
     const response=1-Math.exp(-dt*(p.air?8.2:len?32:38))
     p.vx=mix(p.vx,x*s,response);p.vz=mix(p.vz,z*s,response)
-    vx=p.boost?p.dx*31:p.vx;vz=p.boost?p.dz*31:p.vz
+    vx=p.boost?p.dx*LEGACY_DASH_SPEED:p.vx;vz=p.boost?p.dz*LEGACY_DASH_SPEED:p.vz
   }
   const prevY=p.y
   p.vy-=24*dt;p.y+=p.vy*dt
@@ -213,31 +215,54 @@ export function motor(p,c,map,dt=DT){
     p.vy=0;p.y=floor
   }
 }
-// Returns bit signals so the first-person model and server simulation use
-// the same trigger, reload and swap timing. Fire time carries over sub-ticks.
-export const FIRE=1,RELOAD=2,SWAP=4
-export function cycle(p,c,dt=DT){
+export const FIRE=1,RELOAD=2,SWAP=4,ALT=8
+export function cycle(p,c,dt=DT,accept=()=>true){
   let flags=0
   p.refire=Math.max(-dt+.000001,p.refire-dt)
   p.swap=Math.max(0,p.swap-dt)
-  if(c.gun!==undefined&&c.gun!==p.gun&&!p.swap){
+  if(isSlot(c.gun)&&c.gun!==p.gun&&!p.swap){
+    p.ammo[c.gun]+=resonanceReload(p,p.gun,c.gun)
     p.swap=.225;p.reload=0;p.gun=c.gun;p.refire=Math.max(.176,p.refire)
-    p.focus=0;p.ads=false
+    p.focus=0;p.ads=false;cancelTrigger(p)
     flags|=SWAP
   }
   if(p.reload){
     p.reload=Math.max(0,p.reload-dt)
     if(!p.reload)p.ammo[p.gun]=cap(p)
   }
-  if(!p.reload&&!p.swap){
-    if((c.reload||p.ammo[p.gun]===0&&p.refire<=.06)&&p.ammo[p.gun]<cap(p)){
-      p.reload=loadTime(p);p.ads=false;flags|=RELOAD
-    }else if(c.fire&&p.refire<=.00006&&p.ammo[p.gun]){
-      p.charge=p.focus||0;p.focus=0
-      p.ammo[p.gun]--;p.flash=.09;p.shots++
-      p.refire=shotTime(p)+(c.held?Math.max(-dt*.93,p.refire):0)
-      flags|=FIRE
-    }
+  if(p.reload||p.swap)return flags
+  const g=equippedGun(p),ammo=p.ammo[p.gun],charged=g.primary==='charge'
+  if((c.reload||ammo===0&&p.refire<=.06)&&ammo<cap(p)){
+    p.reloadSpan=p.reload=loadTime(p);p.ads=false;cancelTrigger(p)
+    return flags|RELOAD
   }
+  // Silence may be a dropped frame, never a release-to-fire edge.
+  if(c===IDLE){
+    p.triggerGap=(p.triggerGap||0)+dt
+    if(p.triggerGap>.17)cancelTrigger(p)
+  }else{
+    p.triggerGap=0;p.weaponHeld=!!c.fire&&!c.release
+    if(!c.fire&&!c.release)cancelTrigger(p)
+  }
+  const ready=p.refire<=.00006
+  if(charged&&c.fire&&ready&&ammo){
+    p.charging=true
+    p.weaponCharge=Math.min(1,(p.weaponCharge||0)+dt/g.primaryParams.chargeTime)
+  }
+  const cost=gearAltAmmo(p)
+  const alt=!!c.alt&&(ready||g.alt.mode==='recall')&&ammo>=cost
+  const fire=ready&&ammo&&(charged?c.release&&p.charging:c.fire)
+  if(!alt&&!fire)return flags
+  // Authority commits before applying impacts, which may refill the magazine.
+  const commit=()=>{
+    if(flags&FIRE)return
+    p.charge=charged&&!alt?p.weaponCharge:p.focus||0;p.focus=0
+    p.charging=false;p.weaponCharge=0
+    p.ammo[p.gun]-=alt?cost:1;p.flash=.09;p.shots++;p.lastAlt=alt
+    p.refire=alt?Math.max(p.refire,shotTime(p,true)):shotTime(p)+(c.held?Math.max(-dt*.93,p.refire):0)
+    flags|=FIRE|(alt?ALT:0)
+  }
+  if(accept(g,alt,commit))commit()
+  else if(c.release)cancelTrigger(p)
   return flags
 }

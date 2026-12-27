@@ -68,8 +68,8 @@ async function client(m){
           assert.equal(p.zone,3)
           a.lenses.push([p.t,event])
         }
-        if(event.type==='wind'&&event.action==='strafe')a.volley.push(['start',p.zone,p.t,event.mob,event.to])
-        if(event.type==='ember')a.volley.push(['hit',p.zone,p.t,event.pos.x,event.pos.z])
+        if(event.type==='wind'&&event.action==='strafe'&&a.hawks.has(event.mob))a.volley.push(['start',p.zone,p.t,event.mob,event.to])
+        if(event.type==='ember'&&a.hawks.has(event.owner))a.volley.push(['hit',p.zone,p.t,event.pos.x,event.pos.z])
         if(event.type==='hit'&&event.stun&&a.hawks.has(event.mob))a.volley.push(['stop',p.zone,p.t,event.mob,event.by])
         if(watch&&event.type==='wave'&&event.by&&event.index===2){
           const shooter=p.players.find(q=>q.id===event.by)
@@ -203,7 +203,7 @@ try{
         if(c.jump)c.pad=padAt(me,maps[state.zone])?.site??0
         cmd.push(c)
       }
-      q.send({type:'commands',epoch:state.epoch,cmd})
+      q.send({type:'commands',epoch:state.epoch,kit:me.kit,cmd})
     }
     next+=1000/30
     await delay(Math.max(1,next-performance.now()))
@@ -295,7 +295,7 @@ try{
       assert.ok(group.every(q=>q.sun&&q.peak>=0&&q.peak<=1))
       assert.ok(group.every(q=>q.resolution===b.resolution))
     }
-    host.send({type:'start',hard:true})
+    host.send({type:'start',tier:1})
     await until(()=>group.every(q=>q.state.phase==='play'&&q.state.hard&&q.state.zone===0))
     console.log('Synchronized win, seven blessings, three weapon upgrades, restart on hard passed')
   }else assert.ok(b.state.players.every(p=>p.shots>0&&p.damage>0))

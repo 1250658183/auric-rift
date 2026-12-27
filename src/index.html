@@ -9,6 +9,7 @@
 <link rel="modulepreload" href="game.js" fetchpriority="high">
 <link rel="preload" as="image" href="title-start.webp" fetchpriority="low">
 <link rel="stylesheet" href="game.css">
+<link rel="stylesheet" href="quartermaster.css">
 </head>
 <body>
 <main id="home">
@@ -38,8 +39,9 @@
     <div id="status"><i data-ico="net"></i><span id="net">连接中</span><b id="latency"></b></div>
     <div class="footLinks">
       <button id="records"><i data-ico="record"></i>战绩</button>
-      <button id="codex"><i data-ico="book"></i>图鉴</button>
-      <button id="guide"><i data-ico="keys"></i>操作指南</button>
+      <button id="codex"><i data-ico="book"></i>手册</button>
+      <button id="armory"><i data-ico="swap"></i>军械库</button>
+      <button id="archive"><i data-ico="record"></i>档案</button>
     </div>
   </footer>
 </main>
@@ -57,9 +59,10 @@
         <div class="track blue"><i></i></div><div class="track red"><i></i></div>
       </div>
     </div>
-    <div id="abilities"><div id="dash"></div><div id="skill"></div></div>
+    <div id="abilities"><div id="dash"></div><div id="skill"></div><div id="tactic"></div><div id="ultimate"></div></div>
     <div id="gun"></div>
     <div id="announce" hidden></div>
+    <div id="dispatch" role="status" hidden><b id="speaker"></b><span id="dispatchLine"></span></div>
     <div id="hint"></div>
     <div id="ping"></div>
     <div id="delayed" hidden>网络波动 · 等待同步</div>
@@ -70,9 +73,12 @@
     <button data-key="fire" aria-label="开火" data-ico="focus"></button>
     <button data-key="jump" aria-label="跳跃" data-ico="jump"></button>
     <button data-key="ads" aria-label="瞄准" data-ico="aim"></button>
+    <button data-key="alt" aria-label="副射" data-ico="focus"></button>
+    <button data-key="tactic" aria-label="战术" data-ico="shield"></button>
+    <button data-key="ultimate" aria-label="终式" data-ico="chain"></button>
     <button data-key="swap" aria-label="切枪" data-ico="swap"></button>
     <button data-key="reload" aria-label="换弹" data-ico="reload"></button>
-    <button data-key="use" aria-label="救援" data-ico="heal"></button>
+    <button data-key="use" aria-label="交互 / 救援" data-ico="heal"></button>
     <button data-key="mark" aria-label="标记目标" data-ico="mark" hidden></button>
     <button data-key="skill" aria-label="技能" data-ico="chain"></button>
     <button data-key="dash" aria-label="冲刺" data-ico="dash"></button>

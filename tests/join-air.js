@@ -64,7 +64,7 @@ try{
       if(c.jump)c.pad=padAt(me,maps[s.zone])?.site??0
       cmd.push(c)
     }
-    send({type:'commands',epoch:s.epoch,cmd})
+    send({type:'commands',epoch:s.epoch,kit:me.kit,cmd})
   },1000/30)
   await until(()=>me.flight&&me.y>16,95000)
   console.log('Host in flight',me.flight,'height',me.y,'site',s.site)

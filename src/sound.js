@@ -1,5 +1,6 @@
-import {dist,angle,clamp} from '../shared/rules.js'
+import {dist,angle,clamp,guns} from '../shared/rules.js'
 const shots=['rifle','shell','rail']
+const tones=[151,102,151,482,711,127,370,651,185,775,95,583]
 export class Sound{
   constructor(opts,defer=false){
     this.defer=defer
@@ -83,11 +84,12 @@ export class Sound{
     a.exponentialRampToValueAtTime(.0001,start+time)
     n.start(start);n.stop(start+time+.01)
   }
-  fire(g,pan=0,other=false,gain=1){
-    const amount=(other?.265:.9)*gain
-    this.sample(shots[g],amount,(.964+Math.random()*.06)*(other?.91:1),pan)
-    this.pulse(g===1?102:151,33,g===1?.31:.16,amount*.43,false,pan)
-    this.pulse(7500,210,.112,amount*.2,true,pan)
+  fire(id,pan=0,other=false,gain=1,alt=false){
+    const g=guns[id],amount=(other?.265:.9)*gain,low=g.model===1
+    this.sample(shots[g.model],amount*(id>2?.7:1),(.964+Math.random()*.06)*(other?.91:1)*(alt?.81:1),pan)
+    this.pulse(tones[id]*(alt?1.58:1),id>2?tones[id]*.4:33,low?.31:.16,amount*.43,false,pan)
+    this.pulse(alt?4650:7500,210,.112,amount*.2,true,pan)
+    if(alt)this.pulse(tones[id]*1.92,tones[id]*.77,.132,amount*.16,false,pan,.04)
   }
   action(name){
     if(name==='click')this.pulse(1360,658,.069,.097)
@@ -147,15 +149,44 @@ export class Sound{
       this.pulse(722,706,.78,.21*gain,false,pan,.019)
       this.pulse(1152,1039,.45,.15*gain,false,pan,.012)
     }
-    if(e.type==='shot'&&!own)this.fire(e.gun,pan,true,atten)
+    if(e.type==='shot'&&!own)this.fire(e.weapon??e.gun,pan,true,atten,!!e.alt)
     if(e.type==='launch'&&!own)this.pulse(2750,319,.87,.27*atten,true,pan)
     if(e.type==='hit'&&own){
-      this.pulse(e.crit?2300:1160,e.kill?512:406,.084,.14)
-      this.pulse(5900,1770,.126,.128,true)
-      if(e.kill)this.pulse(417,83,.21,.29,false,0,.038)
-      if(e.stun)this.pulse(3700,340,.36,.32,true)
+      if(e.kill){
+        this.pulse(87,39,.23,.27)
+        this.pulse(720,692,.105,.12)
+        this.pulse(1080,1024,.16,.13,false,0,.047)
+      }else if(e.stun){
+        this.pulse(164,54,.19,.23)
+        this.pulse(3460,390,.23,.23,true)
+      }else if(e.reaction==='flashover'){
+        this.pulse(2950,316,.185,.21,true)
+        this.pulse(288,108,.14,.13)
+      }else if(e.reaction==='overload'){
+        this.pulse(735,165,.088,.18)
+        this.pulse(1445,350,.124,.13,false,0,.048)
+      }else if(e.reaction==='shatter'){
+        this.pulse(6970,2590,.102,.18,true)
+        this.pulse(3050,1610,.11,.115,false,0,.023)
+      }else if(e.lucky===true){
+        this.pulse(1260,1790,.074,.13)
+        this.pulse(1770,2200,.116,.11,false,0,.055)
+      }else if(e.crit){
+        this.pulse(2420,1040,.102,.155)
+        this.pulse(6460,1840,.119,.118,true)
+      }else{
+        this.pulse(1160,406,.084,.14)
+        this.pulse(5900,1770,.126,.128,true)
+      }
+      if(e.layer==='shield')this.pulse(1610,2200,.071,.058,false,0,.024)
+      else if(e.layer==='armor')this.pulse(780,220,.054,.067,true,0,.018)
     }
-    if(e.type==='hurt'&&e.id===p.id){this.pulse(160,41,.29,.46);this.pulse(1290,105,.4,.26,true)}
+    if(e.type==='hurt'&&e.id===p.id){
+      if(e.layer==='shield'){
+        this.pulse(e.broken?2400:680,218,.18,.21)
+        this.pulse(3800,320,e.broken?.31:.13,.21,true)
+      }else{this.pulse(160,41,.29,.46);this.pulse(1290,105,.4,.26,true)}
+    }
     if(e.type==='pinned'&&(e.to===p.id||dist(p,e.pos)<6)){
       this.pulse(338,85,.22,.43,false,pan)
       this.pulse(2220,320,.16,.31,true,pan)
@@ -231,8 +262,37 @@ export class Sound{
       this.pulse(620,68,.45,.48*k,true,pan);this.pulse(126,29,.38,.42*k,false,pan)
     }
     if(e.type==='ability'||e.type==='blast'){
-      this.pulse(2880,94,.58,.51,true,pan)
-      this.pulse(267,39,.59,.4,false,pan)
+      const gain=own?1:.5*atten
+      if(e.discipline==='tactic'){
+        const key=[1080,466,614][e.hero]
+        this.pulse(key,key*(e.hero===2?.54:1.48),.18,.27*gain,false,pan)
+        this.pulse(key*1.5,key,.16,.13*gain,false,pan,.09)
+      }else if(e.discipline==='ultimate'){
+        if(e.type==='blast'||e.hero!==1){
+          const notes=[174,109,280],key=e.type==='blast'?83:notes[e.hero]
+          this.pulse(key,key*.43,.44,.42*gain,false,pan)
+          this.pulse(key*3.2,key*8.5,.24,.23*gain,e.type==='blast',pan,.09)
+        }
+      }else{
+        this.pulse(2880,94,.58,.51,true,pan)
+        this.pulse(267,39,.59,.4,false,pan)
+      }
+    }
+    if(e.type==='bolt'&&e.discipline==='ultimate'&&e.hero===2){
+      this.pulse(3170,230,.17,.33*(own?1:atten),true,pan)
+    }
+    if(e.type==='squad'){
+      if(e.role==='mender')this.pulse(540,810,.22,.18*atten,false,pan)
+      else if(e.target===p.id){
+        this.pulse(980,720,.095,.19,false,pan)
+        this.pulse(980,460,.11,.14,false,pan,.117)
+      }
+    }
+    if(e.type==='expedition'&&e.pos&&(own||dist(p,e.pos)<21)){
+      const gain=own?1:atten*.65
+      if(e.intent==='recorded')for(let i=0;i<3;i++)this.pulse(585*[1,1.25,1.5][i],440,.22,.13*gain,false,pan,.08*i)
+      else if(e.intent==='armed')this.pulse(420,755,.24,.19*gain,false,pan)
+      else if(e.intent==='failed')this.pulse(535,145,.27,.19*gain,e.zone===2,pan)
     }
     if(['loot','revive'].includes(e.type))this.pulse(697,1970,.24,.134)
   }

@@ -30,12 +30,12 @@ export const white=paint(0xffeaaa,3,.31,.11,0,2.8)
 
 // A single programmable material provides worn metal, ceramic, cloth and
 // glowing channels. Texture samples are local to their padded atlas tile.
-function armour(uniform,phase){
+function armour(uniform,phase,veil){
   primeMetal()
   const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
   m.name='Sunforge · lacquer, gold and fire'
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{forgedMetal:tex,atlasReady:loaded,spark:uniform,morphTime:phase})
+    Object.assign(shader.uniforms,{forgedMetal:tex,atlasReady:loaded,spark:uniform,morphTime:phase,veil})
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute vec4 alloy;
@@ -48,12 +48,17 @@ function armour(uniform,phase){
       .replace('#include <common>',`#include <common>
         uniform sampler2D forgedMetal;
         uniform float atlasReady;
+        uniform float veil;
         uniform vec4 spark;
         uniform vec3 morphTime;
         varying vec4 vAlloy;
         varying vec2 vMetal;
         varying vec3 vBone;`)
       .replace('#include <color_fragment>',`#include <color_fragment>
+        if(veil>.01){
+          float speck=fract(.7548777*floor(gl_FragCoord.x*.5)+.5698403*floor(gl_FragCoord.y*.5));
+          if(speck<veil)discard;
+        }
         vec3 patina=texture2D(forgedMetal,vMetal).rgb;
         vec3 enamel=diffuseColor.rgb;
         vec3 coat=patina*vec3(1.65,1.66,1.71);
@@ -235,7 +240,8 @@ export class Forge {
       const root=new T.Group()
       const uniform={value:new T.Vector4(0,0,0,1)}
       const phase={value:new T.Vector3(1,0,height)}
-      const mesh=new T.SkinnedMesh(geometry,armour(uniform,phase))
+      const veil={value:0}
+      const mesh=new T.SkinnedMesh(geometry,armour(uniform,phase,veil))
       mesh.name=kind+' · inlaid armour'
       root.name=kind
       mesh.castShadow=mesh.receiveShadow=true
@@ -250,7 +256,7 @@ export class Forge {
       })
       const skeleton=new T.Skeleton(list,inverses)
       mesh.bind(skeleton,new T.Matrix4())
-      return {kind,root,mesh,rig,uniform,phaseUniform:phase,
+      return {kind,root,mesh,rig,uniform,veil,phaseUniform:phase,
         dispose(){
           mesh.material.dispose()
           skeleton.dispose()

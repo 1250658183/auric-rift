@@ -34,4 +34,5 @@ const paths={
 export const icon=k=>'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true"><path d="'+(paths[k]||paths.gem)+'"/></svg>'
 export function decorate(){for(const el of document.querySelectorAll('[data-ico]'))el.innerHTML=icon(el.dataset.ico)}
 export const skillIcon=['chain','shield','blade']
-export const boonIcons=['chain','flame','dash','jump','focus','shield','gem','reload','blade','team','aim','heal']
+export const boonIcons=['chain','flame','dash','jump','focus','shield','gem','reload','blade','team','aim','heal',
+  'gem','chain','team','aim','flame','reload','dash','focus','chain','shield','flame','blade','dash']

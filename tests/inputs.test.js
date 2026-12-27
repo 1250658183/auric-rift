@@ -22,8 +22,8 @@ test('a stall during stationary aim does not delay a fresh shot by eight ticks',
 })
 test('preserves action edges when the receive buffer overflows',()=>{
   const s={pending:[],p:{vx:0,vz:0,gun:0}}
-  const actions=[{dash:true},{reload:true},{skill:true},{jump:true},{fire:true},{gun:1}]
-  for(let i=1;i<=24;i++)enqueue(s.pending,cmd(i,i<7?actions[i-1]:{gun:1,f:1}))
+  const actions=[{dash:true},{reload:true},{skill:true},{jump:true},{fire:true},{interact:true},{gun:1}]
+  for(let i=1;i<=24;i++)enqueue(s.pending,cmd(i,i<=actions.length?actions[i-1]:{gun:1,f:1}))
   assert.ok(s.pending.length<=8)
   for(let i=0;i<actions.length;i++)assert.deepEqual(consume(s),cmd(i+1,actions[i]))
 })

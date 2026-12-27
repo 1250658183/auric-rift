@@ -1,7 +1,7 @@
 import {build} from 'esbuild'
 import {mkdir,copyFile,readdir,unlink,readFile,writeFile} from 'node:fs/promises'
 await mkdir('public',{recursive:true})
-for(const file of ['game.css','mark.svg'])await copyFile('src/'+file,'public/'+file)
+for(const file of ['game.css','quartermaster.css','mark.svg'])await copyFile('src/'+file,'public/'+file)
 for(const name of await readdir('media'))if(!name.startsWith('.'))await copyFile('media/'+name,'public/'+name)
 const built=await build({entryPoints:{game:'src/main.js'},bundle:true,minify:true,format:'esm',
   target:'es2022',outdir:'public',splitting:true,chunkNames:'part-[hash]',metafile:true,legalComments:'eof'})

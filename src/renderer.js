@@ -5,7 +5,9 @@ import {createMonster,warmMonster} from './monsters.js'
 import {Cinema} from './cinema.js'
 import {Effects} from './fx.js'
 import {Overlay} from './overlay.js'
-import {EYE,mix,clamp,guns,aim,tip,point,diff,heroes,loadTime,cap} from '../shared/rules.js'
+import {EYE,mix,clamp,guns,aim,tip,point,diff,loadTime,cap} from '../shared/rules.js'
+import {equippedGun} from '../shared/weapons.js'
+import {dashCue} from '../shared/disciplines.js'
 import {between,cast,target} from '../shared/target.js'
 import {maps} from '../shared/maps.js'
 import {bellHit,nearbyBell} from '../shared/bells.js'
@@ -28,14 +30,14 @@ const smooth=(a,b,dt,k)=>mix(a,b,1-Math.exp(-dt*k))
 const vec=new T.Vector3()
 function pose(p,prior,dt,view){
   const speed=Math.hypot(p.vx,p.vz)
-  const x=p.vx*Math.cos(p.yaw)+p.vz*Math.sin(p.yaw)
+  const x=p.vx*Math.cos(p.yaw)+p.vz*Math.sin(p.yaw),gun=equippedGun(p)
   return {
-    gun:p.gun,ammo:p.ammo[p.gun],capacity:cap(p),hero:p.hero,
+    gun:gun.model,ammo:p.ammo[p.gun],capacity:cap(p),hero:p.hero,recoil:gun.recoil*(p.lastAlt?1.32:1),color:gun.color,wind:p.weaponCharge,
     ads:smooth(prior?.ads||0,p.ads&&!p.swap&&!p.reload?1:0,dt,22),
-    fire:p.shots,reload:p.reload?1-p.reload/loadTime(p):0,swap:Math.sin(Math.PI*p.swap/.225),
+    fire:p.shots,reload:p.reload?1-p.reload/(p.reloadSpan||loadTime(p)):0,swap:Math.sin(Math.PI*p.swap/.225),
     move:smooth(prior?.move||0,p.hp?Math.min(1,speed/7):0,dt,15),
     stride:(prior?.stride||0)+(p.air?0:dt*speed),
-    strafe:clamp(x/7,-1,1),vy:p.vy,air:p.air,land:p.land/.22,dash:p.boost/.157,
+    strafe:clamp(x/7,-1,1),vy:p.vy,air:p.air,land:p.land/.22,dash:dashCue(p),
     flight:smooth(prior?.flight||0,p.flight?1:0,dt,p.flight?14:23),
     forward:(p.vx*Math.sin(p.yaw)-p.vz*Math.cos(p.yaw))/Math.max(1,speed),
     dx:prior?clamp(diff(prior.yaw,p.yaw)/dt,-7,7):0,
@@ -120,12 +122,12 @@ export class Renderer{
   }
   makeActor(e){
     if(!e.kind)return createAlly(e.hero)
-    if(e.kind==='guard'&&this.firstGuard){
+    if(e.kind==='guard'&&!e.role&&!e.affix&&this.firstGuard){
       const a=this.firstGuard
       this.firstGuard=null
       return a
     }
-    return createMonster(e.kind,e.aspect)
+    return createMonster(e.kind,e.aspect,e.role,e.affix)
   }
   interpolate(state){
     const latest=this.samples.at(-1)
@@ -146,14 +148,22 @@ export class Renderer{
       const f=a.hazards.find(q=>q.id===h.id),g=b.hazards.find(q=>q.id===h.id)
       return f&&g?{...h,x:mix(f.x,g.x,u),z:mix(f.z,g.z,u)}:h
     })
-    return {...b,mobs,players,shots,hazards}
+    const traces=b.traces.map(e=>{
+      const f=a.traces.find(m=>m.id===e.id)
+      return !f||e.r?e:{...e,x:mix(f.x,e.x,u),y:mix(f.y,e.y,u),z:mix(f.z,e.z,u)}
+    })
+    return {...b,mobs,players,shots,hazards,traces}
   }
   reconcile(before,after){
     correctCamera(this.offset,before,after)
   }
-  predict(p){
-    this.kick=Math.min(this.kick+.6,1.45)
-    this.fx.fire(p.gun)
+  confirmShot(gun,alt){
+    this.kick=Math.min(this.kick+.6*gun.recoil*(alt?1.3:1),1.45)
+    this.fx.fire(gun.id)
+  }
+  predict(p,gun,alt){
+    this.confirmShot(gun,alt)
+    if(alt||gun.id>2)return
     const d=aim(p.yaw,p.pitch)
     const hit=cast(point(p,EYE),d,maps[this.zone],(this.last?.mobs||[]).filter(e=>e.hp).map(target))
     const lens=this.last&&firstLens(this.last.hazards,point(p,EYE),d,hit.length)
@@ -162,7 +172,7 @@ export class Renderer{
     const gong=route&&bellHit(point(p,EYE),d,route.bell,hit.length)
     if(gong){hit.length=gong;hit.id=-1;hit.critical=false}
     const targetPoint=tip(point(p,EYE),d,hit.length)
-    this.tracer={targetPoint,gun:p.gun}
+    this.tracer={targetPoint,gun:gun.id}
     this.ui.shoot(p,hit)
   }
   event(e,id){
@@ -205,7 +215,7 @@ export class Renderer{
         const k=scale(e),map=maps[this.zone]
         const base=deck(map,e.x,e.z,e.base,.64)
         const slope=(x,z)=>clamp((deck(map,x*k,z*k,base,.35)-base)/k,-.18,.18)
-        a.update({...e,base,slope,hp:e.hp/e.max,impact:a.impact||0},dt,time)
+        a.update({...e,base,slope,stage:s.bossStage||undefined,hp:e.hp/e.max,impact:a.impact||0},dt,time)
         a.impact=Math.max(0,(a.impact||0)-dt*(e.kind==='titan'?16:9.6))
       }else{
         a.pose=pose(e,a.pose,Math.max(.001,dt),this)
@@ -229,7 +239,7 @@ export class Renderer{
       cam.position.y=Math.max(cam.position.y,floor+this.eyeHeight-.42)
     }
     cam.rotation.set(pitch,-p.yaw,tilt,'YXZ')
-    cam.fov=this.opt.fov*(1-(1-guns[p.gun].zoom)*ads)+motion*(this.dash*7.8+this.kick*1.08+local.flight*(1-ads)*4.4)+Math.max(0,1.35-cam.aspect)*12
+    cam.fov=this.opt.fov*(1-(1-equippedGun(p).zoom)*ads)+motion*(this.dash*7.8+this.kick*1.08+local.flight*(1-ads)*4.4)+Math.max(0,1.35-cam.aspect)*12
     cam.updateProjectionMatrix();cam.updateMatrixWorld()
     this.arms.update(local,dt,time)
     if(this.tracer){
@@ -241,7 +251,7 @@ export class Renderer{
       if(ads<.86&&cam.position.distanceTo(targetPoint)>3)this.fx.ray(projected,targetPoint,guns[gun].color,gun===2?.048:.018,gun===2?.16:.065)
       this.tracer=null
     }
-    env.update(dt,time,cam)
+    env.update(dt,time,cam,s)
     fx.draw(s,p,cam,dt,time,!post.basic)
     this.ui.shelters=fx.sun.visible&&!state.wait?fx.shadeSpots?.spots:null
     fx.muzzle(dt,this.arms.muzzle,ads)

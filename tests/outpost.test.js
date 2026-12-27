@@ -65,11 +65,12 @@ for(const m of maps){
       }
       shoot(room,p,{n:1})
       if(gun===2)assert.equal(room.projectiles.length,0)
-      assert.equal(e.hp,e.max)
+      const vitality=()=>e.hp+e.sh+e.ar,max=e.max+e.shMax+e.arMax
+      assert.equal(vitality(),max)
       assert.equal(room.group,1)
       aim(p,e);shoot(room,p,{n:2})
       assert.equal(room.site,upper.site)
-      assert.ok(e.hp<e.max)
+      assert.ok(vitality()<max)
     }
   })
   test(upper.name+' offers a critical hit for the full patrol and '+lower.name+' keeps low cover',()=>{

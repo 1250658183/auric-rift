@@ -114,6 +114,52 @@ test('rounded snapshots retain expected rifle timing for held fire',()=>{
     assert.equal(cycle(predicted,fire)&FIRE,cycle(p,fire)&FIRE)
   }
 })
+test('charged primary needs a genuine release, and a swap cancels it',()=>{
+  const [p]=room().players
+  p.loadout=[3,1,2];p.ammo[0]=cap(p)
+  for(let i=0;i<22;i++)assert.equal(cycle(p,{...IDLE,fire:true,held:true})&FIRE,0)
+  assert.ok(p.weaponCharge>.6&&p.weaponHeld)
+  for(let i=0;i<4;i++)assert.equal(cycle(p,IDLE)&FIRE,0)
+  assert.equal(p.ammo[0],6)
+  assert.equal(cycle(p,{...IDLE,release:true})&FIRE,FIRE)
+  assert.equal(p.shots,1)
+  assert.equal(p.ammo[0],5)
+  for(let i=0;i<26;i++)cycle(p,{...IDLE,fire:true,held:true})
+  assert.ok(p.charging)
+  cycle(p,{...IDLE,gun:1,release:true})
+  assert.equal(p.shots,1)
+  assert.equal(p.weaponCharge,0)
+})
+test('weapon action rejection spends nothing and tactical reload is shorter',()=>{
+  const [p]=room().players
+  const ammo=p.ammo[0]
+  assert.equal(cycle(p,{...IDLE,alt:true},DT,()=>false),0)
+  assert.equal(p.shots,0)
+  assert.equal(p.ammo[0],ammo)
+  assert.ok(p.refire<=0)
+  assert.ok(cycle(p,{...IDLE,alt:true})&FIRE)
+  assert.equal(p.ammo[0],ammo-3)
+  cycle(p,{...IDLE,reload:true})
+  const tactical=p.reload
+  assert.ok(tactical>0)
+  p.refire=p.reload=p.ammo[0]=0
+  cycle(p,IDLE)
+  assert.ok(p.reload>tactical)
+})
+test('eclipse tier has deterministic distinct affixes without affecting ordinary seeds',()=>{
+  const a=room(),b=room(),seen=new Set()
+  for(let i=0;i<12;i++){
+    a.start(2);b.start(2)
+    assert.equal(a.omen,b.omen)
+    assert.equal(a.snapshot().tier,2)
+    assert.equal(a.players[0].mods.reduce((x,y)=>x+y),1)
+    seen.add(a.omen)
+  }
+  assert.equal(seen.size,3)
+  a.start(false)
+  assert.equal(a.omen,undefined)
+  assert.equal(a.players[0].mods.reduce((x,y)=>x+y),0)
+})
 test('movement respects diagonal speed, airborne state, collision and dash immunity',()=>{
   const r=room(1),[p]=r.players
   for(let i=0;i<45;i++)motor(p,{f:1,r:1},r.map)
