@@ -1,5 +1,7 @@
 import {clamp} from '../shared/rules.js'
 import {Kick} from './motion.js'
+import {equippedGun,guns} from '../shared/weapons.js'
+import {monitorDistanceScale,touchGain} from './aiming.js'
 export const touch=matchMedia('(pointer:coarse)').matches
 export class Controls{
   constructor(game){
@@ -41,24 +43,31 @@ export class Controls{
       if(e.button===1){e.preventDefault();this.mark();return}
       if(!this.failed&&!this.locked)this.lock()
       if(e.button===0)this.tap.fire=this.held.fire=true
-      if(e.button===2)this.held.ads=true
+      if(e.button===2){
+        if(!this.adsDown)this.held.ads=game.opts.adsMode==='toggle'?!this.held.ads:true
+        this.adsDown=true
+      }
       this.drag=true
     })
     document.addEventListener('mouseup',e=>{
       if(e.button===0&&this.held.fire){this.held.fire=false;this.tap.release=true}
-      if(e.button===2)this.held.ads=false
-      this.drag=!!(this.held.fire||this.held.ads)
+      if(e.button===2){
+        this.adsDown=false
+        if(game.opts.adsMode!=='toggle')this.held.ads=false
+      }
+      this.drag=!!(this.held.fire||this.adsDown)
     })
     play.addEventListener('pointerdown',e=>{
       if(e.pointerType!=='touch'||!game.active()||e.target.closest('#menu'))return
       const key=e.target.closest('[data-key]')?.dataset.key||
         (e.target.closest('#stick')?'move':e.clientX>innerWidth-120&&e.clientY<130?'Tab':'look')
-      this.touches.set(e.pointerId,{key,x:e.clientX,y:e.clientY})
+      if(key==='use'&&game.interactLoot()){e.preventDefault();return}
+      this.touches.set(e.pointerId,{key,x:e.clientX,y:e.clientY,time:e.timeStamp,adsHold:key==='ads'&&game.opts.touchAdsMode==='hold'})
       play.setPointerCapture(e.pointerId)
       if(key==='Tab')game.opts.map=true
       if(key==='mark')this.mark()
       else if(key==='swap')game.gun=(game.gun+1)%3
-      else if(key==='ads')this.held.ads=!this.held.ads
+      else if(key==='ads')this.held.ads=game.opts.touchAdsMode==='hold'?true:!this.held.ads
       else this.held[key]=this.tap[key]=true
     })
     play.addEventListener('pointermove',e=>{
@@ -70,7 +79,7 @@ export class Controls{
         this.x=x/length;this.y=y/length
         document.querySelector('#stick i').style.transform='translate('+this.x*30+'px,'+this.y*30+'px)'
       }else if(['look','fire'].includes(p.key)){
-        this.look(x,y);p.x=e.clientX;p.y=e.clientY
+        this.look(x,y,(e.timeStamp-p.time)/1000);p.x=e.clientX;p.y=e.clientY;p.time=e.timeStamp
       }
     })
     const release=e=>{
@@ -80,13 +89,14 @@ export class Controls{
       if(p.key==='Tab')game.opts.map=false
       if(p.key==='move'){this.x=this.y=0;document.querySelector('#stick i').style.transform=''}
       this.touches.delete(e.pointerId)
+      if(p.adsHold)this.held.ads=[...this.touches.values()].some(t=>t.adsHold)
     }
     for(const name of ['pointerup','pointercancel','lostpointercapture'])play.addEventListener(name,release)
   }
   get locked(){return !!document.pointerLockElement}
   reset(){
     this.kick.reset()
-    this.held={};this.tap={};this.x=this.y=0;this.drag=false;this.touches.clear()
+    this.held={};this.tap={};this.x=this.y=0;this.drag=this.adsDown=false;this.touches.clear()
     document.querySelector('#stick i').style.transform=''
     this.game.opts.map=false
   }
@@ -100,19 +110,30 @@ export class Controls{
     if(this.locked)document.exitPointerLock()
     this.reset()
   }
-  look(x,y){
-    const g=this.game,k=g.opts.sensitivity*.01*(touch?.0054:.00205)*(this.held.ads?.63:1)
-    g.yaw+=x*k
-    g.pitch=clamp(g.pitch-y*k,-1.48,1.48)
+  // Main validates/persists adsSensitivity [.25,2] (default 1), adsMode
+  // hold|toggle (default hold), touchAdsMode toggle|hold (default toggle), and
+  // touchCurve (default false). Touch remains tap-toggle independently of RMB.
+  // dt is touch-event elapsed seconds, never a rendering frame duration.
+  look(x,y,dt=0){
+    if(!Number.isFinite(x)||!Number.isFinite(y))return
+    const g=this.game,view=g.view,ads=clamp(view?.here?.ads??0,0,1)
+    const gun=guns[view?.here?.catalog]||(g.me&&equippedGun(g.me))||guns[0]
+    const sensitivity=Number.isFinite(g.opts.adsSensitivity)?clamp(g.opts.adsSensitivity,.25,2):1
+    const scale=monitorDistanceScale(g.opts.fov,gun.zoom,ads,view?.cam?.aspect)
+    const gain=touch&&dt>0?touchGain(Math.hypot(x,y)/dt,g.opts.touchCurve===true):1
+    const k=g.opts.sensitivity*.01*(touch?.0054:.00205)*scale*(1+(sensitivity-1)*ads)*gain
+    const delta=this.kick.compensate(x*k,clamp(this.pitch-y*k,-1.48,1.48)-this.pitch)
+    g.yaw+=delta.x;g.pitch+=delta.y
   }
   update(dt){
-    this.kick.update(dt)
     const h=this.held
     if(!touch&&!this.locked){
       const hor=(h.ArrowRight?1:0)-(h.ArrowLeft?1:0)
       const ver=(h.ArrowDown?1:0)-(h.ArrowUp?1:0)
       if(hor||ver)this.look(hor*1210*dt,ver*715*dt)
     }
+    // Process keyboard compensation before recovery, just like mouse/touch.
+    this.kick.update(dt)
   }
   get yaw(){return this.game.yaw+this.kick.x}
   get pitch(){return clamp(this.game.pitch+this.kick.y,-1.48,1.48)}
@@ -138,6 +159,7 @@ export class Controls{
       return
     }
     if(!g.active())return
+    if(e.code==='KeyE'&&g.interactLoot()){e.preventDefault();return}
     if(e.code==='KeyQ')this.mark()
     if(e.code==='KeyL'&&!this.locked)this.lock()
     this.held[e.code]=true

@@ -117,9 +117,11 @@ test('finishing a guardian cancels pending threats before the next simulation ti
   r.danger=[{type:'storm',x:p.x,y:p.y,z:p.z,r:3,life:DT*.2,dmg:999}]
   harm(r,p,king,1e6,true)
   for(let j=0;j<125;j++)r.step(new Map())
-  assert.equal(r.phase,'won')
+  assert.equal(r.phase,'play');assert.ok(r.snapshot().lootLeft>0)
   assert.ok(p.hp>0)
   assert.equal(r.danger.length,0)
+  for(let j=0;j<500&&r.phase==='play';j++)r.step(new Map())
+  assert.equal(r.phase,'won');assert.ok(p.hp>0)
 })
 for(const [zone,guardian] of guardians.entries()){
   test(guardian.name+' opens with a field or tracking attack and the server lens stays inside its glowing joint',()=>{
@@ -339,6 +341,10 @@ test('route and finale intents require the real stage outcomes, dedupe, and surv
     call('guardianClear');assert.equal(news('finale').length,0)
     for(let i=0;i<100&&r.phase==='play';i++)r.step(new Map())
     assert.equal(r.enemies.length,0)
+    if(map.index===3){
+      assert.equal(r.phase,'play');assert.ok(r.snapshot().lootLeft>0)
+      for(let i=0;i<500&&r.phase==='play';i++)r.step(new Map())
+    }
     assert.equal(r.phase,map.index===3?'won':'forge')
     call('guardianClear');call('guardianClear');assert.equal(news('finale').length,1)
     assert.equal(rewards.length,0)
@@ -359,7 +365,7 @@ for(const [ending,fork,lore] of [
   const press=(pos=marker())=>{stand(p,pos);r.control(p,{...IDLE,interact:true})}
   const step=()=>r.step(new Map())
   const waitFor=phase=>{
-    for(let i=0;i<160&&r.phase!==phase;i++)step()
+    for(let i=0;i<(phase==='won'?700:160)&&r.phase!==phase;i++)step()
     assert.equal(r.phase,phase)
   }
   const vote=()=>{

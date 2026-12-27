@@ -3,7 +3,7 @@
 .qm .qm-quiet,.qm .qm-status{color:var(--muted)}
 .qm .qm-heading{color:var(--sand);font-weight:700}
 .qm h3.qm-heading{font:800 19px var(--serif)}
-.qm-heading:focus{outline:none}
+.qm-heading:focus-visible{outline:2px solid var(--sand);outline-offset:3px}
 .qm-kit-grid,.qm-compare,.qm-fields,.qm-smith-grid,.qm-offers{display:grid;gap:9px;min-width:0}
 .qm-kit-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .qm-compare,.qm-fields,.qm-smith-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -14,6 +14,7 @@
 .qm-inspect{gap:10px;border-top:1px solid var(--qm-line);padding-top:11px}
 .qm-name{color:var(--paper);font:800 21px var(--serif);overflow-wrap:anywhere}
 .qm-purpose,.qm-alt{color:var(--paper)}
+.qm .qm-stats{color:var(--paper);font-weight:650;padding-left:7px;border-left:2px solid #8cb8c566}
 .qm .qm-alt{margin-top:3px;font-weight:650;color:var(--blue)}
 .qm .qm-affix{margin-bottom:3px}
 .qm .qm-quality{font-weight:700;border-left:2px solid;padding-left:7px;color:#d8e5e5}
@@ -29,7 +30,10 @@
 .qm-button,.qm-offer{min-height:44px;padding:7px 11px;border:1px solid var(--qm-line);background:#15293b;color:var(--paper);border-radius:2px;letter-spacing:.035em;font-size:14px}
 .qm-offer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;justify-items:start;text-align:left;min-width:0}
 .qm-offer span{grid-column:1;color:var(--muted);font-size:12px}
-.qm-offer small{grid-area:1 / 2 / 3 / 3;align-self:center;color:var(--sand);font-size:12px}
+.qm-offer small{grid-column:2;grid-row:1 / 4;align-self:center;color:var(--sand);font-size:12px}
+.qm-offer .qm-offer-state{line-height:1.5;overflow-wrap:anywhere}
+.qm-offer[data-availability=nearby] .qm-offer-state{color:#b7e3de}
+.qm-offer[data-availability=unavailable] .qm-offer-state{color:#d4bca2}
 .qm-offer[aria-pressed=true]{border-color:var(--sand);background:#62472552;box-shadow:inset 2px 0 var(--sand)}
 .qm .action{width:auto;min-height:44px;padding:7px 16px;margin:0;font-size:15px;letter-spacing:.09em}
 .qm-inspect .action{justify-self:start}

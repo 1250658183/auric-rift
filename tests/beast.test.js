@@ -85,6 +85,34 @@ test('interpolated 20 Hz snapshots, hit flinches and turns keep the visible lens
   }
 })
 
+test('directional body reactions leave live weak points exact and do not accumulate',()=>{
+  for(const kind of kinds){
+    const actor=createMonster(kind),baseline=createMonster(kind)
+    const focus=actor.root.getObjectByName('focus'),actual=vector(),expected=vector()
+    let changed=false
+    for(let frame=0;frame<180;frame++){
+      const time=frame/60,p=sample(kind,{phase:'wind',progress:.4,yaw:time*.6})
+      if(frame<60&&frame%9===0)actor.react({direction:{x:1,y:.1,z:-.5},crit:frame%18===0})
+      animate(actor,p,1/60,time);animate(baseline,p,1/60,time)
+      const w=target(p).weak;expected.set(w.x,w.y,w.z)
+      assert.ok(focus.getWorldPosition(actual).distanceTo(expected)<1e-7)
+      assert.deepEqual(actor.root.position.toArray(),[p.x,p.y,p.z])
+      const bones=actor.root.children[0].skeleton.bones,stock=baseline.root.children[0].skeleton.bones
+      for(let i=0;i<bones.length;i++){
+        const delta=bones[i].quaternion.angleTo(stock[i].quaternion)
+        if(frame<60&&delta>.01)changed=true
+        if(frame>100)assert.ok(delta<1e-6,kind+': '+bones[i].name)
+      }
+    }
+    if(['hound','guard','titan'].includes(kind))assert.ok(changed,kind)
+    actor.react({direction:{x:NaN,y:0,z:0}})
+    animate(actor,sample(kind),1/60,4)
+    assert.ok(actor.root.children[0].skeleton.bones.every(b=>b.quaternion.toArray().every(Number.isFinite)))
+    actor.dispose();baseline.dispose()
+    actor.react({direction:{x:1,y:0,z:0}})
+  }
+})
+
 test('each scaled guardian lens follows its authoritative weak point throughout every signature attack',()=>{
   for(const [aspect,form] of guardians.entries()){
     const actor=createMonster('titan',aspect)

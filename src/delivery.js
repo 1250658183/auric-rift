@@ -1,7 +1,7 @@
 // Normal frames go directly to the simulation. After a long pause in
 // delivery a browser can receive seconds of ordered frames in a single
 // render interval. Keep the newest pose, not dozens of old gun sounds.
-const durable=new Set(['wave','travel','hunt','enrage','unbound','loot','revive','reinforce','eclipsed','quenched'])
+const durable=new Set(['wave','travel','hunt','enrage','unbound','loot','revive','reinforce','eclipsed','quenched','guardianLoot'])
 export class Delivery {
   constructor(accept){
     this.accept=accept

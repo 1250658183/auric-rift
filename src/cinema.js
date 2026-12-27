@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {cinemaGrade,gradeShader} from './cinema-grade.js'
 
 // Linear-light effects apply only to the world. The optic, weapon and HUD are
 // independently drawn at display resolution, unaffected by world resolution.
@@ -54,7 +55,12 @@ void main(){
   gl_FragColor=c;
 }`
 const composite=`
-float zAt(vec2 p){return .05/(1.0001786-texture2D(depthTex,p).r);}
+uniform vec2 cameraClip;
+${gradeShader}
+float zAt(vec2 p){
+  float depth=texture2D(depthTex,clamp(p,texel*.5,vec2(1.)-texel*.5)).r;
+  return cameraClip.x*cameraClip.y/max(cameraClip.x,cameraClip.y-(cameraClip.y-cameraClip.x)*depth);
+}
 float cavity(vec2 stepUV,float z){
   float a=zAt(st+stepUV),b=zAt(st-stepUV);
   float lim=.025*z+.23;
@@ -79,8 +85,14 @@ void main(){
   vec2 dir=vec2(lum(d)-lum(e),lum(a)-lum(b));
   dir=dir/(max(abs(dir.x),abs(dir.y))+.002);
   vec3 aa=(texture2D(sceneTex,st+texel*dir*.61).rgb+texture2D(sceneTex,st-texel*dir*.61).rgb)*.5;
+  float gradeMask=gradeWeight(c);
   c=mix(max(vec3(0.),c+.15*(c-avg)),mix(aa,c,.52),edge);
   float z=zAt(st);
+  if(z<65.){
+    vec4 depths=vec4(zAt(st-vec2(texel.x,0.)),zAt(st+vec2(texel.x,0.)),
+      zAt(st-vec2(0.,texel.y)),zAt(st+vec2(0.,texel.y)));
+    c*=1.-depthContour(z,depths)*contour*shadow*gradeMask;
+  }
   if(z<55.){
     float r=clamp(175./max(z,2.),3.,14.);
     vec2 stepUV=texel*r;
@@ -89,11 +101,10 @@ void main(){
     c*=1.-amount*shadow*.079*(1.-smoothstep(20.,55.,z));
   }
   vec4 bloom=texture2D(glowTex,st);
-  c+=bloom.rgb*.195+vec3(1.,.72,.38)*bloom.a*scatter;
-  // Slight split toning keeps shade cool against the sunlit sandstone.
+  c+=bloom.rgb*.195+mix(vec3(1.,.72,.38),beamTint,gradeMask)*bloom.a*scatter;
   c*=mix(vec3(.93,1.00,1.085),vec3(1.03,1.005,.99),smoothstep(.02,.46,lum(c)));
   c=max(vec3(0.),mix(vec3(lum(c)),c,1.075));
-  c=roll(c*1.04);
+  c=roll(gradeColor(c,gradeMask)*1.04);
   vec2 delta=(st-.5)*vec2(1.,.83);
   c*=1.-.52*dot(delta,delta);
   gl_FragColor=vec4(c,1.);
@@ -116,7 +127,13 @@ export class Cinema{
     this.samples=Math.min(4,...[gl.getInternalformatParameter(gl.RENDERBUFFER,this.hdr?gl.RGBA16F:gl.RGBA8,gl.SAMPLES)?.[0]||0])
     this.frame=target(1,1,fmt,true);this.sm=target(1,1,fmt);this.tmp=target(1,1,fmt)
     this.dir=new T.Vector3()
-    const u=this.u={sceneTex:{value:null},glowTex:{value:null},depthTex:{value:null},texel:{value:new T.Vector2()},glowTexel:{value:new T.Vector2()},sun:{value:new T.Vector3()},aspect:{value:1},shadow:{value:1},scatter:{value:1}}
+    const u=this.u={
+      sceneTex:{value:null},glowTex:{value:null},depthTex:{value:null},
+      texel:{value:new T.Vector2()},glowTexel:{value:new T.Vector2()},sun:{value:new T.Vector3()},
+      aspect:{value:1},shadow:{value:1},scatter:{value:1},cameraClip:{value:new T.Vector2(.05,280)},
+      gradeShade:{value:new T.Vector3(1,1,1)},gradeLight:{value:new T.Vector3(1,1,1)},
+      beamTint:{value:new T.Vector3(1,.72,.38)},contour:{value:0}
+    }
     this.extract=pass(u,extract);this.final=pass(u,composite)
     this.blur=pass({...u,dir:{value:new T.Vector2()}},blur)
     this.quad=new T.Mesh(new T.PlaneGeometry(2,2),this.final)
@@ -192,16 +209,25 @@ export class Cinema{
     return true
   }
   draw(world,cam,env,zone){
-    const r=this.renderer
+    const r=this.renderer,g=cinemaGrade(zone)
     if(this.basic){
-      r.setRenderTarget(null);r.clear();r.render(world,cam);return
+      const exposure=r.toneMappingExposure
+      try{
+        // Untonemapped low mode keeps the world's native regional palette.
+        if(r.toneMapping!==T.NoToneMapping)r.toneMappingExposure=exposure*g.exposure
+        r.setRenderTarget(null);r.clear();r.render(world,cam)
+      }finally{r.toneMappingExposure=exposure}
+      return
     }
     r.setRenderTarget(this.frame);r.clear();r.render(world,cam)
     const u=this.u
+    u.gradeShade.value.fromArray(g.shade);u.gradeLight.value.fromArray(g.light)
+    u.beamTint.value.fromArray(g.beam);u.contour.value=g.contour
+    u.cameraClip.value.set(cam.near,cam.far)
     const pt=this.dir.copy(env.sunDir).multiplyScalar(105).add(cam.position).project(cam)
     const x=pt.x*.5+.5,y=pt.y*.5+.5
     u.sun.value.set(x,y,pt.z>1||pt.z<0?0:Math.max(0,Math.min(1,(1.15-Math.max(Math.abs(pt.x),Math.abs(pt.y)))*3)))
-    u.scatter.value=[.165,.096,.19,.085][zone]
+    u.scatter.value=g.scatter
     this.pass(this.extract,this.sm)
     u.glowTex.value=this.sm.texture;this.blur.uniforms.dir.value.set(1.2,0);this.pass(this.blur,this.tmp)
     u.glowTex.value=this.tmp.texture;this.blur.uniforms.dir.value.set(0,1.2);this.pass(this.blur,this.sm)

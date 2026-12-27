@@ -56,23 +56,24 @@ test('Shift styles differ without changing ordinary fixed-step or pad dodge dist
 
 test('first 24 metres on every map stay within 6% of vanilla travel time',()=>{
   const vanilla={seconds:LEGACY_DASH_SECONDS,speed:LEGACY_DASH_SPEED,cd:2.35}
-  function travel(map,hero,style){
+  function travel(map,hero,style,refined=false){
     const p=actor(1,hero)
     place(p,map)
     const goal=p.z-24
     for(let tick=1;tick<=600;tick++){
-      // Prime the same boost state as the Shift hook, before motor's decay.
-      if(p.dash<=DT+1e-9){
-        p.boost=style.seconds+DT;p.dash=style.cd+DT
+      const dash=p.dash<=DT+1e-9
+      // Preserve a flat legacy control; exercise the real Shift path for the refinement.
+      if(dash&&!refined){
+        p.boost=style.seconds+DT;p.dash=style.cd+DT;p.dashMode=0
         p.dx=0;p.dz=-style.speed/LEGACY_DASH_SPEED
       }
-      motor(p,{...IDLE,f:1},map)
+      motor(p,{...IDLE,f:1,dash:refined&&dash},map)
       if(p.z<=goal)return tick
     }
     assert.fail('starting lane was not traversable')
   }
   for(const map of maps)for(let hero=0;hero<disciplines.length;hero++){
-    const before=travel(map,hero,vanilla),after=travel(map,hero,dashStyle({hero}))
+    const before=travel(map,hero,vanilla),after=travel(map,hero,dashStyle({hero}),true)
     assert.ok(Math.abs(after/before-1)<.06,`${map.name}, hero ${hero}: ${before} → ${after} ticks`)
   }
 })

@@ -11,6 +11,9 @@ import {featherPoint} from '../shared/feather.js'
 import {makePrism,drawPrism,cutEffect} from './prism.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
 import {expeditionColors,expeditionMarkers,expeditionTuning} from '../shared/expedition.js'
+import {CompositeFX,RibbonPool,TraceHistory,finitePoint} from './fx-composite.js'
+
+export const TRANSIENT_CAPS=Object.freeze({ray:192,wave:40,hitRing:56,lensBurst:8,shard:96,spark:248})
 
 const pi=Math.PI, rand=Math.random
 const up=new T.Vector3(0,1,0),v=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3()
@@ -29,7 +32,7 @@ class Batch{
   }
   put(pos,x,y,z,color,k=1,rotation=null){
     const i=this.mesh.count
-    if(i===this.max)return
+    if(i>=this.max)return
     const tmp=this.tmp
     tmp.position.copy(pos)
     tmp.scale.set(x,y,z)
@@ -113,6 +116,16 @@ function warning(){
 export class Effects{
   constructor(world,hands){
     this.world=world;this.entries=[];this.marks=[]
+    this.entryCounts=Object.fromEntries(Object.keys(TRANSIENT_CAPS).map(k=>[k,0]))
+    this.composite=new CompositeFX(world,hands)
+    this.trailRibbons=new RibbonPool(world)
+    this.rayRibbons=new RibbonPool(world,TRANSIENT_CAPS.ray,2)
+    this.traceHistory=new TraceHistory()
+    this.traceHeads=new Batch(world,new T.IcosahedronGeometry(1),new T.MeshBasicMaterial(additive),192)
+    // Decorative event lines never consume the authoritative danger-line batch.
+    this.transientRays=new Batch(world,new T.BoxGeometry(),new T.MeshBasicMaterial(additive),640)
+    this.rayHead=new T.Vector3();this.rayTail=new T.Vector3();this.rayDirection=new T.Vector3()
+    this.rayPoints=[this.rayTail,this.rayHead]
     this.sun=createSun();world.add(this.sun)
     this.wheel=createWheel();world.add(this.wheel)
     this.lenses=Array.from({length:4},()=>makePrism());world.add(...this.lenses)
@@ -122,7 +135,7 @@ export class Effects{
     this.rings=new Batch(world,new T.RingGeometry(.966,1,64),new T.MeshBasicMaterial({...additive,side:T.DoubleSide}),110)
     this.shade=new Batch(world,new T.PlaneGeometry(),new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false,opacity:.66}),50)
     this.shade.mesh.renderOrder=-2
-    this.batches=[this.rays,this.stars,this.halos,this.rings,this.shade]
+    this.batches=[this.rays,this.stars,this.halos,this.rings,this.shade,this.transientRays,this.traceHeads]
     this.flash=new T.Sprite(new T.SpriteMaterial({...additive,map:flare,color:AQUA,depthTest:false}))
     this.flash.renderOrder=5
     this.lamp=new T.PointLight(AQUA,0,1.46,1.6)
@@ -130,7 +143,11 @@ export class Effects{
     this.motes=Array.from({length:92},()=>[rand()*44-22,rand()*7,rand()*49-24.5])
   }
   clear(){
-    this.entries.length=0;this.fireTime=0
+    this.entries.length=0;this.fireTime=0;this.fireColor=null
+    for(const type of Object.keys(this.entryCounts))this.entryCounts[type]=0
+    this.composite.clear();this.traceHistory.clear();this.trailRibbons.clear();this.rayRibbons.clear()
+    this.flash.visible=false;this.flash.material.opacity=0;this.lamp.intensity=0
+    for(const batch of this.batches){batch.mesh.count=0;batch.flush()}
     this.sun.visible=this.wheel.visible=false;this.shadeSpots=null
     for(const m of this.lenses)m.visible=false
     // The forge loading pass warms both materials. Discard the previous fight's geometry.
@@ -138,18 +155,50 @@ export class Effects{
     this.wheel.userData.upper.set(1,1,-1,-1)
     for(const m of this.marks)m.visible=false
   }
+  insert(entry){
+    const cap=TRANSIENT_CAPS[entry.type]
+    if(!cap||this.entryCounts[entry.type]>=cap||this.entries.length>=PARTICLE_CAP)return false
+    this.entries.push(entry);this.entryCounts[entry.type]++;return true
+  }
   spark(pos,color,count=12,power=1){
-    for(let j=0;j<count&&this.entries.length<PARTICLE_CAP;j++){
+    if(!finitePoint(pos)||!Number.isFinite(count)||!Number.isFinite(power))return
+    count=Math.min(count,TRANSIENT_CAPS.spark-this.entryCounts.spark);power=clamp(power,0,6)
+    for(let j=0;j<count;j++){
       const r=rand()*pi*2,s=(1+rand()*5)*power
-      this.entries.push({type:'spark',p:NEW(pos),vel:new T.Vector3(s*Math.cos(r),(.21+rand())*s,s*Math.sin(r)),color:j%3?color:0xfff3bd,time:0,span:.18+rand()*.34})
+      this.insert({type:'spark',p:NEW(pos),vel:new T.Vector3(s*Math.cos(r),(.21+rand())*s,s*Math.sin(r)),color:j%3?color:0xfff3bd,time:0,span:.18+rand()*.34})
     }
   }
-  ray(from,to,color,size=.023,span=.077){
-    this.entries.push({type:'ray',a:NEW(from),b:NEW(to),color,size,time:0,span})
+  // The sixth argument may be a catalog id or {weapon,style}. Legacy boss
+  // lines keep their original shape; styled shots gain a core/head + strip.
+  ray(from,to,color,size=.023,span=.077,style){
+    if(!finitePoint(from)||!finitePoint(to)||!Number.isFinite(size)||size<=0||!Number.isFinite(span)||span<=0)return false
+    const opts=typeof style==='number'?{weapon:style}:typeof style==='string'?{style}:style??{},g=guns[opts.weapon]
+    return this.insert({type:'ray',a:NEW(from),b:NEW(to),color,size:Math.min(.6,size),time:0,span:Math.min(.65,span),
+      style:opts.style??(g?(g.model===2||g.primary==='tether'?'ribbon':'core-head'):null)})
+  }
+  // Integration helper for main's optional opts.adsTracers. Uses the caller's
+  // exact barrel/world endpoint; it cannot bypass a renderer-side ADS gate.
+  shotTrace(from,to,weapon,{ads=0,adsTracers=false,style}={}){
+    const g=typeof weapon==='number'?guns[weapon]:weapon
+    if(!g||ads>=.86&&!adsTracers)return false
+    return this.ray(from,to,g.color,g.model===2?.048:.018,g.model===2?.16:.065,{weapon:g.id,style})
+  }
+  surfaceMark(pos,normal,options={}){
+    return this.composite.surfaceMark(pos,normal,{map:maps[this.zone],...options})
+  }
+  impactMiss(from,to,g,normal){
+    const gun=typeof g==='number'?guns[g]:g
+    if(!gun||!finitePoint(from)||!finitePoint(to))return false
+    this.spark(to,gun.color,4,.62)
+    return this.surfaceMark(to,normal,{r:gun.model===1?.32:.16,color:gun.color,kind:gun.element==='shock'?'overload':'blast',span:2.7})
+  }
+  burst(pos,kind,r,color,normal){
+    return this.composite.burst(pos,kind,r,color,normal,maps[this.zone])
   }
   shock(pos,color,r=3,span=.4){
-    this.entries.push({type:'wave',p:NEW(pos),color,r,time:0,span})
-    this.spark(pos,color,13)
+    if(!finitePoint(pos)||!Number.isFinite(r)||r<=0||!Number.isFinite(span)||span<=0)return false
+    const added=this.insert({type:'wave',p:NEW(pos),color,r:Math.min(60,r),time:0,span:Math.min(1.5,span)})
+    this.spark(pos,color,13);return added
   }
   beam(from,to,color){
     const end=NEW(to)
@@ -161,13 +210,16 @@ export class Effects{
     }
   }
   hitRing(pos,color,r,span,double=false){
-    if(this.entries.length<PARTICLE_CAP)this.entries.push({type:'hitRing',p:NEW(pos),color,r,time:0,span,double})
+    if(!finitePoint(pos)||!Number.isFinite(r)||r<=0||!Number.isFinite(span)||span<=0)return false
+    return this.insert({type:'hitRing',p:NEW(pos),color,r:Math.min(60,r),time:0,span:Math.min(1.5,span),double})
   }
   fragments(pos,color,count,power,span){
-    for(let j=0;j<count&&this.entries.length<PARTICLE_CAP;j++){
+    if(!finitePoint(pos)||![count,power,span].every(Number.isFinite)||span<=0)return
+    count=Math.min(count,TRANSIENT_CAPS.shard-this.entryCounts.shard);power=clamp(power,0,6)
+    for(let j=0;j<count;j++){
       const a=(j+rand())*2*pi/count,s=(1.2+rand()*1.4)*power
       const vel=new T.Vector3(Math.cos(a)*s,(.45+rand())*s,Math.sin(a)*s)
-      this.entries.push({type:'shard',p:NEW(pos),vel,a,color,time:0,span:span+rand()*.08})
+      this.insert({type:'shard',p:NEW(pos),vel,a,color,time:0,span:Math.min(1.5,span+rand()*.08)})
     }
   }
   hit(e){
@@ -180,8 +232,10 @@ export class Effects{
       this.shock(pos,AQUA,1.8,.38)
     }else if(e.reaction==='flashover'){
       this.hitRing(pos,FLASHOVER,1.22,.27)
+      this.burst(pos,'flashover',1.25,FLASHOVER,e.normal)
       this.spark(pos,FLASHOVER,13,1.5)
     }else if(e.reaction==='overload'){
+      this.burst(pos,'overload',1.18,OVERLOAD,e.normal)
       for(let j=0;j<4&&this.entries.length+2<=PARTICLE_CAP;j++){
         const a=j*pi/2+rand()*.62,s=Math.sin(a),c=Math.cos(a)
         const bend={x:pos.x+.37*s,y:pos.y+(j%2?.25:-.25),z:pos.z+.37*c}
@@ -191,6 +245,7 @@ export class Effects{
       }
       this.spark(pos,OVERLOAD,5,1.2)
     }else if(e.reaction==='shatter'){
+      this.burst(pos,'shatter',1.14,SHATTER,e.normal)
       this.fragments(pos,SHATTER,7,1.7,.23)
       this.spark(pos,SHATTER,5,1.08)
     }else if(e.lucky===true){
@@ -203,15 +258,20 @@ export class Effects{
       this.spark(pos,e.crit?GLOW:(elementTint.get(e.element)??FIRE),e.crit?9:6,e.crit?1.13:.92)
     }
     // The first contacted layer is a small accent, not a second damage tier.
-    if(e.layer==='shield')this.hitRing(pos,0x5be4ff,.61,.16,true)
-    else if(e.layer==='armor')this.fragments(pos,0xd6a279,3,1,.12)
+    if(e.layer==='shield'){
+      this.hitRing(pos,0x5be4ff,e.broken?1.04:.61,e.broken?.27:.16,true)
+      if(e.broken)this.fragments(pos,0x97ecff,8,1.4,.24)
+    }else if(e.layer==='armor'){
+      this.fragments(pos,0xd6a279,e.broken?8:3,e.broken?1.5:1,e.broken?.24:.12)
+      if(e.broken)this.hitRing(pos,0xe4bc94,.83,.22)
+    }
   }
   event(e,id){
     if(e.type==='hit')this.hit(e)
     else if(e.type==='shot'){
       const g=guns[e.weapon??e.gun]
-      if(e.to&&!e.projectile&&(e.by!==id||g.id>2||e.alt))this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,e.charge>.7?.16:.077)
-      if(e.to&&!e.hit&&!e.projectile)this.spark(e.to,g.color,4,.62)
+      if(g&&e.to&&!e.projectile&&(e.by!==id||g.id>2||e.alt))this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,e.charge>.7?.16:.077,g.id)
+      if(g&&e.to&&!e.hit&&!e.projectile)this.impactMiss(e.from,e.to,g,e.normal)
     }else if(e.type==='hunt'){
       this.shock(e.pos,GLOW,6,.68)
       this.spark(e.pos,GLOW,36,2.1)
@@ -224,12 +284,15 @@ export class Effects{
         if(e.hero===1)this.shock(e.pos,color,3.6,.36)
         else this.fragments(e.pos,color,e.hero===2?9:5,.9,.27)
       }else if(e.discipline==='ultimate'){
+        this.burst(e.pos,'ultimate',3.3,color,e.normal)
         this.hitRing(e.pos,color,2.1,.45,true)
         if(e.hero===0)this.shock(e.pos,color,5,.46)
       }else this.shock(e.pos,color,e.hero===1?11:4)
     }else if(e.type==='bolt'){
-      const color=heroes[e.hero].color
-      if(e.discipline==='tactic'){
+      const g=guns[e.weapon??e.gun],color=e.mode&&g?g.color:heroes[e.hero].color
+      if(e.discipline==='ultimate')this.burst(e.to,'ultimate',1.8,color,e.normal)
+      if(e.mode&&g)this.ray(e.from,e.to,color,g.model===2?.048:.035,.19,g.id)
+      else if(e.discipline==='tactic'){
         this.ray(e.from,e.to,color,.044,.19)
         this.hitRing(e.to,color,.92,.43,true)
       }else if(e.discipline==='ultimate'&&e.hero===2){
@@ -257,14 +320,14 @@ export class Effects{
       // A severed shutter sends warm fragments spinning out of the crystal.
       // The last hit explodes at the suspended core, above the ground lane.
       const shards=broken?16:5
-      for(let j=0;j<shards&&this.entries.length<640;j++){
+      for(let j=0;j<shards&&this.entryCounts.shard<TRANSIENT_CAPS.shard;j++){
         const a=(j+rand())*2*pi/shards,r=3.5+rand()*6
         const vel=new T.Vector3(Math.cos(a)*r,(rand()-.37)*13,Math.sin(a)*r)
         const p=NEW(e.pos).addScaledVector(vel,.077)
-        this.entries.push({type:'shard',p,vel,a,color:broken&&j%3?AQUA:GLOW,
+        this.insert({type:'shard',p,vel,a,color:broken&&j%3?AQUA:GLOW,
           time:0,span:(broken?.41:.19)+rand()*.19})
       }
-      if(broken)this.entries.push({type:'lensBurst',p:NEW(e.pos),span:.29,time:0})
+      if(broken)this.insert({type:'lensBurst',p:NEW(e.pos),span:.29,time:0})
     }
     else if(e.type==='lance'){
       const color=e.role==='jammer'?enemyRoles.jammer.color:0xff2652
@@ -275,9 +338,10 @@ export class Effects{
       this.shock(e.to,color,1.45,.19)
     }else if(e.type==='meteor'){
       this.ray({x:e.x+1,y:e.y+20,z:e.z-1},e,0xff9437,.46,.24)
+      this.burst(e,'meteor',e.r,0xff9437,e.normal)
       this.shock(point(e,.15),FIRE,e.r)
     }else if(e.type==='eruption'){
-      for(let d=0;d<e.len;d+=1.15){
+      for(let d=0;d<Math.min(96,e.len);d+=1.15){
         const x=e.x+Math.sin(e.yaw)*d,z=e.z-Math.cos(e.yaw)*d
         const map=maps[this.zone],y=ground(map,x,z)
         const pos={x,y,z}
@@ -293,6 +357,7 @@ export class Effects{
     }else if(e.type==='brandBurst'){
       this.shock(e.pos,WARD,e.r,.28)
     }else if(e.type==='sunburst'){
+      this.burst(e.pos,'ultimate',6,FIRE,e.normal)
       this.shock(e.pos,FIRE,8,.46)
       for(const q of e.beams){
         this.ray(e.pos,q,0xff8b18,.34,.29)
@@ -305,6 +370,7 @@ export class Effects{
         this.ray(e.pos,{x,y:ground(maps[this.zone],x,z),z},FIRE,.076,.25)
       }
     }else if(e.type==='ember'){
+      this.burst(e.pos,'ember',e.r,FIRE,e.normal)
       this.shock(e.pos,FIRE,e.r,.24)
       this.spark(e.pos,GLOW,23,1.22)
       for(let i=0;i<8;i++){
@@ -312,6 +378,7 @@ export class Effects{
         this.ray(e.pos,{x:e.pos.x+Math.sin(a)*1.57,y:e.pos.y+.83+i%3*.31,z:e.pos.z+Math.cos(a)*1.57},FIRE,.049,.19)
       }
     }else if(e.type==='wheel'){
+      this.burst(e.pos,'meteor',4.2,FIRE,e.normal)
       this.shock(e.pos,FIRE,5.7,.54)
       this.spark(e.pos,GLOW,44,1.46)
     }else if(e.type==='eclipsed'||e.type==='quenched'){
@@ -320,6 +387,7 @@ export class Effects{
     }else if(e.type==='pulse'){
       this.spark(e.pos,GLOW,44,1.7)
     }else if(e.type==='blast'){
+      this.burst(e.pos,e.discipline==='ultimate'?'ultimate':'blast',e.r,FIRE,e.normal)
       this.shock(e.pos,FIRE,e.r,e.discipline==='ultimate'?.56:.4)
       if(e.discipline==='ultimate')this.hitRing(e.pos,GLOW,3.1,.33,true)
     }else if(e.type==='swing'){
@@ -337,26 +405,60 @@ export class Effects{
       }
     }
   }
-  fire(weapon){const g=guns[weapon];this.fireTime=g.model===1?.092:.066;this.fireColor=g.color}
-  muzzle(dt,pos,ads){
+  fire(weapon){
+    const g=guns[weapon]
+    if(!g)return
+    this.fireTime=g.model===1?.092:.066;this.fireColor=g.color;this.composite.fire(g)
+  }
+  muzzle(dt,pos,ads=0){
+    dt=Number.isFinite(dt)?clamp(dt,0,.14):0;ads=Number.isFinite(ads)?clamp(ads,0,1):0
     const k=clamp(this.fireTime/.07,0,1)
     this.fireTime=Math.max(0,this.fireTime-dt)
-    this.flash.visible=k>0
+    this.flash.visible=k>0&&finitePoint(pos)
+    if(!finitePoint(pos)){this.lamp.intensity=0;this.composite.muzzle(dt,pos,ads);return}
     this.flash.position.copy(pos);this.lamp.position.copy(pos)
     this.lamp.color.set(this.fireColor||AQUA)
-    this.lamp.intensity=.84*k
+    this.lamp.intensity=.84*k*(1-.72*ads)
     this.flash.material.color.copy(this.lamp.color)
-    this.flash.material.opacity=k*.97*(1-.85*ads)
-    this.flash.scale.set(.63,.49,1).multiplyScalar(.62+.42*k)
+    this.flash.material.opacity=k*.72*(1-.96*ads)
+    this.flash.scale.set(.31,.24,1).multiplyScalar((.62+.42*k)*(1-.6*ads))
+    this.composite.muzzle(dt,pos,ads)
   }
-  line(start,end,width,color,k){
+  line(start,end,width,color,k,batch=this.rays){
+    if(!finitePoint(start)||!finitePoint(end)||!Number.isFinite(width)||!Number.isFinite(k))return
     a.subVectors(end,start)
     const len=a.length()
     if(len<.001)return
     dir.setFromUnitVectors(up,a.normalize())
-    this.rays.put(v.lerpVectors(start,end,.5),width,len,width,color,k,dir)
+    batch.put(v.lerpVectors(start,end,.5),width,len,width,color,k,dir)
+  }
+  drawRay(f,fade,cam){
+    const batch=this.transientRays,width=f.size*(.33+.67*fade)
+    if(!f.style){this.line(f.a,f.b,width,f.color,2.65*fade,batch);return}
+    const {rayHead:head,rayTail:tail,rayDirection:d}=this
+    d.subVectors(f.b,f.a);const len=d.length()
+    if(len<.001)return
+    d.multiplyScalar(1/len)
+    // Hitscan has no authoritative flight history: this is a tapered straight
+    // presentation strip, not a simulated curved projectile ribbon.
+    head.copy(f.b)
+    tail.copy(head).addScaledVector(d,-Math.min(len,f.style==='ribbon'?len:5))
+    this.line(tail,head,width*.48,0xffeed5,1.8*fade,batch)
+    this.line(head,b.copy(head).addScaledVector(d,-Math.min(.2,len)),width*1.7,f.color,2*fade,batch)
+    tail.copy(f.a)
+    this.rayRibbons.put(this.rayPoints,2,cam,width*1.8,f.color,.55*fade)
+  }
+  drawTrace(d,cam,t,high,color){
+    const f=this.traceHistory.sample(d,t)
+    if(!f||f.count<2)return
+    // Low quality keeps every path and its true history, not fewer projectiles.
+    this.trailRibbons.put(f.p,f.count,cam,d.mode==='return'?.19:.085,color,high?.66:.42)
   }
   draw(state,p,cam,dt,t,high){
+    dt=Number.isFinite(dt)?clamp(dt,0,.14):0;t=Number.isFinite(t)?t:0
+    this.trailRibbons.begin();this.rayRibbons.begin()
+    this.traceHistory.begin(t,state.traces||[])
+    this.composite.draw(dt,t,high)
     const map=maps[this.zone=state.zone],floor=(x,z,h=p.y)=>deck(map,x,z,h)
     for(const batch of this.batches)batch.mesh.count=0
     const glow=(pos,size,color,k)=>this.halos.put(pos,size,size,1,color,k,cam.quaternion)
@@ -716,7 +818,9 @@ export class Effects{
     for(let i=count;i<this.marks.length;i++)this.marks[i].visible=false
     for(const d of state.traces||[]){
       if(dist(d,p)>76)continue
+      if(!finitePoint(d)||!guns[d.gun])continue
       const color=guns[d.gun].color,field=d.mode==='ember-patch'||d.mode==='mine'&&d.r
+      if(!field)this.drawTrace(d,cam,t,high,color)
       if(field){
         const pulse=.64+.28*Math.sin(t*8+d.id)
         circle(v.set(d.x,d.y+.046,d.z),d.r,color,1.34*pulse)
@@ -726,7 +830,7 @@ export class Effects{
       }else{
         const fade=clamp(cam.position.distanceTo(d)*.32,.13,1),size=(d.mode==='return'?.24:.13)*fade
         rotation.setFromAxisAngle(spinAxis,t*(d.mode==='return'?19:7)+d.id)
-        this.stars.put(d,size,d.mode==='return'?size*.28:size,size,color,2.5,rotation)
+        this.traceHeads.put(d,size,d.mode==='return'?size*.28:size,size,color,2.5,rotation)
         glow(d,1.86*fade,color,1.7*fade)
       }
     }
@@ -782,8 +886,8 @@ export class Effects{
     this.entries=this.entries.filter(f=>{
       const u=f.time/f.span,fade=1-u
       if(fade<=0)return false
-      f.time+=dt
-      if(f.type==='ray')this.line(f.a,f.b,f.size*(.33+.67*fade),f.color,2.65*fade)
+      f.time+=dt // New event traces still get a visible frame after a long hitch.
+      if(f.type==='ray')this.drawRay(f,fade,cam)
       if(f.type==='hitRing'){
         const r=f.r*(1-.6*fade*fade)
         this.rings.put(f.p,r,r,1,f.color,2.5*fade,cam.quaternion)
@@ -806,7 +910,7 @@ export class Effects{
         f.vel.y-=dt*14.5;f.p.addScaledVector(f.vel,dt)
         const h=floor(f.p.x,f.p.z,f.p.y)+.05
         if(f.p.y<h){f.p.y=h;f.vel.y=Math.abs(f.vel.y)*.33}
-        this.line(f.p,b.copy(f.p).addScaledVector(f.vel,-.03*fade),.027*fade,f.color,3.25*fade)
+        this.line(f.p,b.copy(f.p).addScaledVector(f.vel,-.03*fade),.027*fade,f.color,3.25*fade,this.transientRays)
         if(high&&u<.57)glow(f.p,.28,f.color,.79*fade)
       }
       if(f.type==='wave'){
@@ -815,6 +919,9 @@ export class Effects{
       }
       return true
     })
+    for(const type of Object.keys(this.entryCounts))this.entryCounts[type]=0
+    for(const f of this.entries)this.entryCounts[f.type]++
+    this.trailRibbons.flush();this.rayRibbons.flush()
     for(const batch of this.batches)batch.flush()
   }
 }

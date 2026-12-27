@@ -7,9 +7,10 @@ import {hawkForm} from './beasts/hawk.js'
 import {titanForm} from './beasts/titan.js'
 import {control} from './beasts/motion.js'
 import {createGuardianForm} from './beasts/guardian-forms.js'
-import {primeMetal} from './beasts/forge.js'
+import {primeMetal,updateElementState} from './beasts/forge.js'
+import {createRoleForm} from './beasts/role-forms.js'
 import {guardians,rigPose} from '../shared/guardians.js'
-import {enemyRoles,enemyAffixes} from '../shared/enemy-roles.js'
+import {enemyRoles} from '../shared/enemy-roles.js'
 
 // Dimensions, vulnerable centres and contact times live in beasts/targets.js.
 // Root transform is owned by the scene. dt and time are in seconds. The stock
@@ -43,46 +44,33 @@ function corona(){
   return new T.Sprite(m)
 }
 
-const formsAccent={
-  bulwark:[['chest','facet',0,.01,-.26,.79,.71,.18],['pauldron-1','plate',-.17,.13,0,.38,.23,.42],['pauldron1','plate',.17,.13,0,.38,.23,.42]],
-  mender:[['thorax','canister',-.38,.26,.34,.18,.66,.18],['thorax','canister',.38,.26,.34,.18,.66,.18]],
-  runner:[['rump','blade',-.29,.25,.05,.23,.52,.47],['rump','blade',.29,.25,.05,.23,.52,.47]],
-  weaver:[['thorax','coil',0,-.34,.12,.48,.48,.48],['thorax','coil',0,-.47,.12,.35,.35,.35]],
-  spotter:[['thorax','mast',0,.55,.21,.17,.86,.17],['thorax','facet',0,.96,.21,.35,.34,.29]],
-  jammer:[['thorax','mast',-.56,.17,-.43,.2,.67,.23],['thorax','mast',.56,.17,-.43,.2,.67,.23]],
-  stalker:[['head','blade',-.29,.14,.09,.14,.56,.76],['head','blade',.29,.14,.09,.14,.56,.76]]
-}
-const accents=new Map()
-function shape(name){
-  if(!accents.has(name))accents.set(name,name==='plate'?new T.BoxGeometry(1,1,1):name==='coil'?new T.TorusGeometry(.95,.12,5,14):
-    name==='mast'?new T.ConeGeometry(.65,1,4):name==='canister'?new T.CylinderGeometry(.54,.66,1,6):new T.OctahedronGeometry(.67))
-  return accents.get(name)
-}
-function dress(actor,role,affix){
-  const body=actor.rig.chest?'chest':actor.rig.thorax?'thorax':'rump'
-  const chips=affix&&{
-    plated:[body,'plate',0,.25,-.12,.74,.31,.6],skirmisher:[body,'blade',0,.38,.27,.24,.38,.87],
-    volatile:[body,'canister',0,.41,.26,.39,.55,.39]
-  }[affix]
-  const materials=[],pieces=[]
-  function add(parts,color){
-    const metal=new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.2,metalness:.59,roughness:.36})
-    materials.push(metal)
-    for(const [bone,key,x,y,z,sx,sy,sz] of parts){
-      const mesh=new T.Mesh(shape(key),metal)
-      mesh.position.set(x,y,z);mesh.scale.set(sx,sy,sz)
-      if(key==='coil')mesh.rotation.x=Math.PI*.5
-      if(role==='jammer'&&key==='mast')mesh.rotation.z=-Math.sign(x)*.46
-      actor.rig[bone].add(mesh);pieces.push(mesh)
-    }
+// Keep authoritative weak-point ancestors live during the decorative hold.
+function protectedRig(actor){
+  const protectedBones=new Set()
+  function protect(bone){
+    while(bone?.isBone){protectedBones.add(bone);bone=bone.parent}
   }
-  if(role)add(formsAccent[role],enemyRoles[role].color)
-  if(chips)add([chips],enemyAffixes[affix].color)
-  return {
-    update(pose,time){
-      for(const material of materials)material.emissiveIntensity=pose.phase==='wind'?.36+.76*pose.progress:.19+.08*Math.sin(time*3)
-      for(const mesh of pieces)mesh.visible=!pose.cloaked&&(pose.hp>0||pose.phase==='dead'&&pose.progress<.48)
-    },dispose(){for(const material of materials)material.dispose()}
+  protect(actor.rig.focus);protect(actor.rig.head);protect(actor.rig.turret)
+  if(actor.kind==='hawk')for(const name of ['thorax','elbow-1','elbow1','wrist-1','wrist1'])protect(actor.rig[name])
+  return protectedBones
+}
+function visualPause(actor,protectedBones){
+  const saved=actor.mesh.skeleton.bones.filter(b=>!protectedBones.has(b)).map(b=>({bone:b,p:new T.Vector3(),q:new T.Quaternion(),s:new T.Vector3()}))
+  let lastImpact=0,remaining=0
+  return (pose,dt)=>{
+    const impact=Number.isFinite(pose.impact)?T.MathUtils.clamp(pose.impact,0,1):0
+    const onset=impact===1&&lastImpact<1
+    lastImpact=impact
+    if(pose.hitstopEnabled===false||['dead','spawn','stun'].includes(pose.phase)||(pose.hp??1)<=0){remaining=0;return false}
+    remaining=Math.max(0,remaining-(Number.isFinite(dt)?Math.max(0,dt):0))
+    if(onset){
+      remaining=.038
+      for(const {bone,p,q,s} of saved){p.copy(bone.position);q.copy(bone.quaternion);s.copy(bone.scale)}
+      return false // Sample the impact frame, then hold subsequent visual poses.
+    }
+    if(!remaining)return false
+    for(const {bone,p,q,s} of saved){bone.position.copy(p);bone.quaternion.copy(q);bone.scale.copy(s)}
+    return true
   }
 }
 
@@ -93,8 +81,12 @@ export function createMonster(kind,aspect,role,affix){
   warmMonster(kind)
   const actor=forms.get(kind)(),glow=corona()
   let form
-  const ornament=(role||affix)&&dress(actor,role,affix)
-  if(role)glow.material.color.setHex(enemyRoles[role].color)
+  const ornament=!king&&(role||affix)?createRoleForm(actor,role,affix):null
+  const protectedBones=protectedRig(actor),pause=visualPause(actor,protectedBones)
+  const reactionBones=actor.mesh.skeleton.bones.filter(b=>['back','rump','chest','hips','thorax'].includes(b.name)&&!protectedBones.has(b))
+  const impactDirection=new T.Vector3(),localImpact=new T.Vector3(),impactRotation=new T.Quaternion(),previousImpact=new T.Quaternion(),impactEuler=new T.Euler()
+  let impactAge=1,impactStrength=0
+  if(enemyRoles[role])glow.material.color.setHex(enemyRoles[role].color)
   actor.root.scale.setScalar(size)
   if(king)glow.material.color.setHex(king.color)
   const width={hound:.43,guard:.379,wing:.911,ray:1.09,hawk:.697,titan:1.83}[kind]
@@ -102,22 +94,45 @@ export function createMonster(kind,aspect,role,affix){
   actor.rig.focus.add(glow)
   glow.position.z=-width*.035
   function update(pose,dt,time){
+    impactRotation.copy(previousImpact).invert()
+    for(const bone of reactionBones)bone.quaternion.premultiply(impactRotation)
+    previousImpact.identity()
     let rigInput=pose
     if(king||pose.base!==undefined){
       rigInput={...(king?rigPose(pose):pose),x:pose.x/size,z:pose.z/size,y:(pose.y-(pose.base||0))/size,vx:pose.vx/size,vz:pose.vz/size}
     }
     control(actor,rigInput,dt,time)
+    ornament?.poseRig(pose)
+    const held=pause(pose,dt)
+    updateElementState(actor,pose,dt,time)
     const {x,w}=actor.uniform.value
     glow.scale.setScalar(width*(1+.64*x))
     glow.material.opacity=Math.min(1,w*(.56+.63*x))
     actor.veil.value=T.MathUtils.damp(actor.veil.value,pose.cloaked?.61:0,12,dt)
-    glow.visible=glow.material.opacity>.04&&actor.veil.value<.26
-    ornament?.update?.(pose,time)
+    glow.visible=!pose.cloaked&&glow.material.opacity>.04&&actor.veil.value<.26
+    ornament?.update(pose,time,held)
     // The form gets the real attack name, not the shared rig's pose alias.
     form?.update(pose,dt)
+    impactAge=Math.min(1,impactAge+Math.max(0,Number.isFinite(dt)?dt:0))
+    if(impactAge<.22&&!['dead','spawn'].includes(pose.phase)&&(pose.hp??1)>0){
+      const strength=impactStrength*Math.sin(Math.PI*impactAge/.22)*(1-impactAge/.22)
+      localImpact.copy(impactDirection).applyQuaternion(impactRotation.copy(actor.root.quaternion).invert())
+      impactEuler.set(localImpact.z*strength,0,-localImpact.x*strength)
+      previousImpact.setFromEuler(impactEuler)
+      for(const bone of reactionBones)bone.quaternion.premultiply(previousImpact)
+    }
   }
   update({phase:'move',x:0,y:0,z:0,yaw:0,vx:0,vz:0,progress:0,hp:1},1/60,0)
   actor.feet={};actor.phase=undefined;actor.gait=undefined
   if(king)form=createGuardianForm(actor,aspect)
-  return {root:actor.root,update,dispose(){ornament?.dispose?.();form?.dispose();glow.material.dispose();actor.dispose()}}
+  let disposed=false
+  return {root:actor.root,react(e){
+    const d=e?.direction
+    if(disposed||e.kill||!d||![d.x,d.y,d.z].every(Number.isFinite)||Math.hypot(d.x,d.y,d.z)<.001)return
+    impactDirection.set(d.x,d.y,d.z).normalize();impactAge=0
+    impactStrength=e.stun?.18:e.crit?.15:.11
+  },update(pose,dt,time){if(!disposed)update(pose,dt,time)},dispose(){
+    if(disposed)return
+    disposed=true;ornament?.dispose();form?.dispose();glow.material.dispose();actor.dispose()
+  }}
 }

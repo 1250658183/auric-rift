@@ -1,97 +1,287 @@
 import {dist,angle,clamp,guns} from '../shared/rules.js'
 const shots=['rifle','shell','rail']
 const tones=[151,102,151,482,711,127,370,651,185,775,95,583]
+export const voiceLimits=Object.freeze({total:24,remote:6,reserve:8})
+// Attack sweep, body decay/waveform, then a short receiver mechanism. These
+// follow catalog primaries, not loadout slots or three shared WAV geometries.
+const archetypes={
+  hitscan:[7600,360,.075,.32,.16,'triangle',2100,.037],
+  scatter:[4900,95,.16,.22,.31,'sawtooth',880,.075],
+  pierce:[9200,950,.08,.36,.19,'sine',3400,.043],
+  charge:[6100,780,.13,.58,.26,'sine',1700,.061],
+  chain:[8400,1800,.064,.72,.14,'square',4300,.028],
+  lob:[1850,80,.13,.19,.3,'triangle',540,.068],
+  homing:[4200,620,.11,1.18,.22,'sine',2500,.055],
+  ricochet:[7800,1400,.05,.68,.18,'triangle',5300,.035],
+  burst:[6800,380,.058,.42,.12,'square',1400,.03],
+  return:[3800,920,.14,1.4,.24,'sawtooth',3100,.072],
+  mine:[1500,90,.12,.28,.27,'triangle',650,.08],
+  tether:[5100,1350,.1,1.26,.23,'sine',3900,.047]
+}
+const level=(value,fallback=1)=>Number.isFinite(value)?clamp(value,0,1):fallback
+const hidden=()=>!!globalThis.document?.hidden
+const hitKind=e=>e.kill?'kill':e.stun?'stun':['flashover','overload','shatter'].includes(e.reaction)?e.reaction:
+  e.lucky===true?'lucky':e.crit?'weakpoint':'body'
+const hitRank=e=>({kill:7,stun:6,flashover:5,overload:5,shatter:5,lucky:4,weakpoint:4,body:3})[hitKind(e)]
+
+// Tuples are [start Hz, end Hz, seconds, gain, noise, delay, waveform/filter].
+// The playback methods below consume these exact profiles.
+export function fireProfile(id,alt=false){
+  if(!Number.isInteger(id)||!guns[id])return null
+  const g=guns[id],a=archetypes[g.primary],tone=tones[id]
+  const layers=[
+    [a[0]*(alt?.62:1),a[1],a[2],.2,true,0,'bandpass'],
+    [tone*(alt?1.58:1),id<3&&!alt?33:tone*a[3],a[4],.43,false,0,a[5]]
+  ]
+  if(alt)layers.push([tone*1.92,tone*.77,.132,.16,false,.04,'triangle'])
+  return {base:shots[g.model],mechanical:g.primary,layers}
+}
+export function hitProfile(e){
+  const kind=hitKind(e)
+  const profiles={
+    kill:[[87,39,.23,.27,false,0,'triangle'],[720,692,.105,.12,false,0,'triangle'],[1080,1024,.16,.13,false,.047,'triangle']],
+    stun:[[164,54,.19,.23,false,0,'triangle'],[3460,390,.23,.23,true,0,'lowpass']],
+    flashover:[[2950,316,.185,.21,true,0,'lowpass'],[288,108,.14,.13,false,0,'triangle']],
+    overload:[[735,165,.088,.18,false,0,'triangle'],[1445,350,.124,.13,false,.048,'triangle']],
+    shatter:[[6970,2590,.102,.18,true,0,'lowpass'],[3050,1610,.11,.115,false,.023,'triangle']],
+    lucky:[[1260,1790,.074,.13,false,0,'triangle'],[1770,2200,.116,.11,false,.055,'triangle']],
+    weakpoint:[[2420,1040,.102,.155,false,0,'triangle'],[6460,1840,.119,.118,true,0,'lowpass']],
+    body:e.layer==='shield'?[[920,1880,.09,.12,false,0,'sine'],[3900,2600,.07,.09,true,0,'bandpass']]:
+      e.layer==='armor'?[[310,103,.075,.14,false,0,'square'],[1850,440,.052,.128,true,0,'bandpass']]:
+      [[186,63,.084,.14,false,0,'sine'],[1160,406,.09,.128,true,0,'lowpass']]
+  }
+  const layers=profiles[kind]
+  if(e.layer==='shield'){
+    layers.push([e.broken?3200:1610,e.broken?740:2200,e.broken?.14:.071,e.broken?.14:.058,false,.024,'triangle'])
+    if(e.broken)layers.push([5800,2100,.13,.09,true,.044,'lowpass'])
+  }else if(e.layer==='armor')layers.push([e.broken?1360:780,220,e.broken?.13:.054,e.broken?.14:.067,true,.018,'bandpass'])
+  return {kind,layers}
+}
+const wallProfile=[[690,120,.046,.075,true,0,'highpass'],[235,62,.042,.055,false,.009,'square']]
+export function reloadProfile(metadata={}){
+  const id=typeof metadata.weapon==='object'?metadata.weapon?.id:metadata.weapon
+  const g=guns[Number.isInteger(id)?id:0],span=clamp(Number.isFinite(metadata.span)?metadata.span:g?.reload??1.42,.35,3)
+  const empty=metadata.empty===true
+  return {mechanical:g?.primary??'hitscan',span,empty,layers:empty?
+    [[920,170,.08,.13,true,span*.72,'bandpass'],[2450,630,.11,.12,false,span*.86,'square']]:
+    [[1460,810,.052,.08,true,span*.68,'bandpass']]}
+}
+
 export class Sound{
   constructor(opts,defer=false){
     this.defer=defer
     this.opts=opts;this.buffers={};this.busy=new Set()
-    this.playing=false
+    this.playing=false;this.voices=new Set();this.loops=new Map();this.recent=new Map();this.epoch=0;this.voiceGroup=0
+    this.voice={priority:1,remote:false,confirm:false,tag:'',group:0}
+  }
+  audible(music=false){
+    return !!this.ctx&&this.ctx.state!=='closed'&&!this.opts.mute&&!hidden()&&level(music?this.opts.music:this.opts.vol,music?0:1)>0
+  }
+  scope(options,play){
+    const previous=this.voice
+    this.voice={...previous,...options,group:++this.voiceGroup}
+    try{return play()}finally{this.voice=previous}
+  }
+  release(v,stop=false){
+    if(!this.voices.delete(v))return
+    v.source.onended=null
+    if(stop)try{v.source.stop(this.ctx.currentTime)}catch{}
+    for(const node of v.nodes)try{node.disconnect()}catch{}
+    if(v.loop){
+      this.loops.delete(v.loop)
+      if(v.loop==='wind')this.wind=null
+    }
+  }
+  prune(){
+    for(const v of this.voices)if(v.end<=this.ctx.currentTime)this.release(v,true)
+  }
+  admit(){
+    this.prune()
+    const {priority,remote,confirm}=this.voice
+    const count=predicate=>[...this.voices].filter(predicate).length
+    // No remote or routine voice can consume the eight confirmation slots.
+    while(this.voices.size>=voiceLimits.total||
+      !confirm&&count(v=>!v.confirm)>=voiceLimits.total-voiceLimits.reserve||
+      remote&&count(v=>v.remote)>=voiceLimits.remote){
+      const remoteFull=remote&&count(v=>v.remote)>=voiceLimits.remote
+      const routineFull=!confirm&&count(v=>!v.confirm)>=voiceLimits.total-voiceLimits.reserve
+      const victim=[...this.voices].filter(v=>!v.loop&&
+        (v.priority<priority||confirm&&v.confirm&&v.priority===priority&&v.group!==this.voice.group)&&
+        (!remoteFull||v.remote)&&(!routineFull||!v.confirm))
+        .sort((a,b)=>a.priority-b.priority||a.start-b.start)[0]
+      if(!victim)return false
+      this.release(victim,true)
+    }
+    return true
+  }
+  track(source,nodes,start,end,loop=''){
+    const v={...this.voice,source,nodes,start,end,loop}
+    this.voices.add(v)
+    if(loop)this.loops.set(loop,v)
+    source.onended=()=>this.release(v)
+    return v
+  }
+  cancel(tag){
+    for(const v of this.voices)if(v.tag===tag)this.release(v,true)
+  }
+  reset(){
+    this.epoch++;this.playing=false;this.recent.clear()
+    for(const v of this.voices)this.release(v,true)
+  }
+  claim(key,span){
+    const t=this.ctx.currentTime
+    for(const [name,until] of this.recent)if(until<=t)this.recent.delete(name)
+    if(this.recent.has(key))return false
+    if(this.recent.size>=128)this.recent.delete(this.recent.keys().next().value)
+    this.recent.set(key,t+span)
+    return true
   }
   start(){
-    if(!window.AudioContext)return
+    const Context=globalThis.window?.AudioContext??globalThis.AudioContext
+    if(!Context)return
     if(!this.ctx){
-      const c=this.ctx=new AudioContext({latencyHint:'interactive'})
+      const c=this.ctx=new Context({latencyHint:'interactive'})
       this.master=c.createGain();this.music=c.createGain()
       const limiter=c.createDynamicsCompressor()
       limiter.threshold.value=-13;limiter.knee.value=13;limiter.ratio.value=5
       this.master.connect(limiter);this.music.connect(limiter);limiter.connect(c.destination)
-      this.noise=c.createBuffer(1,c.sampleRate*.8,c.sampleRate)
+      this.noise=c.createBuffer(1,Math.ceil(c.sampleRate*.8),c.sampleRate)
       const noise=this.noise.getChannelData(0)
       for(let i=0;i<noise.length;i++)noise[i]=Math.random()*2-1
       this.sync()
     }
     if(this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})
   }
+  loop(name){
+    if(this.loops.has(name)||!this.buffers[name]||!this.audible(name==='score'))return
+    this.scope({priority:1,remote:false,confirm:false,tag:'background'},()=>{
+      if(!this.admit())return
+      const c=this.ctx,source=c.createBufferSource(),nodes=[source]
+      source.buffer=this.buffers[name];source.loop=true
+      if(name==='score')source.connect(this.music)
+      else{
+        this.wind=c.createGain();this.wind.gain.value=this.playing?.13:.05
+        source.connect(this.wind).connect(this.master);nodes.push(this.wind)
+      }
+      const v=this.track(source,nodes,c.currentTime,Infinity,name)
+      try{source.start()}catch{this.release(v,true)}
+    })
+  }
   async load(name){
-    if(this.buffers[name]||this.busy.has(name))return
+    if(!this.ctx)return
+    const loop=name==='score'||name==='wind'
+    if(this.buffers[name]){if(loop)this.loop(name);return}
+    if(this.busy.has(name))return
+    const c=this.ctx,epoch=this.epoch
     this.busy.add(name)
     try{
-      const loop=name==='score'||name==='wind'
       const body=await fetch(name+(loop?'.mp3':'.wav'),{priority:loop||!this.playing?'low':'auto'})
       if(!body.ok)return
-      this.buffers[name]=await this.ctx.decodeAudioData(await body.arrayBuffer())
-      if(name==='score'||name==='wind'){
-        const v=this.ctx.createBufferSource()
-        v.buffer=this.buffers[name];v.loop=true
-        if(name==='score')v.connect(this.music)
-        else{this.wind=this.ctx.createGain();v.connect(this.wind).connect(this.master)}
-        v.start();this.sync()
-      }
+      this.buffers[name]=await c.decodeAudioData(await body.arrayBuffer())
+      if(loop&&epoch===this.epoch&&c===this.ctx)this.loop(name)
     }catch{}finally{this.busy.delete(name)}
   }
   sync(playing=this.playing){
+    if(this.playing&&!playing){
+      for(const v of this.voices)if(!v.loop)this.release(v,true)
+      this.recent.clear()
+    }
     this.playing=playing
     if(!this.ctx)return
-    const t=this.ctx.currentTime,vol=this.opts.mute||document.hidden?0:1
-    if(!this.defer&&vol&&this.opts.vol>0){
+    this.prune()
+    for(const v of this.voices)if(!this.audible(v.loop==='score'))this.release(v,true)
+    const t=this.ctx.currentTime,vol=this.opts.mute||hidden()?0:1
+    this.master.gain.setTargetAtTime(level(this.opts.vol)*vol,t,.045)
+    this.music.gain.setTargetAtTime(level(this.opts.music,0)*(playing?.46:.87)*vol,t,.16)
+    this.wind?.gain.setTargetAtTime(playing?.13:.05,t,.3)
+    if(!this.defer&&this.audible()){
       for(const name of [...shots,'reload','roar'])this.load(name)
       if(playing)this.load('wind')
     }
-    if(!this.defer&&vol&&this.opts.music>0)this.load('score')
-    this.master.gain.setTargetAtTime(this.opts.vol*vol,t,.045)
-    this.music.gain.setTargetAtTime(this.opts.music*(playing?.46:.87)*vol,t,.16)
-    this.wind?.gain.setTargetAtTime(playing?.13:.05,t,.3)
+    if(!this.defer&&this.audible(true))this.load('score')
   }
-  output(src,volume,pan=0){
+  output(src,volume,pan=0,nodes=[]){
     const c=this.ctx,g=c.createGain()
-    src.connect(g);g.gain.value=volume
+    src.connect(g);g.gain.value=volume;nodes.push(g)
     if(pan){
-      const p=c.createStereoPanner();p.pan.value=clamp(pan,-1,1);g.connect(p).connect(this.master)
+      const p=c.createStereoPanner();p.pan.value=clamp(pan,-1,1);g.connect(p).connect(this.master);nodes.push(p)
     }else g.connect(this.master)
     return g
   }
   sample(key,volume=1,pitch=1,pan=0,when=0){
-    if(!this.buffers[key]||this.opts.mute)return false
-    const src=this.ctx.createBufferSource()
+    if(!this.audible()||!this.buffers[key]||![volume,pitch,pan,when].every(Number.isFinite)||volume<=0||pitch<=0||!this.admit())return false
+    const c=this.ctx,src=c.createBufferSource(),nodes=[src]
+    pitch=clamp(pitch,.25,4);when=clamp(when,0,3)
+    const start=c.currentTime+when,duration=clamp(this.buffers[key].duration/pitch||.3,.015,4)
     src.buffer=this.buffers[key];src.playbackRate.value=pitch
-    this.output(src,volume,pan);src.start(this.ctx.currentTime+when)
+    this.output(src,level(volume),pan,nodes)
+    const v=this.track(src,nodes,start,start+duration+.01)
+    try{src.start(start);src.stop(v.end)}catch{this.release(v,true);return false}
     return true
   }
-  pulse(f,end,time,gain,noise=false,pan=0,delay=0){
+  pulse(f,end,time,gain,noise=false,pan=0,delay=0,shape='triangle'){
     const c=this.ctx
-    if(!c||this.opts.mute)return
-    const start=c.currentTime+delay
+    if(!this.audible()||![f,end,time,gain,pan,delay].every(Number.isFinite)||f<=0||end<=0||time<=0||gain<=0||noise&&!this.noise||!this.admit())return false
+    time=clamp(time,.012,3);delay=clamp(delay,0,3)
+    const start=c.currentTime+delay,nodes=[]
     let n,source,freq
     if(noise){
       n=c.createBufferSource();n.buffer=this.noise;n.loop=true
-      source=c.createBiquadFilter();source.type='lowpass';n.connect(source);freq=source.frequency
+      source=c.createBiquadFilter();source.type=['bandpass','highpass'].includes(shape)?shape:'lowpass'
+      source.Q.value=shape==='bandpass'?1.4:.7
+      n.connect(source);freq=source.frequency;nodes.push(n,source)
     }else{
-      source=n=c.createOscillator();n.type='triangle';freq=n.frequency
+      source=n=c.createOscillator();n.type=['sine','square','sawtooth'].includes(shape)?shape:'triangle';freq=n.frequency;nodes.push(n)
     }
-    const a=this.output(source,0,pan).gain
-    freq.setValueAtTime(f,start);freq.exponentialRampToValueAtTime(end,start+time)
-    a.setValueAtTime(.00001,start);a.linearRampToValueAtTime(gain,start+.003)
+    const a=this.output(source,0,pan,nodes).gain
+    freq.setValueAtTime(clamp(f,20,c.sampleRate*.45),start)
+    freq.exponentialRampToValueAtTime(clamp(end,20,c.sampleRate*.45),start+time)
+    a.setValueAtTime(.00001,start);a.linearRampToValueAtTime(level(gain),start+.003)
     a.exponentialRampToValueAtTime(.0001,start+time)
-    n.start(start);n.stop(start+time+.01)
+    const v=this.track(n,nodes,start,start+time+.01)
+    try{n.start(start);n.stop(v.end)}catch{this.release(v,true);return false}
+    return true
   }
-  fire(id,pan=0,other=false,gain=1,alt=false){
-    const g=guns[id],amount=(other?.265:.9)*gain,low=g.model===1
-    this.sample(shots[g.model],amount*(id>2?.7:1),(.964+Math.random()*.06)*(other?.91:1)*(alt?.81:1),pan)
-    this.pulse(tones[id]*(alt?1.58:1),id>2?tones[id]*.4:33,low?.31:.16,amount*.43,false,pan)
-    this.pulse(alt?4650:7500,210,.112,amount*.2,true,pan)
-    if(alt)this.pulse(tones[id]*1.92,tones[id]*.77,.132,amount*.16,false,pan,.04)
+  profile(layers,pan=0,gain=1){
+    for(const [f,end,time,volume,noise,delay,shape] of layers)this.pulse(f,end,time,volume*gain,noise,pan,delay,shape)
   }
-  action(name){
+  mechanism(name){
+    const key='mechanical:'+name
+    if(this.buffers[key])return key
+    const a=archetypes[name],f=name==='low-ammo'?420:a?.[6],time=name==='low-ammo'?.105:a?.[7]
+    if(!this.ctx||!f)return null
+    const c=this.ctx,buffer=c.createBuffer(1,Math.ceil(c.sampleRate*time),c.sampleRate),data=buffer.getChannelData(0)
+    const grit=this.noise?.getChannelData(0)
+    for(let i=0;i<data.length;i++){
+      const t=i/c.sampleRate,envelope=Math.min(1,t/.0015)*Math.exp(-t*7/time)*(1-i/data.length)
+      data[i]=envelope*(Math.sin(t*f*Math.PI*2)*.45+Math.sin(t*f*2.71*Math.PI*2)*.22+(grit?.[i%grit.length]??0)*.18)
+    }
+    this.buffers[key]=buffer
+    return key
+  }
+  fire(id,pan=0,other=false,gain=1,alt=false,metadata){
+    const profile=fireProfile(id,alt)
+    if(!profile||!this.audible()||![pan,gain].every(Number.isFinite)||gain<=0)return
+    if(!other)this.cancel('reload')
+    return this.scope({priority:other?0:2,remote:!!other,confirm:false,tag:'fire'},()=>{
+      const amount=(other?.265:.9)*level(gain)
+      this.sample(profile.base,amount*(id>2?.7:1),(.964+Math.random()*.06)*(other?.91:1)*(alt?.81:1),pan)
+      this.profile(profile.layers,pan,amount)
+      this.sample(this.mechanism(profile.mechanical),amount*.19,alt?.83:1,pan,.032)
+      // Remaining ammo is supplied by authoritative/predicted callers. Never
+      // subtract rounds here: refills, alternates and loadouts change capacity.
+      if(!other&&Number.isFinite(metadata?.ammo)&&Number.isFinite(metadata?.capacity)&&metadata.capacity>0&&
+        metadata.ammo>=0&&metadata.ammo<=metadata.capacity*.2){
+        this.sample(this.mechanism('low-ammo'),amount*.23,1,pan,.065)
+      }
+    })
+  }
+  action(name,metadata={}){
+    if(!this.audible())return
+    if(name==='swap')this.cancel('reload')
+    return this.scope({priority:2,remote:false,confirm:false,tag:name==='reload'?'reload':'action'},()=>this.performAction(name,metadata??{}))
+  }
+  performAction(name,metadata){
     if(name==='click')this.pulse(1360,658,.069,.097)
     if(name==='dash'){this.pulse(2400,138,.41,.51,true);this.pulse(185,46,.31,.21)}
     if(name==='jump')this.pulse(954,206,.23,.22,true)
@@ -108,10 +298,33 @@ export class Sound{
     if(name==='step'){this.pulse(156,46,.135,.064);this.pulse(1200+Math.random()*900,90,.142,.125,true)}
     if(name==='land'){this.pulse(143,31,.26,.19);this.pulse(780,111,.25,.28,true)}
     if(name==='swap'){this.pulse(2490,702,.17,.17,true);this.pulse(2660,400,.085,.21,true,.12,.144)}
-    if(name==='reload')this.sample('reload',.91)
+    if(name==='reload'){
+      this.cancel('reload')
+      const profile=reloadProfile(metadata),key=this.mechanism(profile.mechanical)
+      const buffer=this.buffers.reload
+      this.sample('reload',.7,buffer?clamp(buffer.duration/profile.span,.5,2):1)
+      this.sample(key,.16,1,0,0)
+      this.sample(key,.18,profile.empty?.78:1.12,0,profile.span*.55)
+      this.profile(profile.layers)
+    }
   }
   event(e,p,own){
-    if(!this.ctx||!p)return
+    if(!e||!p||!this.audible())return
+    own=own===true&&e.by===p.id
+    if(e.type==='hit'&&!own)return
+    const confirm=e.type==='hit',targeted=e.to===p.id||e.id===p.id
+    const priority=confirm?Math.max(hitRank(e),e.broken?5:0):targeted?4:own?2:0
+    if(confirm&&!this.claim(`hit:${e.by}:${e.mob}:${e.serial??''}:${hitKind(e)}:${e.layer??''}:${!!e.broken}`,.035))return
+    if(e.type==='shot'&&e.serial!=null&&!this.claim(`shot:${e.by}:${e.weapon??e.gun}:${e.serial}`,.12))return
+    // Splash/reaction batches may repeat a single explosion per target/pellet.
+    // Coalesce only the same owner, payload and position in a short window.
+    if(e.type==='blast'){
+      const o=e.pos||e,key=[e.by,e.gun,e.serial,e.discipline,...['x','y','z'].map(k=>Number.isFinite(o[k])?Math.round(o[k]*2):'')].join(':')
+      if(!this.claim('blast:'+key,.065))return
+    }
+    return this.scope({priority,remote:!own&&!targeted,confirm,tag:'event'},()=>this.performEvent(e,p,own))
+  }
+  performEvent(e,p,own){
     const origin=e.pos||e.from||e.mark||e
     const pan=Number.isFinite(origin.x)?.86*Math.sin(angle(p,origin)-p.yaw):0
     if(e.type==='mark'){
@@ -149,38 +362,14 @@ export class Sound{
       this.pulse(722,706,.78,.21*gain,false,pan,.019)
       this.pulse(1152,1039,.45,.15*gain,false,pan,.012)
     }
-    if(e.type==='shot'&&!own)this.fire(e.weapon??e.gun,pan,true,atten,!!e.alt)
-    if(e.type==='launch'&&!own)this.pulse(2750,319,.87,.27*atten,true,pan)
-    if(e.type==='hit'&&own){
-      if(e.kill){
-        this.pulse(87,39,.23,.27)
-        this.pulse(720,692,.105,.12)
-        this.pulse(1080,1024,.16,.13,false,0,.047)
-      }else if(e.stun){
-        this.pulse(164,54,.19,.23)
-        this.pulse(3460,390,.23,.23,true)
-      }else if(e.reaction==='flashover'){
-        this.pulse(2950,316,.185,.21,true)
-        this.pulse(288,108,.14,.13)
-      }else if(e.reaction==='overload'){
-        this.pulse(735,165,.088,.18)
-        this.pulse(1445,350,.124,.13,false,0,.048)
-      }else if(e.reaction==='shatter'){
-        this.pulse(6970,2590,.102,.18,true)
-        this.pulse(3050,1610,.11,.115,false,0,.023)
-      }else if(e.lucky===true){
-        this.pulse(1260,1790,.074,.13)
-        this.pulse(1770,2200,.116,.11,false,0,.055)
-      }else if(e.crit){
-        this.pulse(2420,1040,.102,.155)
-        this.pulse(6460,1840,.119,.118,true)
-      }else{
-        this.pulse(1160,406,.084,.14)
-        this.pulse(5900,1770,.126,.128,true)
-      }
-      if(e.layer==='shield')this.pulse(1610,2200,.071,.058,false,0,.024)
-      else if(e.layer==='armor')this.pulse(780,220,.054,.067,true,0,.018)
+    if(e.type==='shot'){
+      if(!own)this.fire(e.weapon??e.gun,pan,true,atten,!!e.alt)
+      // A no-hit report is a dry contact/miss cue, not a fabricated body hit.
+      // Projectile launches have no impact yet. Own shots are fired by main.
+      if(e.hit===false&&!e.projectile)this.profile(wallProfile,pan,own?1:atten*.3)
     }
+    if(e.type==='launch'&&!own)this.pulse(2750,319,.87,.27*atten,true,pan)
+    if(e.type==='hit'&&own)this.profile(hitProfile(e).layers)
     if(e.type==='hurt'&&e.id===p.id){
       if(e.layer==='shield'){
         this.pulse(e.broken?2400:680,218,.18,.21)

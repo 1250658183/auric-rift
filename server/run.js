@@ -4,9 +4,9 @@ import {guardians} from '../shared/guardians.js'
 import {channeling,eclipseLimit} from '../shared/eclipse.js'
 import {forging,wheelLimit} from '../shared/wheel.js'
 import {advanceFlap} from '../shared/flightpose.js'
-import {build,draftable,omens,tierOf} from '../shared/buildcraft.js'
-import {DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
-import {weaponId} from '../shared/weapons.js'
+import {activeAwakening,build,buildThemes,draftable,omens,tierOf} from '../shared/buildcraft.js'
+import {DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,RELOADED,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
+import {equippedGun,weaponId} from '../shared/weapons.js'
 import {target,between,cast,weak} from '../shared/target.js'
 import {EYE,aim,tip} from '../shared/rules.js'
 import {stepEnemy,stepThreats} from './ai.js'
@@ -16,8 +16,9 @@ import {reveal,vigil,wake,intercept} from './pass.js'
 import {fireWeapon,ability,ailment,reloadBurst,harm,restore} from './arsenal.js'
 import {placeLookouts,patrol,counterPosition} from './outpost.js'
 import {stepWeaponActions,weaponTraces} from './weapon-actions.js'
-import {initKit,beginLootZone,giveOffers,grantCoins} from './loot.js'
+import {initKit,beginLootZone,giveOffers,grantCoins,expireOffers} from './loot.js'
 import {validateLoadout} from '../shared/loot.js'
+import {canClaimGround} from '../shared/ground-loot.js'
 import {sanitizeTuning,resetDisciplines} from '../shared/disciplines.js'
 import {disciplineStep} from './disciplines.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
@@ -26,6 +27,8 @@ import {expeditionCollectibles,expeditionEnding} from '../shared/expedition.js'
 import {openExpedition,useExpedition,stepExpedition,expeditionEvent,expeditionState} from './expedition.js'
 
 const boss='titan'
+const canDraft=(p,i)=>Number.isInteger(i)&&i>=0&&!!boons[i]&&
+  (p.mods[i]??0)<boons[i].max&&draftable(p,i)
 export function rng(seed){
   return ()=>{seed=Math.imul(seed,1664525)+1013904223|0;return (seed>>>0)/4294967296}
 }
@@ -52,11 +55,12 @@ export class Run{
     this.queue=[];this.fallen=0;this.total=0;this.group=0;this.next=0;this.nextSpawn=0
     this.bossStage=0;this.paused=false;this.left=0;this.readyAge=0;this.cleared=false
     this.signals=[];this.site=0;this.visited=0;this.travel=[];this.patrol=false;this.hunt=null;this.posted=false;this.response=null
+    this.guardianDrop=null;this.guardianRewarded=false;this.finalLootUntil=0
   }
   player(p){
     Object.assign(p,{hp:0,sh:0,rank:0,gun:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
       casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
-      runes:0,blueprints:[],etch:null,bursts:0,series:0,focusId:0,focusUntil:0})
+      runes:0,blueprints:[],etch:null,rerolls:2,offerRev:0,bursts:0,series:0,focusId:0,focusUntil:0})
     initKit(p,p.startingKit)
     p.tuning=p.startingTuning;resetDisciplines(p)
     place(p,this.map,p.slot)
@@ -71,6 +75,7 @@ export class Run{
       this.player(p);p.inv=4
       const peers=this.players.filter(b=>b!==p&&b.mods)
       p.rank=Math.max(0,...peers.map(b=>b.rank))
+      p.rerolls=Math.min(p.rerolls,this.rerollFloor,...peers.map(b=>b.rerolls))
       // Arrivals should not be six upgrades behind friends on the boss.
       const guide=peers.find(b=>b.online&&b.hp&&!b.air)||
         peers.find(b=>b.online&&b.hp)||peers.find(b=>b.online)||peers[0]
@@ -110,7 +115,7 @@ export class Run{
     this.tier=tierOf(tier);this.hard=this.tier>0
     const keys=Object.keys(omens)
     this.omen=this.tier===2?keys[Math.floor(this.omenRand()*keys.length)]:undefined
-    this.time=0;this.run++;this.act=0;this.zones=[0,1,2,3]
+    this.time=0;this.run++;this.rerollFloor=2;this.act=0;this.zones=[0,1,2,3]
     this.journal=[];this.fork=0;this.ending=undefined;this.ecologyPattern=Math.floor(this.worldRand()*7)
     this.zone=0;this.events=[];this.revives=Math.ceil(this.online.length*.66)+(this.hard?0:1)
     for(const p of this.players){
@@ -360,15 +365,16 @@ export class Run{
       return
     }
     const input=c||IDLE
-    const boosting=p.boost,flying=p.flight
+    const boosting=p.boost,flying=p.flight,shifting=input.dash&&p.dash<=DT
     motor(p,input,this.map)
     if(!flying&&p.flight)this.event('launch',{by:p.id,pos:point(p),to:p.flight})
     if(!boosting&&p.boost)this.event('dash',{id:p.id})
+    if(shifting&&p.boost&&p.mods[build.momentum])this.event('relic',{by:p.id,boon:build.momentum})
     const healing=(input.use||input.interact)&&rescueTarget(p,this.players,this.map)
     if(healing){
       healing.revive+=DT/1.34;healing.saved=true
       if(healing.revive>=1)this.revive(healing,p)
-    }else if(input.interact)useExpedition(this,p)
+    }else if(input.interact&&!p.offers.some(o=>canClaimGround(this,p,o)))useExpedition(this,p)
     if(input.skill)ability(this,p)
     if(input.tactic||input.ultimate||p.ultTarget)
       disciplineStep(this,p,healing?IDLE:input,{harm:(e,raw,source,element)=>harm(this,p,e,raw,false,source,{element}),restore})
@@ -377,7 +383,8 @@ export class Run{
     if(healing)cancelTrigger(p)
     const f=cycle(p,healing?IDLE:input,DT,(g,alt,commit)=>fireWeapon(this,p,input,g,alt,commit))
     if(f&SWAP&&p.mods[8])p.prime=true
-    if(reloading&&!p.reload&&!(f&SWAP)&&p.mods[build.shockReload])reloadBurst(this,p)
+    if(f&RELOADED&&p.mods[build.recovery])this.event('relic',{by:p.id,boon:build.recovery})
+    if(f&RELOADED&&reloading&&!p.reload&&!(f&SWAP)&&p.mods[build.shockReload])reloadBurst(this,p)
     if(!p.healWait)p.sh=Math.min(shieldMax(p),p.sh+(this.omen==='drought'?8:13)*DT)
     for(const d of this.drops)if(d.life>0&&dist(d,p)<2.3&&Math.abs(p.y-d.y)<2.8&&line(point(p,1.2),point(d,.55),this.map)){
       if(d.kind==='spring'){
@@ -409,25 +416,55 @@ export class Run{
     }
   }
   rewardKill(p,e){
-    giveOffers(this,p,e.elite?'elite':'kill')
-    if(e.id===this.hunt?.leader)for(const q of this.online)giveOffers(this,q,'hunt')
+    const origin={x:e.x,y:e.y,z:e.z}
+    if(e.kind===boss&&this.site===4)this.guardianDrop=origin
+    giveOffers(this,p,e.elite?'elite':'kill',origin)
+    if(e.id===this.hunt?.leader)for(const q of this.online)giveOffers(this,q,'hunt',origin)
   }
-  offer(p){
-    p.options=[]
-    p.etch=null
-    p.blueprints=this.cleared?[0,2,4].map(i=>{
-      const left=[i,i+1].filter(n=>!(p.runes&1<<n))
-      return left[Math.floor(this.rand()*left.length)]??-1
-    }):[]
-    const pool=boons.map((b,i)=>i).filter(i=>p.mods[i]<boons[i].max&&draftable(p,i))
-    const boonsOnly=pool.filter(i=>i<build.rail),safe=boonsOnly.filter(i=>i<build.overdrive)
-    if(safe.length){
-      const first=safe[Math.floor(this.rand()*safe.length)]
-      p.options.push(first);boonsOnly.splice(boonsOnly.indexOf(first),1)
+  offer(p,refresh=false){
+    if(!refresh){
+      p.etch=null
+      p.blueprints=this.cleared?[0,2,4].map(i=>{
+        const left=[i,i+1].filter(n=>!(p.runes&1<<n))
+        return left[Math.floor(this.rand()*left.length)]??-1
+      }):[]
+      p.choice=null;p.vote=null
     }
-    if(this.group>=2||this.cleared)p.options.push(...pool.filter(i=>i>=build.rail).slice(0,3-p.options.length))
-    while(p.options.length<3&&boonsOnly.length)p.options.push(...boonsOnly.splice(Math.floor(this.rand()*boonsOnly.length),1))
-    p.choice=null;p.vote=null
+    const pool=boons.map((b,i)=>i).filter(i=>canDraft(p,i))
+    const common=pool.filter(i=>boons[i].kind==='boon'||boons[i].kind==='relic')
+    const routes=pool.filter(i=>boons[i].kind==='awakening')
+    const themes=new Set([...(buildThemes[equippedGun(p)?.element]??[]),...buildThemes.supply])
+    // Positive weights keep off-theme choices reachable; sampling is bounded.
+    const pick=items=>{
+      const weight=i=>themes.has(i)?3:1
+      let at=this.rand()*items.reduce((sum,i)=>sum+weight(i),0)
+      for(const i of items)if((at-=weight(i))<0)return i
+      return items.at(-1)
+    }
+    const options=[],safe=common.filter(i=>boons[i].kind==='boon')
+    if(safe.length){
+      const first=pick(safe)
+      options.push(first);common.splice(common.indexOf(first),1)
+    }
+    const current=activeAwakening(p)
+    if(routes.length&&(current!==undefined||this.group>=2||this.cleared)){
+      const route=current===undefined?routes[Math.floor(this.rand()*routes.length)]:
+        routes.find(i=>i===current)
+      if(route!==undefined)options.push(route)
+    }
+    while(options.length<3&&common.length){
+      const next=pick(common)
+      options.push(next);common.splice(common.indexOf(next),1)
+    }
+    p.options=options;p.offerRev++
+  }
+  reroll(p){
+    if(this.phase!=='forge'||!this.players.includes(p)||!p.online||!Number.isFinite(p.hp)||p.hp<=0||
+      this.paused||this.wait||p.choice!==null||
+      !Number.isSafeInteger(p.rerolls)||p.rerolls<=0||!p.options.length)return false
+    p.rerolls--;this.rerollFloor=Math.min(this.rerollFloor,p.rerolls)
+    this.offer(p,true);this.dirty=true
+    return true
   }
   forge(cleared){
     this.phase='forge';this.cleared=cleared;this.left=32
@@ -443,7 +480,9 @@ export class Run{
     this.projectiles=[];this.weaponEffects=[];this.danger=[];this.signals=[]
   }
   choose(p,n,v,etch){
-    if(this.phase!=='forge'||p.choice!==null||!p.options.includes(n))return
+    if(this.phase!=='forge'||p.choice!==null)return
+    if(n===-1){if(p.options.length)return}
+    else if(!p.options.includes(n)||!canDraft(p,n))return
     p.choice=n;p.vote=v===2?2:1
     p.etch=this.validRune(p,etch)
   }
@@ -456,15 +495,15 @@ export class Run{
   }
   advance(){
     for(const p of this.players){
-      const n=p.choice??p.options[0]
-      if(n!==undefined)p.mods[n]++
-      p.sh=n===5?shieldMax(p):Math.min(p.sh,shieldMax(p))
-      if(n===11)p.hp=lifeMax(p)
+      const n=p.choice??p.options[0],accepted=p.options.includes(n)&&canDraft(p,n)
+      if(accepted)p.mods[n]=(p.mods[n]??0)+1
+      p.sh=accepted&&n===5?shieldMax(p):Math.min(p.sh,shieldMax(p))
+      if(accepted&&n===11)p.hp=lifeMax(p)
       const entry=this.validRune(p,p.etch)
       if(entry!==null)p.runes|=1<<entry
       p.etch=null;p.blueprints=[]
       p.options=[];p.choice=null
-      p.reload=0;p.ammo=p.ammo.map((_,j)=>cap(p,j))
+      p.reload=0;p.ammo=p.ammo.map((_,j)=>cap(p,j));p.backgroundReload=[0,0,0];p.backgroundSpan=[0,0,0]
       p.inv=2;p.hp=Math.min(lifeMax(p),p.hp+22);p.skill=0
     }
     if(this.cleared){
@@ -491,7 +530,7 @@ export class Run{
     }
     if(this.phase!=='play')return
     this.t++;this.time+=DT
-    for(const p of this.players)p.saved=false
+    for(const p of this.players){p.saved=false;expireOffers(this,p)}
     for(const p of this.online)this.control(p,inputs.get(p.id))
     for(const p of this.online)if(!p.hp){
       p.down=Math.max(0,p.down-DT)
@@ -530,10 +569,15 @@ export class Run{
         this.queue=[];this.projectiles=[];this.weaponEffects=[];this.danger=[]
         for(const e of alive){e.hp=0;e.phase='dead';e.duration=.68;e.progress=0}
         if(!this.enemies.length){
-          for(const p of this.online)giveOffers(this,p,'guardian')
-          expeditionEvent(this,{type:'guardianClear'})
-          if(this.act===3){this.ending=expeditionEnding(this.fork,this.journal);this.phase='won'}
-          else this.forge(true)
+          if(!this.guardianRewarded){
+            this.guardianRewarded=true
+            const at=this.map.points[4],origin=this.guardianDrop??{x:at.x,y:ground(this.map,at.x,at.z),z:at.z}
+            for(const p of this.online)giveOffers(this,p,'guardian',origin)
+            expeditionEvent(this,{type:'guardianClear'})
+            if(this.act===3){this.finalLootUntil=this.time+8;this.event('guardianLoot',{final:true})}
+            else this.forge(true)
+          }
+          if(this.act===3&&this.time>=this.finalLootUntil){this.ending=expeditionEnding(this.fork,this.journal);this.phase='won'}
         }
         return
       }
@@ -582,7 +626,7 @@ export class Run{
     if(this.site!==4&&!this.queue.length&&!this.enemies.some(e=>e.hp&&!e.post)){
       if(!this.next)this.next=this.time+1.08
       if(this.next<=this.time){
-        for(const p of this.online)giveOffers(this,p,'encounter')
+        for(const p of this.online)giveOffers(this,p,'encounter',{x:p.x,y:p.y,z:p.z})
         this.visited|=1<<this.site
         expeditionEvent(this,{type:'route',site:this.site})
         if(this.group===2)this.forge(false)
@@ -597,7 +641,7 @@ export class Run{
       run:this.run,zone:this.zone,act:this.act,group:this.group,total:this.total,fallen:this.fallen,
       site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
       expedition:{markers,anomaly},journal:[...this.journal],fork:this.fork,ending:this.ending,
-      left:Math.ceil(this.left),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,
+      left:Math.ceil(this.left),lootLeft:Math.ceil(Math.max(0,this.finalLootUntil-this.time)),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,
       players:this.players.map(p=>publicPlayer(p,compact)),
       mobs:this.enemies.map(e=>({...pose(e),...roleSnapshot(e),kind:e.kind,max:e.max,hp:e.hp,seed:e.seed,elite:e.elite,
         sh:e.shMax?e.sh:undefined,shMax:e.shMax||undefined,ar:e.arMax?e.ar:undefined,arMax:e.arMax||undefined,
@@ -609,9 +653,9 @@ export class Run{
       traces:weaponTraces(this),shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
   }
 }
-const riderFields=('x y z vx vy vz yaw pitch air flight glide padCD buffer coyote land dash boost dx dz '+
+const riderFields=('x y z vx vy vz yaw pitch air flight glide padCD buffer coyote land dash boost dashMode dx dz '+
   'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
-  'weaponHeld triggerGap lastAlt shots gun loadout kit ammo rank mods runes choice vote options blueprints etch ack '+
+  'weaponHeld triggerGap lastAlt shots gun loadout kit ammo rank mods runes choice vote options blueprints etch rerolls offerRev ack '+
   'ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
 function publicPlayer(p,compact){
   const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}

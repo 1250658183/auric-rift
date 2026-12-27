@@ -14,7 +14,7 @@ import {reply} from './fields.js'
 import {awakening} from './awakening.js'
 import {build,buildTuning as tuning} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
-import {gearDamage,resonanceElement,lootTuning} from '../shared/loot.js'
+import {gearDamage,gearMechanism,resonanceElement,lootTuning} from '../shared/loot.js'
 import {weaponAction} from './weapon-actions.js'
 import {chargeUltimate} from './disciplines.js'
 import {roleDefense,noteThreat,eliteDeath} from './squad.js'
@@ -29,22 +29,25 @@ const reactions={'ember:shock':'overload','ember:frost':'flashover','frost:shock
 const response={overload:[1.22,2.1,1],flashover:[1.24,1,1],shatter:[1.19,1,2]}
 const neutral=[1,1,1]
 
-function splitDamage(e,raw,element,reaction,breaker){
+function splitDamage(e,raw,element,reaction,breaker,piercing=false){
   const [s,a,h]=affinity[element]||neutral
   const [,toShield,toArmor]=response[reaction]||neutral
-  let remaining=raw,shield=0,armor=0
+  let remaining=raw,shield=0,armor=0,diverted=0
   const layer=e.sh||e.ward?'shield':e.ar?'armor':'flesh'
   if(e.sh&&remaining>0){
-    const force=Math.max(1,Math.round(remaining*s*toShield*breaker))
-    shield=Math.min(e.sh,force);e.sh-=shield
-    remaining*=1-shield/force
+    const force=Math.max(1,Math.round(remaining*s*toShield*breaker)),bound=Math.min(e.sh,force)
+    // Spend the original shield-bound budget once. The diverted points bypass
+    // armor, but neither affinity nor shield overflow can duplicate them.
+    diverted=piercing?Math.floor(bound*.2):0
+    shield=bound-diverted;e.sh-=shield
+    remaining*=1-bound/force
   }
   if(e.ar&&remaining>0){
     const force=Math.max(1,Math.round(remaining*a*toArmor*breaker))
     armor=Math.min(e.ar,force);e.ar-=armor
     remaining*=1-armor/force
   }
-  const flesh=Math.min(e.hp,Math.round(remaining*h))
+  const flesh=Math.min(e.hp,diverted+Math.round(remaining*h))
   e.hp-=flesh
   return {layer,shield,armor,flesh,broken:!!(shield&&!e.sh||armor&&!e.ar),dealt:shield+armor+flesh}
 }
@@ -59,6 +62,19 @@ export function ailment(room,e){
   if(p)harm(room,p,e,8,false,'burn')
 }
 
+// At most twelve live pair cooldowns (three pairs per four-player party).
+// Saturation declines a new borrow rather than evicting a live cooldown.
+function borrowMark(room,p,e,element,hit,active){
+  if(!element||!hit.resonance||!hit.resonancePair)return active
+  const cds=(e.resonanceCD||[]).filter(c=>c.until>room.time)
+  e.resonanceCD=cds
+  if(e.reactionAt>room.time||cds.some(c=>c.pair===hit.resonancePair)||cds.length>=12)return active
+  cds.push({pair:hit.resonancePair,until:room.time+1.2})
+  // A real foreign mark takes precedence. Only replace our own element or an
+  // empty mark; the borrowed mate is consumed by the ordinary reaction seam.
+  return active&&active.element!==element?active:{element:hit.resonance,by:p.id,until:room.time+1.2}
+}
+
 export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   if(!e.hp)return
   let ambush=false
@@ -70,14 +86,16 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
     }else engage(room,e,p)
   }
   const {element,lucky}=hit,direct=source==='gun',g=guns[hit.weapon]||equippedGun(p)
-  const active=e.status?.until>room.time?e.status:null
+  const weaponDirect=direct&&!hit.derivative
+  let active=e.status?.until>room.time?e.status:null
+  if(weaponDirect)active=borrowMark(room,p,e,element,hit,active)
   const reaction=active&&element&&element!==active.element&&!(e.reactionAt>room.time)?
     reactions[[element,active.element].sort().join(':')]:undefined
   const linked=direct&&e.tag?.t>room.time&&(e.tag.p!==p.id||e.tag.g!==g.id)
   const assisted=active&&active.by!==p.id
   const resonance=active&&active.element===hit.resonance?1+lootTuning.elementDamage:1
   const base=amount*(hit.gearScale??1)*resonance*(1+.095*(p.rank||0))
-  const weakpoint=direct&&critical?g.crit*(1+.5*p.mods[4]):1
+  const weakpoint=direct&&critical?g.crit*(1+.5*p.mods[4])*(weaponDirect&&p.mods[build.hawkeye]?tuning.hawkeyeWeak:1):1
   const mark=direct&&critical&&e.weaponMark?.until>room.time&&!hit.marking?e.weaponMark:null
   if(mark)e.weaponMark=null
   const defense=roleDefense(room,hit.origin||p,e,{source,critical})*(e.ward?.23:1)*(e.kind==='titan'?(direct?(critical?1.09:.69):.82):1)
@@ -94,9 +112,14 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
     }
     e.tag={t:room.time+1.8,p:p.id,g:g.id}
   }
-  const raw=(base*weakpoint*(lucky?1.55:1)*vulnerable*style*(response[reaction]?.[0]||1)+(mark?.bonus||0))*defense
-  const split=splitDamage(e,raw,element,reaction,1+tuning.sunderPerRank*p.mods[build.sunder])
-  const opening=ambush?Math.min(e.hp,Math.round(e.max*.04)):0
+  // Direct gun relics live outside the quality ledger and never boost its
+  // chain/split derivatives. Check exposure before spending either layer.
+  const gunBonus=weaponDirect?(p.mods[build.chamber]?tuning.chamberDamage:1)*(p.mods[build.heavy]?tuning.heavyDamage:1):1
+  const exposedPenalty=p.mods[build.breaker]&&!e.sh&&!e.ar&&!e.ward?tuning.breakerBare:1
+  const relicBonus=gunBonus*(source==='burn'&&p.mods[build.pyre]?tuning.pyreBurn:1)*exposedPenalty
+  const raw=(base*weakpoint*(lucky?1.55:1)*vulnerable*style*(response[reaction]?.[0]||1)+(mark?.bonus||0))*defense*relicBonus
+  const split=splitDamage(e,raw,element,reaction,(1+tuning.sunderPerRank*p.mods[build.sunder])*(p.mods[build.breaker]?tuning.breakerLayer:1),weaponDirect&&hit.mechanism===9)
+  const opening=ambush?Math.min(e.hp,Math.round(e.max*.04*exposedPenalty)):0
   e.hp-=opening
   const dealt=split.dealt+opening
   p.damage+=dealt;e.aggro=p.id;e.until=room.time+1
@@ -104,7 +127,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
     e.status=reaction?null:{element,by:p.id,until:room.time+2.8+tuning.markSecondsPerRank*p.mods[build.element],
       next:active?.element===element?active.next:room.time+.6}
     if(reaction)e.reactionAt=room.time+.88
-    if(reaction==='shatter')e.brittleUntil=room.time+1.85
+    if(reaction==='shatter')e.brittleUntil=room.time+(p.mods[build.crystal]?tuning.crystalSeconds:1.85)
   }
   let stun=ambush,teamBreak
   if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
@@ -121,23 +144,32 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   }
   if(hit.interrupt&&e.hp&&dealt){stun=true;p.breaks++}
   if(direct){
-    chargeUltimate(p,dealt,critical,stun)
+    chargeUltimate(p,dealt,critical,stun,weaponDirect)
     if(e.kind==='titan'&&e.hp)reply(room,e,p)
   }
   if(e.hp)noteThreat(room,p,e,dealt,{source})
-  const pos=critical?weak(e):center(e),kill=!e.hp
-  room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill,stun,pos,source,lucky,element,reaction,
-    layer:split.layer,broken:split.broken||undefined,health:split.flesh+opening,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak})
+  const pos=critical?weak(e):center(e),kill=!e.hp,origin=hit.origin||point(p,EYE)
+  const distance=Math.hypot(pos.x-origin.x,pos.y-origin.y,pos.z-origin.z)
+  const direction=distance>.001?{x:(pos.x-origin.x)/distance,y:(pos.y-origin.y)/distance,z:(pos.z-origin.z)/distance}:undefined
+  room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill,stun,pos,direction,source,lucky,element,reaction,
+    layer:split.layer,broken:split.broken||undefined,health:split.flesh+opening,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak,
+    weapon:hit.weapon,gun:hit.slot,kit:hit.kit,activation:hit.activation?.id,mechanism:hit.mechanism||undefined,target:hit.activation?.target})
   if(kill){
     if(e.link){
       const king=room.enemies.find(b=>b.kind==='titan'&&b.hp)
       if(king&&king.ward&&!--king.ward)room.event('unbound',{pos:center(king)})
     }
+    e.resonanceCD=undefined
     p.kills++;room.fallen++;room.rewardKill?.(p,e)
     eliteDeath(room,e)
     if(room.time-p.lastKill<2.5&&p.mods[7])p.ammo[p.gun]=cap(p)
     p.lastKill=room.time
     restore(p,p.mods[11]*5,p.mods[5]*6)
+    if(p.mods[build.blood]&&p.hp>0){
+      const hp=p.hp
+      restore(p,tuning.bloodHeal,0)
+      if(p.hp>hp)room.event('relic',{by:p.id,boon:build.blood,value:p.hp-hp})
+    }
     change(e,'dead',e.kind==='titan'?1.32:.82)
     e.vx=e.vz=0
     if(e.elite||room.rand()<.18){
@@ -188,11 +220,61 @@ export function reloadBurst(room,p){
 }
 
 const luckyRoll=(room,p)=>room.hitRand()<tuning.luckyBase+tuning.luckyPerRank*p.mods[build.lucky]
-const shotSpec=(p,g)=>({weapon:g.id,element:g.element,gearScale:gearDamage(p)/g.dmg,resonance:resonanceElement(p),origin:point(p)})
+function shotSpec(p,g,alt=false,serial=p.shots){
+  const slot=p.gun,kit=p.kit??0,resonance=resonanceElement(p),k=alt?g.alt:g.primaryParams
+  const pair=resonance?p.resonance.slots.map(s=>equippedGun(p,s).id).sort((a,b)=>a-b).join(','):null
+  return {weapon:g.id,slot,kit,hero:p.hero??0,element:g.element,gearScale:gearDamage(p)/g.dmg,resonance,
+    resonancePair:pair?`${p.id}:${pair}`:null,origin:point(p),mechanism:gearMechanism(p),
+    activation:{id:`${p.id}:${kit}:${slot}:${serial}`,serial,raw:g.dmg*(alt?k.mult:1)*(p.prime?2:1),
+      rounds:alt?(k.pulses??1):g.pellets*(k.rounds??k.pulses??1),visited:new Set(),spent:false,target:null}}
+}
+function prepareShot(spec,raw,targets=[]){
+  const a=spec.activation
+  if(!a.prepared){a.raw=raw*a.rounds;a.prepared=true}
+  for(const e of targets)if(e)a.visited.add(e.id)
+}
+function legendary(room,p,e,spec){
+  const a=spec.activation,chain=spec.mechanism===6,start=center(e)
+  let from=start,left=a.raw*.3
+  for(const fraction of [.2,.1]){
+    let foe,len=chain?6:3
+    for(const f of room.enemies){
+      if(!f.hp||f.post||a.visited.has(f.id))continue
+      const pos=center(f),d=range(chain?from:start,pos)
+      if(d>len||!line(chain?from:start,pos,room.map))continue
+      // Keep the whole legendary chain within six metres of its origin too.
+      if(chain&&range(start,pos)>6)continue
+      len=d;foe=f
+    }
+    if(!foe)break
+    a.visited.add(foe.id)
+    const to=center(foe)
+    if(!chain&&fraction===.2)room.event('blast',{by:p.id,pos:start,r:3,gun:spec.weapon,weapon:spec.weapon,
+      serial:a.serial,activation:a.id,mechanism:7,target:a.target})
+    room.event('bolt',{by:p.id,gun:spec.weapon,weapon:spec.weapon,hero:spec.hero,mode:chain?'chain':'split',
+      serial:a.serial,from:chain?from:start,to,activation:a.id,mechanism:spec.mechanism,target:a.target})
+    const raw=Math.min(a.raw*fraction,left)
+    left-=raw
+    harm(room,p,foe,raw,false,chain?'arc':'blast',{...spec,derivative:true,resonancePair:null})
+    from=to
+  }
+}
+function weaponHit(room,p,e,raw,critical,spec,details={}){
+  if(!e.hp)return
+  const a=spec.activation,direct=!details.derivative
+  if(direct){
+    prepareShot(spec,raw,[e])
+    a.target??=e.id
+  }
+  const proc=direct&&!a.spent&&(spec.mechanism===6||spec.mechanism===7)
+  if(proc)a.spent=true // Reserve before any synchronous elemental/kill derivatives.
+  harm(room,p,e,raw,critical,'gun',{...spec,...details})
+  if(proc)legendary(room,p,e,spec)
+}
 
 export function fireWeapon(room,p,c,g,alt,commit){
   if(!alt&&g.id<3){commit();shoot(room,p,c);return true}
-  const spec=shotSpec(p,g),prime=p.prime
+  const spec=shotSpec(p,g,alt,(p.shots??0)+1),prime=p.prime
   let counted=false,rolled=false,lucky=false
   const confirm=()=>{if(!counted){p.hits++;counted=true}}
   const shot=(from,to,contact,visual={})=>{
@@ -201,12 +283,13 @@ export function fireWeapon(room,p,c,g,alt,commit){
   }
   if(!alt&&fieldShot(room,p,c,g,shot)){confirm();return true}
   return weaponAction(room,p,c,g,alt,{
-    shot,confirm,
+    shot,confirm,mechanism:spec.mechanism,
+    prepare(raw,targets){prepareShot(spec,raw*(prime?2:1),targets)},
     hit(e,raw,critical,details){
       const first=!rolled
       if(first){lucky=luckyRoll(room,p);rolled=true}
       confirm()
-      harm(room,p,e,raw*(prime?2:1),critical,'gun',{...spec,...details,lucky:lucky||undefined,marking:alt&&g.alt.mode==='weak-mark'})
+      weaponHit(room,p,e,raw*(prime?2:1),critical,spec,{...details,lucky:lucky||undefined,marking:alt&&g.alt.mode==='weak-mark'})
       if(first&&p.mods[0]&&p.hits%5===0)chain(room,p,center(e),3,65*p.mods[0],e.id)
       if(first&&prime)primeBlast(room,p,e)
     }
@@ -317,6 +400,9 @@ export function shoot(room,p,c){
   if(hits.size||intercepted)p.hits++
   if(!hits.size||g.id!==0)p.series=p.focusId=0
   const lucky=hits.size>0&&luckyRoll(room,p)
+  // Reserve all pellet/penetration targets together, before the first proc.
+  // Scatter's budget is its possible pellet sum, not the first target's share.
+  prepareShot(spec,g.dmg*(p.prime?2:1)*(1+charge*.9)*(choke?1.15:1),hits.keys())
   let ignited=false
   for(const [e,h] of hits){
     let bonus=1+charge*.9
@@ -324,7 +410,8 @@ export function shoot(room,p,c){
       p.series=e.id===p.focusId&&room.time<p.focusUntil?Math.min(p.series+1,4):0
       p.focusId=e.id;p.focusUntil=room.time+.84;bonus+=p.series*.12
     }
-    harm(room,p,e,h.d*(p.prime?2:1)*bonus,h.critical,'gun',{...spec,lucky:lucky||undefined})
+    if(!g.id&&spec.activation.target===null)spec.activation.raw=h.d*(p.prime?2:1)*bonus
+    weaponHit(room,p,e,h.d*(p.prime?2:1)*bonus,h.critical,spec,{lucky:lucky||undefined})
     if(!g.id&&engraved(p,0)&&++p.bursts%4===0)chain(room,p,center(e),2,65,e.id)
     if(g.id===2&&h.critical&&engraved(p,4))chain(room,p,center(e),1,148,e.id)
     if(g.id===1&&engraved(p,2)&&range(o,center(e))<=10&&!ignited){

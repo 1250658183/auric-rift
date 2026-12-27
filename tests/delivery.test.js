@@ -27,6 +27,7 @@ test('a three second ordered burst can only produce one frame of shots and damag
     if(i===15)events.push('wave')
     if(i===44)events.push('loot','revive')
     if(i===49)events.push('hunt')
+    if(i===60)events.push('guardianLoot')
     d.push(frame(i*3+3,events),4320+i*.02)
   }
   assert.equal(frames.length,1)
@@ -36,7 +37,7 @@ test('a three second ordered burst can only produce one frame of shots and damag
   assert.equal(frames.length,2)
   assert.equal(latest.t,201)
   assert.equal(latest.players[0].ack,199)
-  assert.deepEqual(latest.events.map(e=>e.type),['travel','wave','loot','revive','hunt','shot','shot','hit','hurt'])
+  assert.deepEqual(latest.events.map(e=>e.type),['travel','wave','loot','revive','hunt','guardianLoot','shot','shot','hit','hurt'])
   d.push(frame(204),4370)
   assert.equal(frames.length,3)
 })

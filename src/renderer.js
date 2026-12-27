@@ -14,8 +14,10 @@ import {bellHit,nearbyBell} from '../shared/bells.js'
 import {deck} from '../shared/terrain.js'
 import {scale} from '../shared/guardians.js'
 import {Timeline,correctCamera,relaxCamera} from './motion.js'
+import {adsFov} from './aiming.js'
 import {forecastHazards} from './dodge.js'
 import {firstLens} from '../shared/prism.js'
+import {GroundLoot} from './ground-loot.js'
 
 let preloading
 export const warm=()=>preloading??=(async()=>{
@@ -32,7 +34,8 @@ function pose(p,prior,dt,view){
   const speed=Math.hypot(p.vx,p.vz)
   const x=p.vx*Math.cos(p.yaw)+p.vz*Math.sin(p.yaw),gun=equippedGun(p)
   return {
-    gun:gun.model,ammo:p.ammo[p.gun],capacity:cap(p),hero:p.hero,recoil:gun.recoil*(p.lastAlt?1.32:1),color:gun.color,wind:p.weaponCharge,
+    gun:gun.model,catalog:gun.id,ammo:p.ammo[p.gun],capacity:cap(p),hero:p.hero,recoil:gun.recoil*(p.lastAlt?1.32:1),color:gun.color,wind:p.weaponCharge,
+    reloadEmpty:!!p.reload&&(prior?.reload&&prior.catalog===gun.id?prior.reloadEmpty:!p.ammo[p.gun]),
     ads:smooth(prior?.ads||0,p.ads&&!p.swap&&!p.reload?1:0,dt,22),
     fire:p.shots,reload:p.reload?1-p.reload/(p.reloadSpan||loadTime(p)):0,swap:Math.sin(Math.PI*p.swap/.225),
     move:smooth(prior?.move||0,p.hp?Math.min(1,speed/7):0,dt,15),
@@ -42,7 +45,7 @@ function pose(p,prior,dt,view){
     forward:(p.vx*Math.sin(p.yaw)-p.vz*Math.cos(p.yaw))/Math.max(1,speed),
     dx:prior?clamp(diff(prior.yaw,p.yaw)/dt,-7,7):0,
     dy:prior?clamp((p.pitch-prior.pitch)/dt,-6,6):0,
-    aspect:view.cam.aspect,down:!p.hp,pitch:p.pitch,yaw:p.yaw
+    aspect:view.cam.aspect,motion:view.opt.cameraMotion??.72,down:!p.hp,pitch:p.pitch,yaw:p.yaw
   }
 }
 export class Renderer{
@@ -60,6 +63,7 @@ export class Renderer{
     this.arms=createArms()
     this.hands.add(this.arms.root,key,rim,new T.HemisphereLight(0xf2fbff,0xffbe88,1.6))
     this.fx=new Effects(this.world,this.hands)
+    this.loot=new GroundLoot(this.world)
     this.actors=new Map()
     this.resize(opt)
     this.bob=0;this.kick=0;this.dash=0;this.roll=0;this.lastStride=0
@@ -90,7 +94,7 @@ export class Renderer{
     for(const a of this.actors.values()){
       a.root.removeFromParent();a.dispose?.()
     }
-    this.actors.clear();this.fx.clear();this.ui.reset();this.arms.reset();this.tracer=null
+    this.actors.clear();this.fx.clear();this.loot.clear();this.ui.reset();this.arms.reset();this.tracer=null
     this.samples=[];this.last=null;this.here=null;this.aimTick=0;this.stream.clear()
     this.offset.set(0,0,0);this.kick=0;this.dash=0;this.roll=0;this.eyeHeight=EYE
   }
@@ -179,7 +183,7 @@ export class Renderer{
     this.fx.event(e,id);this.ui.event(e,id)
     if(e.type==='hit'){
       const a=this.actors.get(e.mob)
-      if(a)a.impact=1
+      if(a){a.impact=1;a.react?.(e);if(e.kill&&e.direction)a.deathDirection=new T.Vector3(e.direction.x,e.direction.y,e.direction.z)}
     }
     if(e.type==='hurt'&&e.id===id)this.roll=Math.random()<.5?-.028:.028
   }
@@ -215,8 +219,13 @@ export class Renderer{
         const k=scale(e),map=maps[this.zone]
         const base=deck(map,e.x,e.z,e.base,.64)
         const slope=(x,z)=>clamp((deck(map,x*k,z*k,base,.35)-base)/k,-.18,.18)
-        a.update({...e,base,slope,stage:s.bossStage||undefined,hp:e.hp/e.max,impact:a.impact||0},dt,time)
+        a.update({...e,base,slope,stage:s.bossStage||undefined,hp:e.hp/e.max,impact:a.impact||0,hitstopEnabled:this.opt.hitstop!==false},dt,time)
         a.impact=Math.max(0,(a.impact||0)-dt*(e.kind==='titan'?16:9.6))
+        if(e.phase==='dead'&&a.deathDirection){
+          const drift=.48*(1-Math.exp(-7*clamp(e.progress,0,1)))
+          a.root.position.x+=a.deathDirection.x*drift
+          a.root.position.z+=a.deathDirection.z*drift
+        }
       }else{
         a.pose=pose(e,a.pose,Math.max(.001,dt),this)
         a.update(a.pose,dt,time)
@@ -230,16 +239,18 @@ export class Renderer{
     this.eyeHeight=smooth(this.eyeHeight,p.hp?EYE:.64,dt,11)
     this.dash=smooth(this.dash,p.boost>0?1:0,dt,p.boost>0?26:11)
     this.kick*=Math.exp(-dt*18);this.roll*=Math.exp(-dt*12)
-    const motion=this.opt.shake
+    const motion=this.opt.cameraMotion??.72,shake=this.opt.shake
     const pitch=p.pitch
-    const tilt=(this.roll-.014*local.strafe-.014*this.dash*local.strafe)*(1-ads*.78)*motion
-    cam.position.set(p.x,p.y+this.eyeHeight,p.z).add(this.offset)
+    const tilt=(this.roll*shake-.014*local.strafe*(1+this.dash)*motion)*(1-ads*.78)
+    const landing=Math.sin(Math.PI*clamp(local.land,0,1))*.075*motion
+    const stride=Math.sin(local.stride*3.98)*.008*local.move*(1-ads)*motion
+    cam.position.set(p.x,p.y+this.eyeHeight-landing+stride,p.z).add(this.offset)
     if(p.flight||p.padCD>.32){
       const floor=deck(maps[this.zone],cam.position.x,cam.position.z,p.y)
       cam.position.y=Math.max(cam.position.y,floor+this.eyeHeight-.42)
     }
     cam.rotation.set(pitch,-p.yaw,tilt,'YXZ')
-    cam.fov=this.opt.fov*(1-(1-equippedGun(p).zoom)*ads)+motion*(this.dash*7.8+this.kick*1.08+local.flight*(1-ads)*4.4)+Math.max(0,1.35-cam.aspect)*12
+    cam.fov=adsFov(this.opt.fov,equippedGun(p).zoom,ads,cam.aspect)+motion*(this.dash*7.8+local.flight*(1-ads)*4.4)+shake*this.kick*1.08
     cam.updateProjectionMatrix();cam.updateMatrixWorld()
     this.arms.update(local,dt,time)
     if(this.tracer){
@@ -248,10 +259,11 @@ export class Renderer{
       const projected=vec.copy(f).project(eye)
       projected.z=.959
       projected.unproject(cam)
-      if(ads<.86&&cam.position.distanceTo(targetPoint)>3)this.fx.ray(projected,targetPoint,guns[gun].color,gun===2?.048:.018,gun===2?.16:.065)
+      if(cam.position.distanceTo(targetPoint)>3)this.fx.shotTrace(projected,targetPoint,gun,{ads,adsTracers:this.opt.adsTracers})
       this.tracer=null
     }
     env.update(dt,time,cam,s)
+    this.loot.update(this.lootOffers??[],state.time,!state.wait)
     fx.draw(s,p,cam,dt,time,!post.basic)
     this.ui.shelters=fx.sun.visible&&!state.wait?fx.shadeSpots?.spots:null
     fx.muzzle(dt,this.arms.muzzle,ads)

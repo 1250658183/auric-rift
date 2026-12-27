@@ -17,7 +17,7 @@ import {enqueue,consume,round} from './inputs.js'
 import {compression,send,broadcast} from './transport.js'
 import {Transfers} from './assets.js'
 
-const types={js:'text/javascript',css:'text/css',html:'text/html; charset=utf-8',svg:'image/svg+xml',webp:'image/webp',wav:'audio/wav',mp3:'audio/mpeg',woff2:'font/woff2',m4a:'audio/mp4'}
+const types={js:'text/javascript',css:'text/css',html:'text/html; charset=utf-8',json:'application/json',svg:'image/svg+xml',webp:'image/webp',wav:'audio/wav',mp3:'audio/mpeg',woff2:'font/woff2',m4a:'audio/mp4'}
 const assets=new Map()
 for(const file of readdirSync('public')){
   const mime=types[file.split('.').pop()]
@@ -46,7 +46,7 @@ const http=createServer((req,res)=>{
   const a=assets.get(key==='/'?'/index.html':key)
   if(!a)return end(404)
   const immutable=/^\/part-[A-Z0-9]{8}\.js$/.test(key)
-  res.setHeader('Cache-Control',immutable?'public,max-age=31536000,immutable':a.mime.startsWith('text')?'no-cache':'public,max-age=3600')
+  res.setHeader('Cache-Control',immutable?'public,max-age=31536000,immutable':a.mime.startsWith('text')||key==='/version.json'?'no-cache':'public,max-age=3600')
   res.setHeader('Vary','Accept-Encoding')
   res.setHeader('ETag','W/'+a.etag)
   if(req.headers['if-none-match']==='W/'+a.etag)return end(304)
@@ -100,9 +100,11 @@ function attach(ws,s){
 function sendInventory(s,epoch){
   const {p,r,ws}=s
   if(r.phase==='lobby'||ws?.readyState!==1||ws.bufferedAmount>=128000)return
-  const rev=lootRevision(p),key=`${r.run}:${epoch}:${p.kit}:${rev}`
+  const dynamic=[p.ammoRescue,p.backgroundReload].some(a=>a?.some(n=>n>0))
+  const rev=lootRevision(p),key=`${r.run}:${epoch}:${p.kit}:${rev}:${dynamic?r.t:'idle'}`
   if(key===s.inventory)return
-  send(ws,{type:'inventory',run:r.run,epoch,rev,...lootState(p)})
+  send(ws,{type:'inventory',run:r.run,epoch,t:r.t,rev,...lootState(p),
+    ammoRescue:p.ammoRescue?.slice(),backgroundReload:p.backgroundReload?.slice(),backgroundSpan:p.backgroundSpan?.slice()})
   s.inventory=key
 }
 function enter(ws,m){
@@ -148,9 +150,15 @@ function receive(ws,m){
     }
     return
   }
-  if(m.type==='choice'&&r.phase==='forge'&&p.choice===null){
-    r.choose(p,m.n,m.route,m.etch)
-    if(p.choice!==null)r.dirty=true
+  if(m.type==='choice'||m.type==='reroll'){
+    // Draft revisions are seat-local and independent of weapon kit changes.
+    if(m.run!==r.run||m.epoch!==r.epoch||m.rev!==p.offerRev||r.phase!=='forge'||
+      !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null)return
+    if(m.type==='reroll')r.reroll(p)
+    else{
+      r.choose(p,m.n,m.route,m.etch)
+      if(p.choice!==null)r.dirty=true
+    }
     return
   }
   if(m.type==='ready'&&r.wait&&m.epoch===r.epoch){p.ready=true;r.dirty=true;return}

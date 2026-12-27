@@ -1,11 +1,11 @@
 import {ground,earthRay,deck} from './terrain.js'
 import {build,buildTuning,extraBoons} from './buildcraft.js'
 import {equippedGun,weaponId} from './weapons.js'
-import {gearCap,gearReload,gearAltAmmo,resonanceReload,isSlot} from './loot.js'
+import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,isSlot} from './loot.js'
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=19
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=22
 // Two unique, stackable inscriptions per weapon. Each area clear offers
 // one remaining inscription per gun, independently of the blessing.
 export const runes=[
@@ -44,7 +44,7 @@ export const boons=[
   {name:'破甲',category:'重击',info:'强化对精英和首领的伤害，额外提高 45%。',max:2},
   {name:'丰饶',category:'再生',info:'生命上限增加 45，每次击杀额外回复 5 生命。',max:2},
   ...extraBoons
-]
+].map(b=>({kind:'boon',...b}))
 export const moves={
   pounce:{name:'跃扑',wind:.46,strike:.39,recover:.46,r:2.45,arc:1.87,dmg:26},
   slash:{name:'拔刀',wind:.59,strike:.49,recover:.63,r:3.73,arc:1.59,dmg:35},
@@ -69,12 +69,12 @@ export const dist=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)
 export const angle=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
 export const diff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
 export const cap=gearCap
-export const loadTime=(p,empty=!p.ammo?.[p.gun])=>gearReload(p)*(empty?1:.82)*(p.mods[build.shockReload]?buildTuning.shockReloadTime:1)/(1+.25*p.mods[2])
-export const shotTime=(p,alt=false)=>(alt?equippedGun(p).alt.period:equippedGun(p).period)/(1+.2*p.mods[2])
+export const loadTime=(p,empty=!p.ammo?.[p.gun])=>gearReload(p)*(empty?1:.82)*(p.mods[build.shockReload]?buildTuning.shockReloadTime:1)/(1+.25*p.mods[2])*(p.mods[build.recovery]?buildTuning.recoveryLoad:1)
+export const shotTime=(p,alt=false)=>(alt?equippedGun(p).alt.period:equippedGun(p).period)/(1+.2*p.mods[2])*(p.mods[build.heavy]?buildTuning.heavyShot:1)
 export function cancelTrigger(p){p.charging=false;p.weaponCharge=0;p.weaponHeld=false;p.triggerGap=0}
-export const skillCD=p=>heroes[p.hero].cd*.72**p.mods[6]*(p.mods[build.lightframe]?buildTuning.lightframeSkill:1)
-export const lifeMax=p=>Math.round((heroes[p.hero].life+45*p.mods[11])*(p.mods[build.lightframe]?buildTuning.lightframeLife:1))
-export const shieldMax=p=>Math.round((heroes[p.hero].shield+42*p.mods[5])*(p.mods[build.overdrive]?buildTuning.overdriveShield:1))
+export const skillCD=p=>heroes[p.hero].cd*.72**p.mods[6]*(p.mods[build.lightframe]?buildTuning.lightframeSkill:1)*(p.mods[build.tempo]?buildTuning.tempoSkill:1)
+export const lifeMax=p=>Math.round((heroes[p.hero].life+45*p.mods[11])*(p.mods[build.lightframe]?buildTuning.lightframeLife:1)*(p.mods[build.hawkeye]?buildTuning.hawkeyeLife:1))
+export const shieldMax=p=>Math.round((heroes[p.hero].shield+42*p.mods[5])*(p.mods[build.overdrive]?buildTuning.overdriveShield:1)*(p.mods[build.pyre]?buildTuning.pyreShield:1)*(p.mods[build.blood]?buildTuning.bloodShield:1))
 export const xyz=(x,y,z)=>({x,y,z})
 export const aim=(yaw,pitch=0)=>xyz(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
 export const tip=(o,d,r)=>xyz(o.x+d.x*r,o.y+d.y*r,o.z+d.z*r)
@@ -121,23 +121,46 @@ export function rescueTarget(p,players,map){
 export function free(x,z,r,map,y=0){
   return Math.abs(x)<map.w-r&&Math.abs(z)<map.d-r&&!map.blocks.some(b=>(b.top??b.h)>y+.001&&Math.abs(b.x-x)<b.w+r&&Math.abs(b.z-z)<b.d+r)
 }
-export function slide(p,map,dx,dz,r,foot=p.y){
+// Only the grounded player motor opts into small, supported steps. Other
+// callers retain the same ordered axis slide, including enemies and recoil.
+function stepTop(p,map,b,x,z,r,foot){
+  const top=b.top??b.h,base=b.base??top-b.h
+  if(!(b.h>0&&b.h<=.28&&top>foot+.001&&top-foot<=.28+1e-7&&base<=foot+.025))return
+  let support=deck(map,p.x,p.z,foot,r-.0001)
+  for(const q of map.blocks)if(foot>=(q.top??q.h)-.001&&Math.abs(p.x-q.x)<q.w+r-.0001&&Math.abs(p.z-q.z)<q.d+r-.0001)
+    support=Math.max(support,q.top??q.h)
+  if(Math.abs(foot-support)>.025)return
+  if(map.blocks.some(q=>(q.top??q.h)>top+.001&&Math.abs(x-q.x)<q.w+r&&Math.abs(z-q.z)<q.d+r))return
+  const bridge=map.bridge
+  if(bridge&&Math.abs(x-bridge.x)<bridge.w+r&&z>bridge.lo-r&&z<bridge.hi+r&&foot<bridge.y-.045
+    &&top+EYE+.21>bridge.y-.46)return
+  return top
+}
+export function slide(p,map,dx,dz,r,foot=p.y,step=false){
+  let raised
   let x=clamp(p.x+dx,-map.w+r,map.w-r)
-  for(const b of map.blocks)if(foot<(b.top??b.h)-.001&&Math.abs(b.x-x)<b.w+r&&Math.abs(b.z-p.z)<b.d+r-.00001)
-    x=b.x+(p.x<b.x?-1:1)*(b.w+r)
+  for(const b of map.blocks)if(foot<(b.top??b.h)-.001&&Math.abs(b.x-x)<b.w+r&&Math.abs(b.z-p.z)<b.d+r-.00001){
+    const top=step?stepTop(p,map,b,x,p.z,r,foot):undefined
+    if(top!==undefined){p.y=foot=raised=top;p.vy=0}
+    else x=b.x+(p.x<b.x?-1:1)*(b.w+r)
+  }
   p.x=x
   let z=clamp(p.z+dz,-map.d+r,map.d-r)
-  for(const b of map.blocks)if(foot<(b.top??b.h)-.001&&Math.abs(b.z-z)<b.d+r&&Math.abs(b.x-x)<b.w+r-.00001)
-    z=b.z+(p.z<b.z?-1:1)*(b.d+r)
+  for(const b of map.blocks)if(foot<(b.top??b.h)-.001&&Math.abs(b.z-z)<b.d+r&&Math.abs(b.x-x)<b.w+r-.00001){
+    const top=step?stepTop(p,map,b,x,z,r,foot):undefined
+    if(top!==undefined){p.y=foot=raised=top;p.vy=0}
+    else z=b.z+(p.z<b.z?-1:1)*(b.d+r)
+  }
   p.z=z
+  return raised
 }
 export function place(p,map,slot=0){
-  Object.assign(p,{x:[0,-2.2,2.2,4.4][slot],z:map.d-5,y:0,yaw:0,pitch:0,vx:0,vy:0,vz:0,dash:0,boost:0,dx:0,dz:0,coyote:.09,buffer:0,air:false,land:0,
+  Object.assign(p,{x:[0,-2.2,2.2,4.4][slot],z:map.d-5,y:0,yaw:0,pitch:0,vx:0,vy:0,vz:0,dash:0,boost:0,dashMode:0,dx:0,dz:0,coyote:.09,buffer:0,air:false,land:0,
     flight:0,padCD:0,glide:0,
     reload:0,swap:0,refire:0,skill:0,ads:false,flash:0,inv:1.6,hide:0,over:0,down:0,revive:0,healWait:0,focus:0,charge:0})
   p.y=ground(map,p.x,p.z)
   p.hp=lifeMax(p);p.sh=shieldMax(p)
-  p.ammo=[0,1,2].map(j=>cap(p,j));cancelTrigger(p)
+  p.ammo=[0,1,2].map(j=>cap(p,j));p.ammoRescue=[0,0,0];p.backgroundReload=[0,0,0];p.backgroundSpan=[0,0,0];cancelTrigger(p)
 }
 export const PAD_RADIUS=1.72
 export const PAD_GRACE=.24
@@ -157,6 +180,18 @@ function launch(p,pad,map){
   p.vy=(q.y-p.y)/t+12*(t+DT)
   p.vx=(q.x-p.x)/t;p.vz=(q.z-p.z)/t
 }
+// A cosine burst integrates to the old distance over the same whole 60 Hz
+// ticks. Steering is relative to the immutable launch heading, never cumulative.
+// dashMode is a public 0/1 tag: F/scripted boosts must clear it when replacing dx/dz.
+function dashVelocity(p,x,z,dt){
+  if(!p.dashMode)return [p.dx*LEGACY_DASH_SPEED,p.dz*LEGACY_DASH_SPEED]
+  const style=dashStyle(p),span=Math.ceil(style.seconds/DT)*DT
+  const age=clamp(style.seconds-p.boost,0,span),end=Math.min(span,age+dt)
+  const curve=1+.45*span/(Math.PI*dt)*(Math.sin(Math.PI*end/span)-Math.sin(Math.PI*age/span))
+  const turn=Math.hypot(x,z)>.1?clamp(Math.atan2(p.dx*z-p.dz*x,p.dx*x+p.dz*z)*.22,-.12,.12):0
+  const co=Math.cos(turn),si=Math.sin(turn)
+  return [(p.dx*co-p.dz*si)*LEGACY_DASH_SPEED*curve,(p.dx*si+p.dz*co)*LEGACY_DASH_SPEED*curve]
+}
 // Integrate local velocity rather than interpolating the player's actual view.
 // Action booleans are edges, so replaying unacknowledged inputs is deterministic.
 export function motor(p,c,map,dt=DT){
@@ -165,16 +200,19 @@ export function motor(p,c,map,dt=DT){
   p.focus=p.ads&&weaponId(p)===2&&engraved(p,5)?Math.min(1,p.focus+dt/.8):0
   for(const k of ['boost','dash','land','inv','hide','over','flash','skill','healWait','padCD'])
     if(p[k]>0)p[k]=Math.max(0,p[k]-dt)
+  p.dashMode=p.boost&&p.dashMode===1?1:0
   const h=heroes[p.hero],len=Math.hypot(c.f,c.r),inv=1/Math.max(1,len)
   const co=Math.cos(p.yaw),si=Math.sin(p.yaw)
   let x=(c.f*si+c.r*co)*inv,z=(-c.f*co+c.r*si)*inv
   if(c.dash&&!p.dash){
     const style=dashStyle(p),speed=style.speed/LEGACY_DASH_SPEED
-    p.boost=style.seconds;p.dash=style.cd
+    p.boost=style.seconds;p.dash=style.cd;p.dashMode=p.flight?0:1
     p.dx=(len>.1?x/Math.min(len,1):si)*speed;p.dz=(len>.1?z/Math.min(len,1):-co)*speed
     p.inv=Math.max(p.inv,style.immune);p.over=2
     if(p.mods[3])p.ammo[p.gun]=Math.min(cap(p),p.ammo[p.gun]+Math.ceil(cap(p)*.3))
+    if(p.mods[build.momentum])p.ammo[p.gun]=Math.min(cap(p),p.ammo[p.gun]+Math.ceil(cap(p)*buildTuning.momentumAmmo))
   }
+  let carried=false
   p.buffer=p.flight?0:c.jump?.115:Math.max(0,p.buffer-dt)
   p.coyote=p.air?Math.max(0,p.coyote-dt):.095
   if(p.buffer&&p.coyote){
@@ -183,12 +221,22 @@ export function motor(p,c,map,dt=DT){
     // Every check of layer, distance, air state and cooldown stays local.
     const pad=c.jump&&padAt(p,map,PAD_RADIUS+(c.pad?PAD_GRACE:0))
     if(pad&&(c.pad===undefined||c.pad===pad.site))launch(p,pad,map)
-    else p.vy=8.95
+    else{
+      p.vy=8.95
+      if(p.boost&&p.dashMode){
+        // One takeoff converts the remaining dash into capped, decaying air
+        // momentum. Consume the boost, not immunity or cooldown; no air refresh.
+        const [vx,vz]=dashVelocity(p,x,z,dt),speed=Math.hypot(vx,vz)
+        const keep=Math.min(.65,Math.min(12.5,h.speed*1.65)/Math.max(.001,speed))
+        p.vx=vx*keep;p.vz=vz*keep;p.boost=p.dashMode=0;carried=true
+      }
+    }
     p.air=true;p.coyote=p.buffer=0
   }
   const s=h.speed*(p.ads?.72:1)
   let vx,vz
   if(p.flight){
+    p.dashMode=0
     const q=map.pads[p.flight-1],t=p.glide*DT
     // The lateral restoring force grows as the rider descends. A sloped
     // landing can take one extra simulation step to touch the ground.
@@ -197,39 +245,63 @@ export function motor(p,c,map,dt=DT){
     vz=(p.glide?p.vz:0)+(q.z-p.z-p.vz*t)*k+(p.boost?p.dz*5.3:z*1.67)
     p.glide=Math.max(0,p.glide-1)
   }else{
-    const response=1-Math.exp(-dt*(p.air?8.2:len?32:38))
+    const response=carried?0:1-Math.exp(-dt*(p.air?10.6:len?32:38))
     p.vx=mix(p.vx,x*s,response);p.vz=mix(p.vz,z*s,response)
-    vx=p.boost?p.dx*LEGACY_DASH_SPEED:p.vx;vz=p.boost?p.dz*LEGACY_DASH_SPEED:p.vz
+    if(p.boost)[vx,vz]=dashVelocity(p,x,z,dt)
+    else{vx=p.vx;vz=p.vz}
   }
-  const prevY=p.y
-  p.vy-=24*dt;p.y+=p.vy*dt
-  slide(p,map,vx*dt,vz*dt,RADIUS,Math.max(prevY,p.y))
-  let floor=deck(map,p.x,p.z,prevY,RADIUS-.0001)
-  for(const b of map.blocks)if(Math.abs(p.x-b.x)<b.w+RADIUS-.0001&&Math.abs(p.z-b.z)<b.d+RADIUS-.0001&&prevY>=(b.top??b.h)-.001)floor=Math.max(floor,b.top??b.h)
+  const prevY=p.y,step=!p.air&&!p.flight&&p.vy<=0
+  p.vy-=(p.flight||p.vy>=0?24:32.4)*dt;p.y+=p.vy*dt
+  const raised=slide(p,map,vx*dt,vz*dt,RADIUS,Math.max(prevY,p.y),step),level=raised??prevY
+  let floor=deck(map,p.x,p.z,level,RADIUS-.0001)
+  for(const b of map.blocks)if(Math.abs(p.x-b.x)<b.w+RADIUS-.0001&&Math.abs(p.z-b.z)<b.d+RADIUS-.0001&&level>=(b.top??b.h)-.001)floor=Math.max(floor,b.top??b.h)
   p.air=p.y>floor+(p.flight?.001:p.air?0:.34)
   if(!p.air){
     if(p.flight){
-      p.flight=0;p.glide=0;p.padCD=.6;p.boost=0;p.vx=x*s;p.vz=z*s
+      p.flight=0;p.glide=0;p.padCD=.6;p.boost=p.dashMode=0;p.vx=x*s;p.vz=z*s
     }
     if(p.vy< -4)p.land=.22
     p.vy=0;p.y=floor
   }
 }
-export const FIRE=1,RELOAD=2,SWAP=4,ALT=8
+export const FIRE=1,RELOAD=2,SWAP=4,ALT=8,RELOADED=16
 export function cycle(p,c,dt=DT,accept=()=>true){
   let flags=0
+  p.ammoRescue??=[0,0,0];p.backgroundReload??=[0,0,0];p.backgroundSpan??=[0,0,0]
+  if(p.reload&&p.ammo[p.gun]>=cap(p))p.reload=p.reloadSpan=0
+  for(let slot=0;slot<3;slot++){
+    p.ammoRescue[slot]=Math.max(0,p.ammoRescue[slot]-dt)
+    if(p.backgroundReload[slot]&&p.ammo[slot]>=cap(p,slot)){
+      p.backgroundReload[slot]=p.backgroundSpan[slot]=0
+      if(slot===p.gun)p.reload=p.reloadSpan=0
+    }
+    if(resonanceMate(p,'reload',slot)<0){p.backgroundReload[slot]=p.backgroundSpan[slot]=0;continue}
+    if(!p.backgroundReload[slot])continue
+    p.backgroundReload[slot]=Math.max(0,p.backgroundReload[slot]-dt)
+    if(!p.backgroundReload[slot]){
+      p.ammo[slot]=cap(p,slot);p.backgroundSpan[slot]=0;flags|=RELOADED
+      if(slot===p.gun)p.reload=p.reloadSpan=0
+    }
+  }
   p.refire=Math.max(-dt+.000001,p.refire-dt)
   p.swap=Math.max(0,p.swap-dt)
   if(isSlot(c.gun)&&c.gun!==p.gun&&!p.swap){
-    p.ammo[c.gun]+=resonanceReload(p,p.gun,c.gun)
-    p.swap=.225;p.reload=0;p.gun=c.gun;p.refire=Math.max(.176,p.refire)
+    const from=p.gun
+    if(resonanceMate(p,'reload',from)===c.gun&&p.ammo[from]<cap(p,from)&&!p.backgroundReload[from]){
+      const span=p.reload||loadTime(p)
+      p.backgroundReload[from]=span;p.backgroundSpan[from]=p.reload?p.reloadSpan:span
+    }
+    p.swap=.225;p.reload=p.reloadSpan=0;p.gun=c.gun;p.refire=Math.max(.176,p.refire)
     p.focus=0;p.ads=false;cancelTrigger(p)
     flags|=SWAP
   }
-  if(p.reload){
+  if(p.backgroundReload[p.gun]){
+    p.reload=p.backgroundReload[p.gun];p.reloadSpan=p.backgroundSpan[p.gun]
+  }else if(p.reload){
     p.reload=Math.max(0,p.reload-dt)
-    if(!p.reload)p.ammo[p.gun]=cap(p)
+    if(!p.reload){p.ammo[p.gun]=cap(p);p.reloadSpan=0;flags|=RELOADED}
   }
+  if(flags&RELOADED&&p.mods[build.recovery])p.sh=Math.min(shieldMax(p),p.sh+buildTuning.recoveryShield)
   if(p.reload||p.swap)return flags
   const g=equippedGun(p),ammo=p.ammo[p.gun],charged=g.primary==='charge'
   if((c.reload||ammo===0&&p.refire<=.06)&&ammo<cap(p)){
@@ -259,6 +331,10 @@ export function cycle(p,c,dt=DT,accept=()=>true){
     p.charge=charged&&!alt?p.weaponCharge:p.focus||0;p.focus=0
     p.charging=false;p.weaponCharge=0
     p.ammo[p.gun]-=alt?cost:1;p.flash=.09;p.shots++;p.lastAlt=alt
+    if(p.ammo[p.gun]===0&&gearMechanism(p)===10&&!p.ammoRescue[p.gun]){
+      p.ammo[p.gun]=Math.ceil(cap(p)*lootTuning.reloadFraction)
+      p.ammoRescue[p.gun]=lootTuning.continuationCooldown
+    }
     p.refire=alt?Math.max(p.refire,shotTime(p,true)):shotTime(p)+(c.held?Math.max(-dt*.93,p.refire):0)
     flags|=FIRE|(alt?ALT:0)
   }

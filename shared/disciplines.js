@@ -1,3 +1,5 @@
+import {build,buildTuning} from './buildcraft.js'
+
 // Data and fixed-step primitives shared by prediction, the HUD and the authority.
 // Scripted boosts (notably the F backstep) still use a unit dx/dz and .157 s.
 export const LEGACY_DASH_SECONDS=.157, LEGACY_DASH_SPEED=31
@@ -58,9 +60,12 @@ export function dashStyle(p){
   const feather=p?.mods?.[3],rank=Number.isFinite(feather)?Math.max(0,Math.min(2,Math.trunc(feather))):0
   // All three cover about 5.2 m at 60 Hz. The motor can retain its existing
   // collision and pad-flight paths by scaling the chosen dx/dz by speed/31.
-  return {seconds,speed,cd:cd*.7**rank*(preset.dashCD??1),immune:immune+(preset.dashImmune??0)}
+  return {seconds,speed,cd:cd*.7**rank*(preset.dashCD??1)*(p?.mods?.[build.momentum]?buildTuning.momentumDash:1),immune:immune+(preset.dashImmune??0)}
 }
-export const tacticCD=p=>kitFor(p).tactic.cd*(presetFor(p).tacticCD??1)
+export const tacticCD=p=>kitFor(p).tactic.cd*(presetFor(p).tacticCD??1)*
+  (p?.mods?.[build.crystal]?buildTuning.crystalTactic:1)*
+  (p?.mods?.[build.tempo]?buildTuning.tempoTactic:1)*
+  (p?.mods?.[build.capacitor]?buildTuning.capacitorTactic:1)
 
 export function resetDisciplines(p,keepCharge=false){
   p.tuning=sanitizeTuning(p.tuning)

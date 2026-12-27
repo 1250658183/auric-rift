@@ -65,23 +65,66 @@ export class ArrivalMeter{
   }
 }
 
-// Analytical damped impulses. Offsets affect the actual aim ray, and return
-// to zero identically at 30, 60 and 144 Hz. No dependence on pointer speed.
+// Catalog-indexed rise, horizontal rhythm, vertical/horizontal caps and return
+// rate. These are real aim offsets, not presentation shake or random sway.
+const recoil=[
+  [.006, [1,1,-.5,-1,.5,-.5], .09,.022,9],
+  [.027, [1,-.8,.5,-1],       .12,.028,11],
+  [.016, [.5,-1,1,-.5],      .085,.019,10],
+  [.019, [-.5,1,-1,.5],     .10,.022,9],
+  [.007, [1,-.4,-.6,.8],    .065,.018,11],
+  [.028, [-1,.5,1,-.5],     .14,.032,8],
+  [.0065,[.5,-.5,-1,1],     .06,.016,12],
+  [.015, [1,-1,-.5,.5],     .09,.021,10],
+  [.0068,[.7,.7,-1.4],      .075,.019,10],
+  [.011, [-.6,1,.6,-1],     .08,.020,9],
+  [.024, [.8,-1,.4,-.8],    .12,.028,8],
+  [.0055,[.4,-.4,.6,-.6],   .055,.014,12]
+]
+const finite=(value,fallback)=>Number.isFinite(value)?value:fallback
+
 export class Kick{
   constructor(){this.reset()}
-  reset(){this.x=this.y=this.vx=this.vy=0}
-  fire(p,amount,g=equippedGun(p),alt=false){
-    const gain=amount*g.recoil*(p.ads?.61:1)*(alt?1.32:1)
-    const y=[.0057,.027,.016][g.model]*gain
-    this.vy+=y*Math.E*23
-    this.vx+=Math.sin(p.shots*2.17)*y*10
+  reset(){this.x=this.y=this.hold=this.age=this.phase=0;this.catalog=-1;this.rate=10}
+  // Caller deduplicates predicted/confirmed rounds before calling once per
+  // accepted shot. Slot and shot serial are NOT catalog IDs or rhythm indices.
+  fire(p,g=equippedGun(p),alt=false){
+    const profile=Number.isInteger(g?.id)&&recoil[g.id]
+    if(!profile)return
+    const [rise,rhythm,capY,capX,rate]=profile
+    const period=clamp(finite(alt?g.alt?.period:g.period,.1),.01,2)
+    if(this.catalog!==g.id||this.age>Math.max(.28,period*1.5)+1e-9)this.phase=0
+    this.catalog=g.id;this.age=0;this.rate=rate
+    const gain=clamp(finite(g.recoil,1),0,3)*(p.ads?.61:1)*(alt?1.32:1)
+    const y=rise*gain*(1+Math.min(this.phase,5)*.045)
+    // Never store invisible vertical credit above the outgoing pitch limit.
+    this.y+=Math.max(0,Math.min(y,capY-this.y,1.48-finite(p.pitch,0)))
+    const x=rise*gain*.24*rhythm[this.phase%rhythm.length]
+    // Switching to a smaller cap must not snap existing recoil backwards.
+    this.x=clamp(this.x+x,Math.min(-capX,this.x),Math.max(capX,this.x))
+    this.phase++
+    if(this.phase>=5+rhythm.length)this.phase=5
+    this.hold=Math.max(this.hold,clamp(period*.6,.12,.32))
+  }
+  // Consume opposing input from credit, while transferring the same amount
+  // back to base aim: (base + delta + credit) + (offset - credit) is exactly
+  // the user's requested net delta. Recovery cannot double that compensation.
+  compensate(x,y){
+    const delta={x:finite(x,0),y:finite(y,0)}
+    let consumed=false
+    for(const k of ['x','y'])if(delta[k]*this[k]<0){
+      const credit=Math.sign(this[k])*Math.min(Math.abs(delta[k]),Math.abs(this[k]))
+      this[k]-=credit;delta[k]+=credit;consumed=true
+    }
+    if(consumed)this.hold=Math.max(this.hold,.12)
+    return delta
   }
   update(dt){
-    const damp=Math.exp(-23*dt)
-    for(const k of ['x','y']){
-      const v='v'+k,a=this[v]+this[k]*23
-      this[k]=(this[k]+a*dt)*damp
-      this[v]=(this[v]-23*a*dt)*damp
-    }
+    if(!Number.isFinite(dt)||dt<=0)return
+    this.age+=dt
+    const elapsed=Math.max(0,dt-this.hold)
+    this.hold=Math.max(0,this.hold-dt)
+    const damp=Math.exp(-this.rate*elapsed)
+    this.x*=damp;this.y*=damp
   }
 }

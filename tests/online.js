@@ -179,7 +179,8 @@ try{
       if(performance.now()-q.lastPing>1130){q.lastPing=performance.now();q.send({type:'ping',t:q.lastPing})}
       if(state.wait)continue
       if(state.phase==='forge'){
-        if(me.choice===null)q.send({type:'choice',n:preferred(me),route:2})
+        if(me.choice===null)q.send({type:'choice',run:state.run,epoch:state.epoch,rev:me.offerRev,
+          n:preferred(me)??-1,route:2})
         continue
       }
       if(!me.hp||state.phase!=='play')continue

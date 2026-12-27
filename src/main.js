@@ -2,7 +2,7 @@ import {PROTOCOL,DT,motor,cycle,FIRE,RELOAD,SWAP,ALT,clamp,skillCD,cap,boons,res
 import {equippedGun,guns} from '../shared/weapons.js'
 import {validateLoadout} from '../shared/loot.js'
 import {maps} from '../shared/maps.js'
-import {activeAwakening,build,omens,tierOf} from '../shared/buildcraft.js'
+import {activeAwakening,awakeningRank,build,omens,tierOf} from '../shared/buildcraft.js'
 import {guardians} from '../shared/guardians.js'
 import {advanceDisciplineTimers,localTuning} from '../shared/disciplines.js'
 import {expeditionCollectibles,expeditionEndings,expeditionForks,storyLine} from '../shared/expedition.js'
@@ -11,7 +11,7 @@ import {ArrivalMeter} from './motion.js'
 import {Delivery} from './delivery.js'
 import {Menu} from './menu.js'
 import {Sound} from './sound.js'
-import {refreshQuartermaster} from './quartermaster.js'
+import {refreshQuartermaster,nearbyLoot,inspectLoot} from './quartermaster.js'
 import {$,show,txt,hud,toast,announce} from './hud.js'
 
 const storageKey='auric-profile-1',ticketKey='auric-session-1'
@@ -23,14 +23,21 @@ function configuration(){
   const p=read(storageKey)||{}
   return {name:typeof p.name==='string'?p.name.slice(0,12):'旅者'+(1000+Math.floor(Math.random()*9000)),hero:[0,1,2].includes(p.hero)?p.hero:0,
     quality:['ultra','low','high','auto'].includes(p.quality)?p.quality:touch?'low':'auto',
-    sensitivity:clamp(+p.sensitivity||100,20,220),fov:clamp(+p.fov||74,58,95),shake:clamp(p.shake??.72,0,1),
+    sensitivity:clamp(+p.sensitivity||100,20,220),fov:clamp(+p.fov||74,58,95),shake:clamp(p.shake??.72,0,1),hitstop:p.hitstop!==false,
+    adsSensitivity:Number.isFinite(p.adsSensitivity)?clamp(p.adsSensitivity,.25,2):1,
+    adsMode:p.adsMode==='toggle'?'toggle':'hold',touchAdsMode:p.touchAdsMode==='hold'?'hold':'toggle',touchCurve:p.touchCurve===true,
+    crosshairStyle:['cross','dot','ring'].includes(p.crosshairStyle)?p.crosshairStyle:'cross',
+    crosshairColor:typeof p.crosshairColor==='string'&&/^#[0-9a-f]{6}$/i.test(p.crosshairColor)?p.crosshairColor:'#edf6ec',
+    crosshairDynamic:p.crosshairDynamic!==false,adsTracers:p.adsTracers===true,
+    cameraMotion:Number.isFinite(p.cameraMotion)?clamp(p.cameraMotion,0,1):.72,
     vol:clamp(p.vol??.75,0,1),music:clamp(p.music??.32,0,1),mute:!!p.mute,stats:!!p.stats,tier:tierOf(p.tier??p.hard),map:false,
     loadout:validateLoadout(p.loadout),tuning:localTuning(p.tuning,p.records?.runs),
     archive:Object.keys(expeditionCollectibles).filter(id=>Array.isArray(p.archive)&&p.archive.includes(id)),
     endings:Object.keys(expeditionEndings).filter(id=>Array.isArray(p.endings)&&p.endings.includes(id)),records:{runs:0,wins:0,best:0,kills:0,saves:0,...p.records}}
 }
 const parseRoom=()=>new URL(location.href).searchParams.get('room')?.slice(0,6).toUpperCase().replace(/[^A-Z0-9]/g,'')||''
-const clone=p=>({...p,ammo:[...p.ammo]})
+const clone=p=>({...p,ammo:[...p.ammo],ammoRescue:[...(p.ammoRescue??[0,0,0])],
+  backgroundReload:[...(p.backgroundReload??[0,0,0])],backgroundSpan:[...(p.backgroundSpan??[0,0,0])]})
 const contextAlt=new Set(['recall','detonate','ember-patch','surface-burst','backstep-shot'])
 const contextPrimary=new Set(['return','mine','tether'])
 
@@ -42,6 +49,7 @@ class Game{
     this.ping=0;this.sequence=0;this.pending=[];this.unsent=[];this.clock=DT/2
     this.stride={x:0,y:0,z:0}
     this.arrivals=new ArrivalMeter()
+    this.privateStates=new WeakMap()
     this.delivery=new Delivery(s=>this.update(s))
     this.online=false;this.busy=false;this.retries=0;this.last=performance.now()
     this.predicted=new Map();this.lastFrame=0
@@ -78,6 +86,13 @@ class Game{
   get host(){return this.id===this.state?.host}
   active(){return this.online&&this.state?.phase==='play'&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
   save(){store(storageKey,{...this.opts,map:false});this.audio.sync()}
+  interactLoot(){
+    if(!this.active()||!this.me.hp||rescueTarget(this.me,this.state.players,maps[this.state.zone]))return false
+    const offer=nearbyLoot(this.menu)
+    if(!offer)return false
+    inspectLoot(this.menu,offer.id)
+    return true
+  }
   preload(){
     // Invitations, seats, hero picks and reconnects work before WebGL loads.
     if(!this.library){
@@ -154,23 +169,28 @@ class Game{
         this.menu.connection();toast(m.message,4500)
       }
       if(m.type==='welcome'){
-        this.delivery.clear();this.waiting=null
+        this.delivery.clear();this.waiting=null;this.audio.reset()
         const fresh=!this.token
         this.token=m.token;this.code=m.code;this.id=m.id
         store(ticketKey,{token:this.token,code:this.code},false)
         this.busy=false;this.resuming=!fresh
-        this.state=null;this.me=null;this.inventory=null;this.sequence=0;this.pending=[];this.unsent=[]
+        this.state=null;this.me=null;this.inventory=this.receivedInventory=null;this.privateStates=new WeakMap();this.sequence=0;this.pending=[];this.unsent=[]
         if(!m.solo)history.replaceState({},'',location.pathname+'?room='+m.code)
         show('toast',false)
         if(fresh&&m.solo)this.start()
       }
-      if(m.type==='inventory'&&this.token)this.inventory=m
-      if(m.type==='state'&&this.token)this.delivery.push(m,performance.now())
+      if(m.type==='inventory'&&this.token)this.receivedInventory=m
+      if(m.type==='state'&&this.token){
+        // Catch-up and engine loading must not merge a later private timer into this frame.
+        this.privateStates.set(m,this.receivedInventory)
+        this.delivery.push(m,performance.now())
+      }
     }
     ws.onclose=ev=>{
       if(ws!==this.ws)return
       this.delivery.clear();this.waiting=null
       this.online=this.busy=false;this.controls.reset()
+      if(this.view){this.view.lootOffers=[];this.view.loot.clear()}
       $('status').classList.remove('online');txt('net','重新连接中');txt('latency','')
       this.menu.connection();refreshQuartermaster(this.menu)
       if(ev.code===4000){this.leave();toast('当前席位已在其他页面恢复')}
@@ -193,9 +213,11 @@ class Game{
     if(location.search)history.replaceState({},'',location.pathname)
   }
   leave(){
-    this.delivery.clear();this.waiting=null
+    this.delivery.clear();this.waiting=null;this.audio.reset()
     this.send({type:'leave'})
-    this.id=this.me=this.state=this.token=this.inventory=null
+    this.id=this.me=this.state=this.token=this.inventory=this.receivedInventory=null
+    this.privateStates=new WeakMap()
+    if(this.view){this.view.lootOffers=[];this.view.loot.clear()}
     this.starting=this.resuming=false;this.busy=false;this.pending=[];this.unsent=[]
     this.controls.release();this.menu.hide();this.menu.connection()
     store(ticketKey,null,false);this.clearURL();this.audio.sync(false)
@@ -269,13 +291,16 @@ class Game{
   update(s){
     const rider=s.players.find(q=>q.id===this.id)
     if(!rider)return
-    const inv=this.inventory
-    const incoming=inv?.epoch===s.epoch&&inv.run===s.run&&inv.kit===rider.kit?
-      {...rider,gear:inv.gear,resonance:inv.resonance}:rider
+    const inv=this.privateStates.get(s)
+    const matching=inv?.epoch===s.epoch&&inv.run===s.run&&inv.kit===rider.kit&&inv.t<=s.t
+    const incoming=matching?
+      {...rider,gear:inv.gear,resonance:inv.resonance,ammoRescue:inv.ammoRescue,
+        backgroundReload:inv.backgroundReload,backgroundSpan:inv.backgroundSpan}:rider
     if(s.phase==='play'&&(!this.view||this.waiting)){this.prepare(s);return}
     this.waiting=null
     const old=this.state,previous=this.me,view=this.view
-    this.state=s;this.me=incoming
+    this.state=s;this.me=incoming;this.inventory=matching?inv:null
+    if(view)view.lootOffers=matching?inv.offers:[]
     this.dispatch(s,old,incoming)
     if(s.phase!=='play'||s.wait||s.paused||document.hidden)this.arrivals.clear()
     else this.arrivals.push(performance.now())
@@ -304,7 +329,7 @@ class Game{
       this.last=performance.now()
       this.predicted.clear();this.controls.reset()
       this.yaw=incoming.yaw;this.pitch=incoming.pitch;this.gun=incoming.gun
-      if(fresh)view.reset(s.zone)
+      if(fresh){view.reset(s.zone);this.audio.reset()}
       this.audio.sync(true)
       if(!s.wait){
         this.menu.hide();this.starting=false
@@ -343,11 +368,12 @@ class Game{
         // The shot counter follows the actual rounds fired through replay.
         const shot=this.predicted.get(e.serial),id=e.weapon??e.gun
         if(shot?.weapon!==id||shot.alt!==!!e.alt||Math.abs(shot.n-e.n)>12){
-          this.audio.fire(id,0,false,1,!!e.alt)
+          this.audio.fire(id,0,false,1,!!e.alt,{ammo:incoming.ammo[e.gun],capacity:cap(incoming,e.gun)})
           view.confirmShot(guns[id],!!e.alt)
-          if(this.active()&&incoming.gun===e.gun&&equippedGun(incoming).id===id)this.controls.kick.fire(incoming,this.opts.shake,guns[id],!!e.alt)
+          if(this.active()&&incoming.gun===e.gun&&equippedGun(incoming).id===id)this.controls.kick.fire(incoming,guns[id],!!e.alt)
         }
         this.predicted.delete(e.serial)
+        this.audio.event(e,incoming,true)
       }else this.audio.event(e,incoming,own)
       if(e.type==='wave'&&e.index>1){
         const title=guardians[s.zone]
@@ -360,6 +386,7 @@ class Game{
         if(e.goals[0]===4)announce(maps[s.zone].pass.name,'金旗远射　青旗补给　中路直达',1900)
         else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+maps[s.zone].points[e.goals[0]].name,1800)
       }
+      if(e.type==='guardianLoot'&&e.final)announce('首领肃清','战利品整理 · 靠近光柱按 E 比较，8 秒后结算',2400)
       if(e.type==='loot'&&e.kind==='core')toast('太阳核心 · 全队伤害提高',1600)
       if(e.type==='loot'&&e.kind==='spring')toast('风泉 · 全队弹匣已满，技能与冲刺就绪',2100)
       if(e.type==='hunt'){
@@ -372,6 +399,7 @@ class Game{
           announce('追日镜阵',s.solo?'瞄准镜心　转红后横移':'分散站位　可替队友击碎镜心',1190)
         else announce(e.phase===3?'狂暴阶段':'灵链护阵',s.mobs.some(e=>e.link&&e.hp)?'击败紫色灵链守卫，解除首领减伤':'攻击加速，小心连续招式',1770)
       }
+      if(e.type==='relic'&&own&&boons[e.boon])toast(boons[e.boon].name+' · 触发',1600)
       if(e.type==='expeditionGift'&&own)toast(e.boon===undefined?'探索奖励 · 铸币 +'+e.coins:'探索遗物 · '+boons[e.boon].name,1600)
       if(e.type==='unbound')toast('灵链断裂 · 首领减伤已解除',1650)
       if(e.type==='eclipsed')toast('胸核破招 · 蚀日裁决已打断',1900)
@@ -390,10 +418,16 @@ class Game{
     motor(p,c,map);advanceDisciplineTimers(p,DT)
     if(c.skill&&!p.skill){
       p.skill=skillCD(p)
-      const awakening=activeAwakening(p)
-      if(awakening===build.relay){p.reload=0;p.ammo=p.ammo.map((_,i)=>cap(p,i))}
-      else if(awakening===build.veil){
-        p.dash=0;p.boost=.157;p.dx=-Math.sin(p.yaw);p.dz=Math.cos(p.yaw);p.inv=Math.max(p.inv,.25)
+      const awakening=activeAwakening(p),rank=awakeningRank(p)
+      const supply=ratio=>{const mag=cap(p);p.ammo[p.gun]=Math.min(mag,p.ammo[p.gun]+Math.ceil(mag*ratio))}
+      if(awakening===build.relay){
+        p.reload=0;p.ammo=p.ammo.map((_,i)=>cap(p,i))
+        if(rank===3)p.tactic=Math.max(0,p.tactic-3)
+      }else if(awakening===build.veil){
+        p.dash=0;p.boost=.157;p.dashMode=0;p.dx=-Math.sin(p.yaw);p.dz=Math.cos(p.yaw);p.inv=Math.max(p.inv,.25)
+        if(rank===3){supply(.3);p.tactic=Math.max(0,p.tactic-4)}
+      }else if(awakening===build.bulwark&&rank===3){
+        supply(.25);p.tactic=Math.max(0,p.tactic-4)
       }else if(awakening===undefined){
         if(p.hero===0){p.reload=0;p.ammo[p.gun]=cap(p)}
         if(p.hero===2)p.dash=0
@@ -405,12 +439,12 @@ class Game{
     if(replay)return
     const prior=this.predicted.get(p.shots),w=equippedGun(p),alt=!!(flags&ALT)
     if(flags&FIRE&&(prior?.weapon!==w.id||prior.alt!==alt||c.n-prior.n>12)){
-      this.view.predict(p,w,alt);this.audio.fire(w.id,0,false,1,alt)
-      this.controls.kick.fire(p,this.opts.shake,w,alt)
+      this.view.predict(p,w,alt);this.audio.fire(w.id,0,false,1,alt,{ammo:p.ammo[p.gun],capacity:cap(p)})
+      this.controls.kick.fire(p,w,alt)
       this.predicted.set(p.shots,{n:c.n,weapon:w.id,alt})
       if(this.predicted.size>35)this.predicted.delete(this.predicted.keys().next().value)
     }
-    if(flags&RELOAD)this.audio.action('reload')
+    if(flags&RELOAD)this.audio.action('reload',{empty:p.ammo[p.gun]===0,weapon:w.id,span:p.reloadSpan})
     if(flags&SWAP)this.audio.action('swap')
     if(!before&&p.boost)this.audio.action('dash')
     if(p.air&&ground&&p.vy>0)this.audio.action(p.flight?'launch':'jump')

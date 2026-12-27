@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {reticleFade} from './aiming.js'
 import {maps} from '../shared/maps.js'
 import {clamp,angle,diff,dist,beasts,heroes,point,line,EYE,moves,loadTime,lifeMax} from '../shared/rules.js'
 import {weak,clearLens,target} from '../shared/target.js'
@@ -22,6 +23,8 @@ const damageStyle={
   weak:{prefix:'弱点 ',color:amber,size:25,span:.66,pop:.16,stretch:.28,rise:1.13},
   lucky:{prefix:'幸运 ',color:'#ffa9e8',size:25,span:.69,pop:.13,stretch:.36,rise:1.16},
   interrupt:{prefix:'破招 ',color:aqua,size:26,span:.72,pop:.21,stretch:.34,rise:1.19},
+  shieldBreak:{prefix:'破盾 ',color:'#97ecff',size:24,span:.65,pop:.15,stretch:.31,rise:1.14},
+  armorBreak:{prefix:'破甲 ',color:'#e4bc94',size:24,span:.65,pop:.15,stretch:.31,rise:1.14},
   kill:{prefix:'击杀 ',color:'#ff9777',size:27,span:.76,pop:.23,stretch:.40,rise:1.28}
 }
 const reactionStyle={
@@ -83,11 +86,12 @@ export class Overlay{
   event(e,id){
     if(e.type==='hit'&&e.by===id){
       const reaction=Object.hasOwn(reactionStyle,e.reaction)?reactionStyle[e.reaction]:null,lucky=e.lucky===true
+      const broken=e.broken?(e.layer==='shield'?damageStyle.shieldBreak:e.layer==='armor'?damageStyle.armorBreak:null):null
       const style=e.kill?damageStyle.kill:e.stun?damageStyle.interrupt:
-        reaction||(lucky?damageStyle.lucky:e.crit?damageStyle.weak:damageStyle.body)
+        reaction||broken||(lucky?damageStyle.lucky:e.crit?damageStyle.weak:damageStyle.body)
       this.hit=e.kill?.26:.158;this.crit=e.crit;this.kill=e.kill
       this.hitColor=null
-      if(!e.kill&&!e.stun)this.hitColor=reaction||lucky?style.color:e.crit?null:materialTint.get(e.layer)
+      if(!e.kill&&!e.stun)this.hitColor=reaction||broken||lucky?style.color:e.crit?null:materialTint.get(e.layer)
       if((e.kill||e.stun||reaction)&&(reaction||e.layer||e.element||typeof e.lucky==='boolean')){
         const rank=e.kill?3:e.stun?2:1
         if(!this.impact||rank>this.impact.rank)this.impact={left:impactSpan,color:style.color,rank}
@@ -464,17 +468,20 @@ export class Overlay{
         c.strokeStyle=charge>=.99?aqua:violet;c.lineWidth=p.charging?3:2
         arc(c,0,0,28,-PI/2,TAU*charge-PI/2);c.stroke()
       }
-      if(ads<.93&&!p.swap){
-        const spread=(spreadShot?14:6)+this.pulse*(spreadShot?9:5)+Math.min(5,Math.hypot(p.vx,p.vz)*.42)
-        c.globalAlpha=1-ads
+      {
+        const spread=(spreadShot?14:6)+(opt.crosshairDynamic!==false?this.pulse*(spreadShot?9:5)+Math.min(5,Math.hypot(p.vx,p.vz)*.42):0)
+        const style=opt.crosshairStyle??'cross',color=opt.crosshairColor??white
+        c.globalAlpha=reticleFade(ads)*(1-clamp(p.swap/.15,0,1))
         for(let j=0;j<2;j++){
-          c.lineWidth=j?1.75:3.6;c.strokeStyle=j?white:'#111924aa'
-          c.beginPath()
-          for(let i=0;i<4;i++){c.rotate(PI/2);c.moveTo(0,spread);c.lineTo(0,spread+6)}
-          c.stroke()
+          c.lineWidth=j?1.75:3.6;c.strokeStyle=j?color:'#111924cc'
+          if(style==='cross'){
+            c.beginPath()
+            for(let i=0;i<4;i++){c.rotate(PI/2);c.moveTo(0,spread);c.lineTo(0,spread+6)}
+            c.stroke()
+          }else if(style==='ring'){arc(c,0,0,spread);c.stroke()}
           arc(c,0,0,j?1.55:2.48);c.fillStyle=c.strokeStyle;c.fill()
         }
-        if(spreadShot){c.globalAlpha*=.49;arc(c,0,0,spread+2);c.stroke()}
+        if(spreadShot&&style==='cross'){c.globalAlpha*=.49;arc(c,0,0,spread+2);c.stroke()}
       }
       if(this.hit>0){
         c.globalAlpha=clamp(this.hit*10,0,1)

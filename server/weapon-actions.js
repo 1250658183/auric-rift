@@ -16,9 +16,9 @@ const bodies=(room,keep=e=>e.hp>0)=>room.enemies.filter(e=>keep(e)).map(target)
 const event=(room,a,type,data)=>room.event(type,{by:a.p.id,gun:a.gun,hero:a.hero,mode:a.mode,serial:a.serial,...data})
 const bolt=(room,a,from,to)=>event(room,a,'bolt',{from,to})
 
-function damage(a,e,raw=a.raw,critical=false,allowPost=false,interrupt){
+function damage(a,e,raw=a.raw,critical=false,allowPost=false,interrupt,derivative=false){
   if(!canHit(e,allowPost))return false
-  a.hit(e,raw,critical,{allowPost,interrupt})
+  a.hit(e,raw,critical,{allowPost,interrupt,derivative})
   return true
 }
 function sphere(o,d,pos,r){
@@ -39,9 +39,10 @@ function near(room,o,r,count,skip){
     return {e,pos,d:distance(o,pos)}
   }).filter(v=>v.d<=r&&line(o,v.pos,room.map)).sort((a,b)=>a.d-b.d).slice(0,count)
 }
-function blast(room,a,pos,r,targets,raw=a.raw){
+function blast(room,a,pos,r,targets,raw=a.raw,payload=a){
   event(room,a,'blast',{pos,r})
-  for(const {e} of targets)damage(a,e,raw)
+  payload.prepare?.(raw,targets.map(({e})=>e))
+  for(const {e} of targets)damage(payload,e,raw)
 }
 function hops(room,a,e){
   const skip=new Set([e.id]), k=a.params
@@ -50,7 +51,7 @@ function hops(room,a,e){
     const [next]=near(room,from,k.hopRadius,1,skip)
     if(!next)break
     bolt(room,a,from,next.pos)
-    damage(a,next.e,raw*=k.hopMult)
+    damage(a,next.e,raw*=k.hopMult,false,false,undefined,true)
     skip.add(next.e.id);from=next.pos
   }
 }
@@ -118,7 +119,8 @@ export function weaponAction(room,p,c,g,alt,ops){
   const k=alt?g.alt:g.primaryParams,mode=alt?k.mode:g.primary
   const o=point(p,EYE),d=aim(p.yaw,p.pitch),list=room.weaponEffects??[]
   const a={p,mode,params:k,gun:g.id,hero:p.hero??0,raw:g.dmg*(alt?k.mult:1),born:room.time,
-    serial:(p.shots??0)+1,slot:p.gun,kit:p.kit??0,equipped:p.loadout?.[p.gun],hit:ops.hit,confirm:ops.confirm}
+    serial:(p.shots??0)+1,slot:p.gun,kit:p.kit??0,equipped:p.loadout?.[p.gun],mechanism:ops.mechanism??0,
+    hit:ops.hit,confirm:ops.confirm,prepare:ops.prepare}
   const owned=m=>list.filter(f=>f.p===p&&f.mode===m)
   const full=()=>list.length>=MAX_EFFECTS||k.maxActive&&owned(mode).length>=k.maxActive
   let boxes
@@ -171,13 +173,16 @@ export function weaponAction(room,p,c,g,alt,ops){
     const targets=near(room,chosen.pos,k.radius,chosen.params.maxTargets)
     shot(chosen.pos,!!targets.length,projectile)
     list.splice(list.indexOf(chosen),1)
-    blast(room,a,chosen.pos,k.radius,targets)
+    // Detonation spends a new command, not a new mine. Keep the mine's launch
+    // hit/gear/proc owner while retaining this command's visual serial and radius.
+    blast(room,a,chosen.pos,k.radius,targets,chosen.raw*k.mult,chosen)
     return true
   }
   case 'sweep':{
     const rays=Array.from({length:k.rays},(_,i)=>aimed(aim(p.yaw+mix(-k.halfAngle,k.halfAngle,i/(k.rays-1)),p.pitch)))
     const middle=Math.floor(k.rays/2),hit=new Set()
     shot(rays[middle].to,rays.some(h=>canHit(h.e)))
+    a.prepare?.(a.raw,rays.filter(h=>canHit(h.e)).map(h=>h.e))
     for(const [i,h] of rays.entries()){
       if(i!==middle)bolt(room,a,o,h.to)
       if(canHit(h.e)&&!hit.has(h.e.id)){hit.add(h.e.id);damage(a,h.e)}
@@ -230,7 +235,10 @@ function channel(room,f){
   if(tether&&(!p.weaponHeld||!canHit(e)||!room.enemies.includes(e)||distance(o,to)>k.range||!line(o,to,room.map)))return false
   if(room.time+EPS<f.next)return true
   f.next+=k.interval
-  if(tether){bolt(room,f,o,to);damage(f,e)}
+  if(tether){
+    const ramp=f.mechanism===11?1+.08*(k.pulses-f.left):1
+    bolt(room,f,o,to);damage(f,e,f.raw*ramp)
+  }
   else{
     const h=ray(room,o,aim(p.yaw,p.pitch),k.range,bodies(room),true)
     bolt(room,f,o,h.to);damage(f,h.e,f.raw,h.critical)
@@ -307,7 +315,8 @@ function flight(room,f){
     while(skip.size<k.maxHitsPerLeg){
       const {e}=ray(room,o,d,stop,bodies(room,e=>canHit(e)&&!skip.has(e.id)))
       if(!e)break
-      skip.add(e.id);damage(f,e,f.raw*(f.returning?k.returnMult:1))
+      const returnMult=f.mechanism===8&&f.gun===9?1:k.returnMult
+      skip.add(e.id);damage(f,e,f.raw*(f.returning?returnMult:1))
     }
     if(f.returning){
       f.pos=tip(o,d,len)

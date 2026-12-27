@@ -1,17 +1,19 @@
 import {aim,DT,EYE,line,point} from '../shared/rules.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {advanceDisciplineTimers,disciplines,tacticCD,ultimateLevel} from '../shared/disciplines.js'
+import {build,buildTuning as tuning} from '../shared/buildcraft.js'
 
 const noRefund=Symbol('ultimate damage'),chargeScale=10000
 // Call with actual resolved damage, after mitigation and overkill. A genuine
 // break without damage can pass 0 and stun=true. Prefer direct hits at the
 // damage seam so secondary effects from ultimates never charge the meter.
-export function chargeUltimate(p,amount,critical=false,stun=false){
+export function chargeUltimate(p,amount,critical=false,stun=false,direct=true){
   const before=ultimateLevel(p)
   if(p[noRefund])return before
   let gain=0
   if(Number.isFinite(amount)&&amount>=0){
     gain=Math.min(420,amount)*(critical===true?1.2:1)/2400+(stun===true?.095:0)
+    if(direct&&p.mods?.[build.capacitor])gain*=tuning.capacitorCharge
     // Use snapshot precision so a displayed full meter is actually usable.
     gain=Math.round(gain*chargeScale)/chargeScale
   }

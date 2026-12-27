@@ -35,4 +35,5 @@ export const icon=k=>'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-widt
 export function decorate(){for(const el of document.querySelectorAll('[data-ico]'))el.innerHTML=icon(el.dataset.ico)}
 export const skillIcon=['chain','shield','blade']
 export const boonIcons=['chain','flame','dash','jump','focus','shield','gem','reload','blade','team','aim','heal',
-  'gem','chain','team','aim','flame','reload','dash','focus','chain','shield','flame','blade','dash']
+  'gem','chain','team','aim','flame','reload','dash','focus','chain','shield','flame','blade','dash',
+  'focus','reload','flame','flame','gem','heal','aim','reload','dash','chain','gem']

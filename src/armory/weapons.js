@@ -1,12 +1,11 @@
 import * as T from 'three'
-import {m,Forge,lit,pi,tau,half,side,vertical,node,clamp,smooth} from './forge.js'
+import {m,Forge,lit,pi,tau,half,side,vertical,node,clamp,smooth,swing} from './forge.js'
+import {visuals,buildVariant} from './variants.js'
+
+export {visuals} from './variants.js'
 
 // Dimensions are local to the bore. The sight line is +Y above the weapon's origin.
-export const tracks=[
-  {sight:.129,glass:.051,iris:.046,z:-.364,hip:[.272,-.259,-.462],support:-.471,muzzle:-.882,mass:1,mag:-.182,count:30},
-  {sight:.118,glass:.041,iris:.043,z:-.411,hip:[.278,-.249,-.475],support:-.44,muzzle:-.791,mass:1.44,mag:-.198,count:7},
-  {sight:.169,glass:.122,iris:.071,z:-.407,hip:[.297,-.328,-.527],support:-.507,muzzle:-1.059,mass:1.28,mag:-.166,count:10}
-]
+export const tracks=visuals.slice(0,3)
 const {chalk,ceramic,clay,cobalt,ink,steel,iron,silver,black,gasket,leather,gold,edge,brass,bronze,teal,red,cinnabar,indigo,iris,sky,mint,sun,hot,violet,ice}=m
 const white=lit(0xe9ffff,1.26)
 const colors=[sky,sun,ice], trim=[teal,cinnabar,indigo]
@@ -77,9 +76,10 @@ function embossed(b,i){
 
 // Self-lit collimator, mounted in the actual sight. The background seen
 // through the clear part is the live world rendered by the player's camera.
-function collimator(i,parent){
-  const spec=tracks[i]
-  const lens=new T.Mesh(new T.CircleGeometry(spec.iris,64),new T.ShaderMaterial({
+const pupils=new Map()
+function collimator(i,parent,spec=tracks[i]){
+  if(!pupils.has(spec.iris))pupils.set(spec.iris,new T.CircleGeometry(spec.iris,64))
+  const lens=new T.Mesh(pupils.get(spec.iris),new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     uniforms:{focus:{value:0},hue:{value:new T.Color([0x32faff,0xffb03c,0x7cffff][i])},dial:{value:i}},
     vertexShader:`varying vec2 local;
@@ -540,20 +540,103 @@ function capacitor(i,parent,body){
   const rotor=b.mesh('rotor',parent);rotor.position.set(x,0,z)
   return rotor
 }
-export function weapon(i){
-  const root=node('gun'+i),body=new Forge()
-  const spec=tracks[i]
-  base(body,i);sunReceiver(body,i)
-  ;[hawk,kiln,spear][i](body)
-  ;[reflex,chokeSight,sight][i](body)
-  const bar=new Forge(),rack=new Forge(),cell=new Forge()
-  muzzle(bar,i);action(rack,i);magazine(cell,i)
-  const barrel=bar.mesh('barrel',root),bolt=rack.mesh('bolt',root),mag=cell.mesh('mag',root)
-  const rotor=capacitor(i,root,body),focus=collimator(i,root)
-  const panel=gauge(i,root)
-  for(const key of ['xyz','uv','rgb','finish'])body[key].push(...panel.base[key])
-  const n=(body.xyz.length-panel.base.xyz.length)/3
-  body.index.push(...panel.base.index.map(i=>n+i))
-  body.mesh('receiver',root)
-  return {root,barrel,bolt,mag,rotor,focus,gauge:panel.set,spec}
+const structures=new Map()
+function append(body,part){
+  const n=body.xyz.length/3
+  for(const key of ['xyz','uv','rgb','finish'])body[key].push(...part[key])
+  for(const index of part.index)body.index.push(n+index)
+}
+export function weapon(id=0){
+  if(!Number.isInteger(id)||!visuals[id])id=0
+  const spec=visuals[id],i=spec.family,root=node('gun'+id),panel=gauge(i,root)
+  let template=structures.get(id)
+  if(!template){
+    template=node('structure');const body=new Forge()
+    if(id<2){
+      base(body,i);sunReceiver(body,i)
+      ;[hawk,kiln][i](body)
+      const bar=new Forge(),rack=new Forge(),cell=new Forge()
+      muzzle(bar,i);action(rack,i);magazine(cell,i)
+      bar.mesh('barrel',template);rack.mesh('bolt',template);cell.mesh('mag',template)
+      capacitor(i,template,body)
+    }else buildVariant(spec,template,body)
+    body.at([0,spec.sight-tracks[i].sight,0],null,()=>[reflex,chokeSight,sight][i](body))
+    append(body,panel.base);body.mesh('receiver',template)
+    structures.set(id,template)
+  }
+  // Geometry and static metal are shared; counters, optic focus and glow are not.
+  for(const part of template.children)root.add(part.clone(true))
+  root.userData={catalog:id,family:i,structure:spec.structure,action:spec.action,feed:spec.feed}
+  const barrel=root.getObjectByName('barrel'),bolt=root.getObjectByName('bolt')
+  const mag=root.getObjectByName('mag'),rotor=root.getObjectByName('rotor'),hatch=root.getObjectByName('hatch')??(id===2?bolt:undefined)
+  const material=rotor.material
+  rotor.material=material.clone();rotor.material.onBeforeCompile=material.onBeforeCompile
+  const focus=collimator(i,root,spec)
+  const muzzleLocal=new T.Vector3(0,id===5?.035:0,spec.muzzle-(id===5?-.315:0))
+  mag.position.set(spec.magX,spec.magY,spec.mag)
+  return {root,barrel,bolt,mag,rotor,hatch,receiver:root.getObjectByName('receiver'),focus,gauge:panel.set,spec,muzzleLocal,
+    barrelRest:barrel.position.clone(),boltRest:bolt.position.clone(),reloadReach:0}
+}
+
+// Pure view-space mechanics. r is normalized progress, never a gameplay clock.
+export function animateWeapon(g,r,recoil,since,wind,empty){
+  const s=g.spec,open=swing(.065,.245,.724,.94,r),extract=swing(.221,.475,.515,.72,r)
+  const chamber=empty?swing(.776,.859,.87,.935,r):0
+  const locked=empty&&r===0?1:0,gate=Math.max(open,locked*.3)
+  const pump=s.action==='pump'?swing(.045,.202,.245,.409,since):0
+  const drive=swing(.681,.738,.76,.846,r)
+  g.barrel.position.copy(g.barrelRest);g.barrel.rotation.set(0,0,0);g.barrel.scale.set(1,1,1)
+  g.bolt.position.copy(g.boltRest);g.bolt.rotation.set(0,0,0);g.bolt.scale.set(1,1,1)
+  if(g.hatch)g.hatch.rotation.set(0,0,0)
+  g.barrel.position.z+=(s.family===1?.051:.029)*recoil
+  g.bolt.position.z+=s.family===1?.107*pump+.092*chamber:.062*recoil+.079*chamber
+  g.reloadReach=swing(.03,.23,.705,.92,r)
+  g.mag.position.set(s.magX-extract*.031,s.magY-extract*(s.family===1?.403:s.family===2?.389:.364)+drive*.014,s.mag+.079*extract)
+  g.mag.rotation.set(.09+.36*extract,extract*.24,-.17*extract)
+  if(g.hatch)g.hatch.rotation.y=gate*1.1
+  switch(s.action){
+    case 'rail-shuttle':
+      g.bolt.position.z+=.093*gate;g.hatch.rotation.y=gate*1.22
+      break
+    case 'charge-jaws':
+      g.bolt.position.z+=.082*gate;g.bolt.scale.x=1+.22*wind+.37*gate
+      g.hatch.rotation.set(gate*1.14,0,0)
+      g.mag.position.set(-.075*extract,s.magY+.27*extract,s.mag+.05*extract)
+      g.mag.rotation.set(.08*extract,0,.36*extract)
+      break
+    case 'break-breech':
+      g.barrel.rotation.x=-.69*open
+      g.bolt.position.x-=.035*gate;g.hatch.rotation.set(-.83*open,0,0)
+      g.mag.position.set(-.03*extract,0,s.mag-g.barrelRest.z+.21*extract)
+        .applyQuaternion(g.barrel.quaternion).add(g.barrel.position)
+      g.mag.position.y-=.14*extract
+      g.mag.rotation.set(g.barrel.rotation.x-.12*extract,0,-.12*extract)
+      break
+    case 'mirror-gate':
+      g.bolt.position.x-=.028*gate;g.hatch.rotation.y=gate*.97
+      g.mag.position.x-=.047*extract;g.mag.rotation.z-=.22*extract
+      break
+    case 'disc-gate':
+      g.bolt.position.x-=.037*gate;g.hatch.rotation.y=gate*1.26
+      g.mag.position.set(-.145*extract,s.magY-.16*extract,s.mag+.082*extract)
+      g.mag.rotation.set(.12*extract,0,-.31*extract)
+      break
+    case 'trap-door':
+      g.bolt.position.copy(g.boltRest);g.bolt.rotation.x=-1.03*open
+      g.hatch.rotation.z=-.66*gate-.29*chamber
+      g.mag.position.set(-.047*extract,s.magY-g.boltRest.y-.21*extract,s.mag-g.boltRest.z+.067*extract)
+        .applyQuaternion(g.bolt.quaternion).add(g.bolt.position)
+      g.mag.rotation.set(g.bolt.rotation.x,0,-.23*extract)
+      break
+    case 'hook-gate':
+      g.bolt.position.x-=.026*gate+.01*wind;g.bolt.rotation.y=.12*gate+.05*wind
+      g.hatch.rotation.y=gate*1.34
+      g.mag.position.set(s.magX-.187*extract-.034*open,-.081*extract,s.mag+.059*extract)
+      g.mag.rotation.set(0,.92*open+.19*extract,-.1*extract)
+      break
+    default:
+      g.bolt.position.z+=.041*gate
+  }
+  // Tactical reload keeps a seated round; a dry reload exposes an empty chamber.
+  g.mag.visible=!(empty&&r>.475&&r<.515)
 }

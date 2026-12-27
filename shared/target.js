@@ -10,6 +10,7 @@ export function between(a,b,t){
   if(!a||t>=1)return b
   if(t<=0)return a
   const e={...a}
+  if(b.dashMode!==undefined)e.dashMode=b.dashMode
   for(const k of ['x','y','z','vx','vz'])e[k]=mix(a[k],b[k],t)
   if(a.beat!==undefined&&b.beat!==undefined)
     for(const k of ['beat','bank','cruise'])e[k]=mix(a[k],b[k],t)

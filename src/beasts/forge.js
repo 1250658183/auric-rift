@@ -30,12 +30,12 @@ export const white=paint(0xffeaaa,3,.31,.11,0,2.8)
 
 // A single programmable material provides worn metal, ceramic, cloth and
 // glowing channels. Texture samples are local to their padded atlas tile.
-function armour(uniform,phase,veil){
+function armour(uniform,phase,veil,element){
   primeMetal()
   const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
   m.name='Sunforge · lacquer, gold and fire'
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{forgedMetal:tex,atlasReady:loaded,spark:uniform,morphTime:phase,veil})
+    Object.assign(shader.uniforms,{forgedMetal:tex,atlasReady:loaded,spark:uniform,morphTime:phase,veil,elementState:element})
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute vec4 alloy;
@@ -51,6 +51,7 @@ function armour(uniform,phase,veil){
         uniform float veil;
         uniform vec4 spark;
         uniform vec3 morphTime;
+        uniform vec4 elementState;
         varying vec4 vAlloy;
         varying vec2 vMetal;
         varying vec3 vBone;`)
@@ -69,6 +70,33 @@ function armour(uniform,phase,veil){
         }else if(vMetal.y<.5)coat=enamel*(patina.r*1.84+.26);
         diffuseColor.rgb=mix(enamel,coat,atlasReady*vAlloy.z);
         float abrasion=clamp(4.8*(patina.r-patina.b)*.3+.22,.0,1.);
+        // Sparse local patches, not a replacement skin. Lenses and existing
+        // luminous inlays are excluded so a status never invents a weak point.
+        vec3 status=clamp(elementState.xyz,0.,1.);
+        status/=max(1.,status.x+status.y+status.z);
+        float localEmber=0.,localShock=0.,localFrost=0.;
+        // Uniform branches avoid procedural work on unmarked packs.
+        if(status.x+status.y+status.z>.001){
+          float clock=elementState.w;
+          float statusPatch=smoothstep(.63,.86,.5+.5*sin(vBone.x*6.1+sin(vBone.z*5.3))*cos(vBone.y*5.7+vBone.z*3.7));
+          statusPatch*=1.-smoothstep(.05,.5,vAlloy.w);
+          if(status.x>.001){
+            float flow=.5+.5*sin(vBone.y*16.-clock*4.8+vBone.z*7.+sin(vBone.x*12.)*.8);
+            localEmber=statusPatch*status.x*smoothstep(.67,.95,flow);
+          }
+          if(status.y>.001){
+            float vein=abs(fract(vBone.x*3.4+vBone.y*2.6+sin(vBone.z*9.)*.19)-.5);
+            float branch=abs(fract(vBone.z*4.1-vBone.y*3.7+sin(vBone.x*11.)*.13)-.5);
+            localShock=statusPatch*status.y*(1.-smoothstep(.018,.065,min(vein,branch)))*(.65+.35*sin(clock*6.+vBone.y*3.));
+          }
+          if(status.z>.001){
+            vec2 cell=abs(fract(vBone.xy*9.+vBone.z*2.)-.5);
+            float crystal=1.-smoothstep(.018,.09,abs(cell.x+cell.y-.36));
+            localFrost=statusPatch*status.z*crystal;
+          }
+        }
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.18,.035),localEmber*.12);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.86,.93),localFrost*.22);
         // Elite hulls have an amber-gilt edge under the regular enamel.
         if(enamel.g>enamel.r*1.35)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.21,.035),.37*spark.z);
         if(morphTime.x<1.||morphTime.y>0.){
@@ -82,7 +110,7 @@ function armour(uniform,phase,veil){
           totalEmissiveRadiance+=vec3(1.76,.33,.028)*heat;
           diffuseColor.rgb*=1.-cooling*.65;
         }`)
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=clamp(vAlloy.x+(.44-abrasion)*vAlloy.z*.32,.24,.94);')
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=clamp(vAlloy.x+(.44-abrasion)*vAlloy.z*.32+localFrost*.14,.24,.94);')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=vAlloy.y;')
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         vec3 viewDir=normalize(vViewPosition);
@@ -96,9 +124,24 @@ function armour(uniform,phase,veil){
         totalEmissiveRadiance+=diffuseColor.rgb*.093;
         totalEmissiveRadiance+=enamel*vAlloy.w*(spark.w+spark.x*1.23);
         totalEmissiveRadiance+=vec3(1.,.14,.011)*rim*(spark.x*.51+spark.z*.28);
-        totalEmissiveRadiance+=vec3(1.,.48,.21)*spark.y*(.134+rim*.79);`)
+        totalEmissiveRadiance+=vec3(1.,.48,.21)*spark.y*(.134+rim*.79);
+        totalEmissiveRadiance+=vec3(.72,.12,.015)*localEmber;
+        totalEmissiveRadiance+=vec3(.18,.32,.75)*localShock;
+        totalEmissiveRadiance+=vec3(.10,.18,.22)*localFrost;`)
   }
   return m
+}
+
+export function updateElementState(actor,pose,dt,time){
+  const value=actor.elementUniform.value
+  const step=Number.isFinite(dt)?Math.max(0,Math.min(.12,dt)):0
+  const amount=Number.isFinite(pose.elementStrength)?T.MathUtils.clamp(pose.elementStrength,0,1):1
+  const active=pose.phase!=='dead'&&(pose.hp??1)>0
+  const rate=1-Math.exp(-12*step)
+  value.x+=((active&&pose.element==='ember'?amount:0)-value.x)*rate
+  value.y+=((active&&pose.element==='shock'?amount:0)-value.y)*rate
+  value.z+=((active&&pose.element==='frost'?amount:0)-value.z)*rate
+  if(Number.isFinite(time))value.w=((time%4096)+4096)%4096
 }
 
 const tint=new T.Color()
@@ -241,7 +284,8 @@ export class Forge {
       const uniform={value:new T.Vector4(0,0,0,1)}
       const phase={value:new T.Vector3(1,0,height)}
       const veil={value:0}
-      const mesh=new T.SkinnedMesh(geometry,armour(uniform,phase,veil))
+      const elementUniform={value:new T.Vector4(0,0,0,0)}
+      const mesh=new T.SkinnedMesh(geometry,armour(uniform,phase,veil,elementUniform))
       mesh.name=kind+' · inlaid armour'
       root.name=kind
       mesh.castShadow=mesh.receiveShadow=true
@@ -256,8 +300,11 @@ export class Forge {
       })
       const skeleton=new T.Skeleton(list,inverses)
       mesh.bind(skeleton,new T.Matrix4())
-      return {kind,root,mesh,rig,uniform,veil,phaseUniform:phase,
+      let disposed=false
+      return {kind,root,mesh,rig,uniform,veil,elementUniform,phaseUniform:phase,
         dispose(){
+          if(disposed)return
+          disposed=true
           mesh.material.dispose()
           skeleton.dispose()
           root.removeFromParent()

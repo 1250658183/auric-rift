@@ -33,6 +33,18 @@ test('shield and armor spend raw force once, then pass overflow to flesh',()=>{
   hit(r,p,e,100,'frost');assert.equal(e.ar,48);assert.equal(e.hp,950)
 })
 
+test('hit direction is normalized from the retained launch origin without moving the target',()=>{
+  const r=room(0),[p]=r.players,e=foe(r,'guard',2,-6),origin={x:-3,y:4,z:7}
+  const before={x:e.x,y:e.y,z:e.z},hp=e.hp
+  Object.assign(p,{x:70,y:18,z:30})
+  harm(r,p,e,10,false,'arc',{origin})
+  const h=hits(r).at(-1),length=Math.hypot(h.pos.x-origin.x,h.pos.y-origin.y,h.pos.z-origin.z)
+  assert.ok(Math.abs(Math.hypot(h.direction.x,h.direction.y,h.direction.z)-1)<1e-12)
+  for(const k of ['x','y','z'])assert.ok(Math.abs(h.direction[k]-(h.pos[k]-origin[k])/length)<1e-12)
+  assert.deepEqual({x:e.x,y:e.y,z:e.z},before)
+  assert.equal(e.hp,hp-10);assert.equal(p.damage,10)
+})
+
 test('all elemental pairs work both ways; cooldowns and old marks expire',()=>{
   for(const [a,b,name] of [['shock','ember','overload'],['frost','ember','flashover'],['shock','frost','shatter']])for(const [x,y] of [[a,b],[b,a]]){
     const r=room(0),[p]=r.players,e=foe(r,'guard',0,-6,{sh:400,ar:300})
@@ -93,11 +105,15 @@ test('two players landing weak hits in the same wind-up break the guardian toget
 test('draft paths are exclusive by class, clamped relic caps apply before the zone ends',()=>{
   const r=room(0,1),[p,q]=r.players
   r.group=2;r.forge(false)
-  assert.ok(p.options.includes(build.rail)&&p.options.includes(build.relay))
-  assert.ok(q.options.includes(build.bulwark)&&q.options.includes(build.challenge))
+  const paths=p.options.filter(n=>[build.rail,build.relay].includes(n))
+  const guards=q.options.filter(n=>[build.bulwark,build.challenge].includes(n))
+  assert.equal(paths.length,1);assert.equal(guards.length,1)
   r.choose(p,build.challenge);assert.equal(p.choice,null)
-  r.choose(p,build.rail);r.choose(q,build.bulwark);r.advance()
-  r.forge(false);assert.ok(p.options.every(n=>n<build.rail))
+  r.choose(p,paths[0]);r.choose(q,guards[0]);r.advance()
+  assert.equal(p.mods[paths[0]],1);assert.equal(q.mods[guards[0]],1)
+  r.forge(false)
+  assert.ok(p.options.includes(paths[0]));assert.ok(q.options.includes(guards[0]))
+  assert.ok(!p.options.includes(paths[0]===build.rail?build.relay:build.rail))
   p.options=[build.overdrive];q.options=[build.lightframe]
   r.choose(p,build.overdrive);r.choose(q,build.lightframe);r.advance()
   assert.equal(p.sh,shieldMax(p));assert.equal(q.hp,lifeMax(q))
@@ -123,13 +139,20 @@ test('six available awakenings replace F with their own authoritative effects',(
 })
 
 test('reload shockwave requires completion, not switching, an F refill or a spring',()=>{
-  for(const cause of ['completion','swap','skill','spring']){
+  for(const cause of ['completion','background','swap','skill','spring','full']){
     const r=room(0),[p]=r.players,e=foe(r,'hound',0,-4)
     r.drops=[];p.mods[build.shockReload]=1;p.ammo[0]=3;p.reload=cause==='spring'?.4:.01
     if(cause==='spring')r.drops=[{...p,kind:'spring',life:30}]
+    if(cause==='full')p.ammo[0]=cap(p)
+    if(cause==='background'){
+      p.reload=0;p.resonance={mode:'reload',slots:[0,1]}
+      p.gear=p.loadout.map(gun=>({gun,level:0,rarity:2,affix:0}))
+      p.backgroundReload=[.01,0,0];p.backgroundSpan=[1,0,0];p.gun=1
+    }
     const control=cause==='swap'?{gun:1}:cause==='skill'?{skill:true}:{}
     r.control(p,{...IDLE,...control})
-    assert.equal(hits(r).filter(h=>h.source==='eject').length,cause==='completion'?1:0)
-    if(cause==='completion')assert.equal(e.status.element,'shock')
+    const completed=cause==='completion'
+    assert.equal(hits(r).filter(h=>h.source==='eject').length,completed?1:0,cause)
+    if(completed)assert.equal(e.status.element,'shock')
   }
 })

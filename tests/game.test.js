@@ -6,6 +6,7 @@ import {DT,IDLE,cycle,FIRE,cap,lifeMax,motor,rescueTarget,shieldMax,dist} from '
 import {stepEnemy} from '../server/ai.js'
 import {Kick,Timeline} from '../src/motion.js'
 import {pilot,preferred} from './pilot.js'
+import {claimOffer,lootState} from '../server/loot.js'
 
 function room(size=2){
   const r=new Run('TESTER',size===1,11791)
@@ -164,21 +165,25 @@ test('movement respects diagonal speed, airborne state, collision and dash immun
   const r=room(1),[p]=r.players
   for(let i=0;i<45;i++)motor(p,{f:1,r:1},r.map)
   assert.ok(Math.hypot(p.vx,p.vz)<=7.351)
-  motor(p,{...IDLE,jump:true,dash:true},r.map)
-  assert.ok(p.air&&p.vy>0&&p.inv>0&&p.boost>0)
+  motor(p,{...IDLE,dash:true},r.map)
+  assert.ok(p.inv>0&&p.boost>0&&p.dashMode===1)
+  motor(p,{...IDLE,jump:true},r.map)
+  assert.ok(p.air&&p.vy>0&&p.inv>0&&p.dash>0)
+  assert.equal(p.boost,0);assert.equal(p.dashMode,0)
+  assert.ok(Math.hypot(p.vx,p.vz)>7.35&&Math.hypot(p.vx,p.vz)<=12.5)
   for(let i=0;i<510;i++)motor(p,{f:1,r:0},r.map)
   assert.ok(!p.air&&p.z>=-r.map.d+.369)
 })
-test('camera spring has frame-rate invariant recovery and respects zero movement',()=>{
-  const height=(hz,amp=1)=>{
+test('aim recoil has frame-rate invariant recovery and reset clears credit',()=>{
+  const height=hz=>{
     const k=new Kick()
-    k.fire({gun:1,shots:7},amp)
-    for(let i=0;i<hz/6;i++)k.update(1/hz)
-    return k.y
+    k.fire({gun:1,loadout:[0,1,2],shots:7,pitch:0})
+    for(let i=0;i<hz;i++)k.update(1/hz)
+    assert.ok(k.y>0)
+    const y=k.y;k.reset();assert.equal(k.y,0)
+    return y
   }
-  assert.ok(Math.abs(height(30)-height(144))<1e-7)
-  assert.equal(height(60,0),0)
-  assert.ok(height(60)>0)
+  assert.ok(Math.abs(height(30)-height(144))<1e-10)
 })
 test('remote actor clock is monotonic, bounded and smooth across jitter',()=>{
   const t=new Timeline()
@@ -217,4 +222,41 @@ test('two pilots defeat all four guardians with seven blessings and three inscri
     assert.equal(p.mods.reduce((a,b)=>a+b),7)
     assert.equal(p.runes.toString(2).split('1').length-1,3)
   }
+})
+test('guardian loot retains the defeated position and gives a bounded final claim window',()=>{
+  const r=room(4)
+  r.act=3;r.begin();r.wave(4);r.queue=[]
+  const p=r.players[0],king=r.enemies.find(e=>e.kind==='titan')
+  const origin={x:king.x,y:king.y,z:king.z}
+  p.inv=1000
+  harm(r,p,king,1e9)
+  assert.deepEqual(r.guardianDrop,origin)
+  for(let i=0;i<150&&!r.guardianRewarded;i++)r.step(new Map())
+  assert.equal(r.guardianRewarded,true);assert.equal(r.phase,'play')
+  assert.equal(r.snapshot().lootLeft,8)
+  for(const q of r.players)assert.equal(q.offers.length,2)
+  const offer=p.offers[0],slot=Math.max(0,p.loadout.indexOf(offer.gun))
+  assert.ok(Math.hypot(offer.ground.x-origin.x,offer.ground.z-origin.z)<=2.5)
+  Object.assign(p,offer.ground)
+  assert.equal(claimOffer(r,p,offer.id,slot),true)
+  const coins=p.coins,deadline=r.finalLootUntil,clock=r.time
+  r.paused=true
+  for(let i=0;i<120;i++)r.step(new Map())
+  assert.equal(r.time,clock);assert.equal(r.finalLootUntil,deadline)
+  assert.equal(r.phase,'play')
+  r.paused=false
+  for(let i=0;i<500&&r.phase==='play';i++)r.step(new Map())
+  assert.equal(r.phase,'won');assert.ok(r.time>=deadline)
+  assert.equal(p.coins,coins);assert.equal(p.offers.length,1)
+  assert.equal(r.events.filter(e=>e.type==='guardianLoot').length,1)
+})
+test('public snapshots omit private quality, claim offers, resonance and supply timers',()=>{
+  const r=room(4),p=r.players[0]
+  p.gear[0]={gun:0,level:5,rarity:3,affix:10}
+  p.ammoRescue[0]=2;p.backgroundReload[0]=1;p.backgroundSpan[0]=1.42
+  const publicSeat=r.snapshot().players.find(q=>q.id===p.id)
+  for(const field of ['gear','offers','coins','resonance','ammoRescue','backgroundReload','backgroundSpan'])
+    assert.equal(Object.hasOwn(publicSeat,field),false,field)
+  assert.equal(lootState(p).gear[0].affix,10)
+  assert.ok(publicSeat.ammo&&publicSeat.loadout)
 })

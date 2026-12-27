@@ -2,7 +2,9 @@
 export const build=Object.freeze({
   lucky:12,element:13,teamwork:14,sunder:15,
   overdrive:16,shockReload:17,lightframe:18,
-  rail:19,relay:20,bulwark:21,challenge:22,execute:23,veil:24
+  rail:19,relay:20,bulwark:21,challenge:22,execute:23,veil:24,
+  hawkeye:25,chamber:26,heavy:27,pyre:28,crystal:29,blood:30,
+  breaker:31,recovery:32,momentum:33,tempo:34,capacitor:35
 })
 
 // Per-rank values are additive; relic factors apply once to the derived stat.
@@ -10,23 +12,40 @@ export const buildTuning=Object.freeze({
   luckyBase:.12,luckyPerRank:.12,elementPerRank:.12,markSecondsPerRank:.65,
   teamworkPerRank:.18,sunderPerRank:.24,
   overdriveShield:.33,overdriveDamage:1.44,shockReloadTime:1.19,
-  lightframeLife:.74,lightframeSkill:.69
+  lightframeLife:.74,lightframeSkill:.69,
+  hawkeyeWeak:1.25,hawkeyeLife:.85,chamberDamage:1.18,chamberMag:.75,
+  heavyDamage:1.2,heavyShot:1.18,pyreBurn:2,pyreShield:.8,
+  crystalSeconds:3,crystalTactic:1.15,bloodHeal:8,bloodShield:.8,
+  breakerLayer:1.35,breakerBare:.9,recoveryShield:8,recoveryLoad:1.2,
+  momentumAmmo:.15,momentumDash:1.2,tempoTactic:.85,tempoSkill:1.15,
+  capacitorCharge:1.2,capacitorTactic:1.2
 })
 const t=buildTuning,pct=n=>Math.round(n*100)
 export const extraBoons=[
-  {name:'吉兆',category:'幸运',info:`直击的基础幸运概率为 ${pct(t.luckyBase)}%，每层再提高 ${pct(t.luckyPerRank)} 个百分点。`,max:3},
-  {name:'元素导体',category:'元素',info:`每层提高 ${pct(t.elementPerRank)}% 元素伤害，并延长元素印记 ${t.markSecondsPerRank} 秒。`,max:3},
-  {name:'同调',category:'合击',info:`目标已有队友施加的元素印记时，每层增伤 ${pct(t.teamworkPerRank)}%。`,max:3},
-  {name:'崩甲',category:'破防',info:`每层使对护盾或护甲层的伤害提高 ${pct(t.sunderPerRank)}%。`,max:3},
-  {name:'碎镜过载',category:'双刃遗物',info:`护盾上限降至原来的 ${pct(t.overdriveShield)}%，伤害提高 ${pct(t.overdriveDamage-1)}%。`,max:1},
-  {name:'震膛',category:'双刃遗物',info:`换弹耗时增加 ${pct(t.shockReloadTime-1)}%；手动或空仓自动换弹未被打断并完成时释放冲击波。`,max:1},
-  {name:'轻骨',category:'双刃遗物',info:`生命上限降至原来的 ${pct(t.lightframeLife)}%，战术技能冷却缩短 ${pct(1-t.lightframeSkill)}%。`,max:1},
-  {name:'贯天雷',category:'岚隼觉醒',info:'F 沿准星释放贯穿雷束，最多命中 4 名敌人，不再补弹。',max:1,hero:0},
-  {name:'联弧供弹',category:'岚隼觉醒',info:'F 填满自己与近处可见队友的所有弹匣，并从每位受益者的位置放出电弧；每个敌人至多中一次。',max:1,hero:0},
-  {name:'守誓壁垒',category:'赤垒觉醒',info:'F 为自己与近处可见队友回复生命和护盾，并短暂免伤，不再攻击。',max:1,hero:1},
-  {name:'炉心挑战',category:'赤垒觉醒',info:'F 焰击前方扇形内的敌人，吸引幸存者仇恨 3 秒，并按命中数为自己回盾。',max:1,hero:1},
-  {name:'断命',category:'夜翳觉醒',info:'F 斩击准星附近的一名敌人，目标半血及以下时加重斩击；击杀才刷新冲刺，不再隐匿。',max:1,hero:2},
-  {name:'暗渡',category:'夜翳觉醒',info:'F 向后闪步，使自己与近处可见队友隐匿并刷新冲刺，不再发射追踪刃。',max:1,hero:2}
+  {name:'吉兆',category:'幸运',kind:'boon',info:`直击的基础幸运概率为 ${pct(t.luckyBase)}%，每层再提高 ${pct(t.luckyPerRank)} 个百分点。`,max:3},
+  {name:'元素导体',category:'元素',kind:'boon',info:`每层提高 ${pct(t.elementPerRank)}% 元素伤害，并延长元素印记 ${t.markSecondsPerRank} 秒。`,max:3},
+  {name:'同调',category:'合击',kind:'boon',info:`目标已有队友施加的元素印记时，每层增伤 ${pct(t.teamworkPerRank)}%。`,max:3},
+  {name:'崩甲',category:'破防',kind:'boon',info:`每层使对护盾或护甲层的伤害提高 ${pct(t.sunderPerRank)}%。`,max:3},
+  {name:'碎镜过载',category:'双刃遗物',kind:'relic',info:`护盾上限降至原来的 ${pct(t.overdriveShield)}%，伤害提高 ${pct(t.overdriveDamage-1)}%。`,max:1},
+  {name:'震膛',category:'双刃遗物',kind:'relic',info:`换弹耗时增加 ${pct(t.shockReloadTime-1)}%；手动或空仓自动换弹未被打断并完成时释放冲击波。`,max:1},
+  {name:'轻骨',category:'双刃遗物',kind:'relic',info:`生命上限降至原来的 ${pct(t.lightframeLife)}%，战术技能冷却缩短 ${pct(1-t.lightframeSkill)}%。`,max:1},
+  {name:'贯天雷',category:'岚隼觉醒',kind:'awakening',info:'F 贯穿雷束：一阶最多命中 4 名敌人，不再直接填满弹匣；二阶最多 5 名，对 G 标定目标增伤 30%；三阶最多 6 名，命中后自身 G 冷却减少 3 秒并补充当前弹匣 30%。三阶保留二阶增伤。',max:3,hero:0},
+  {name:'联弧供弹',category:'岚隼觉醒',kind:'awakening',info:'F 一阶填满自己与近处可见队友的所有弹匣，并从每位受益者位置放出电弧，每个敌人至多中一次；二阶每位受益者额外回复 12 护盾；三阶再使每位受益者 G 冷却减少 3 秒。',max:3,hero:0},
+  {name:'守誓壁垒',category:'赤垒觉醒',kind:'awakening',info:'F 不再攻击，保护自己与近处可见队友：一阶每位受益者回复 26 生命、66 护盾并免伤 0.9 秒；二阶改为回复 36 生命、80 护盾并免伤 1.2 秒；三阶再使受益者 G 冷却减少 4 秒并补充当前弹匣 25%。',max:3,hero:1},
+  {name:'炉心挑战',category:'赤垒觉醒',kind:'awakening',info:'F 焰击前方扇形，按命中数为自己回盾：一阶半径 13 米、最多 5 名、伤害 166，吸引幸存者仇恨 3 秒；二阶半径 15 米、最多 6 名、伤害 186、仇恨 4 秒；三阶保留二阶效果，命中后自身 G 冷却减少 4 秒。',max:3,hero:1},
+  {name:'断命',category:'夜翳觉醒',kind:'awakening',info:'F 斩击准星附近一名敌人，不再隐匿，击杀才刷新冲刺：一阶生命不高于 50% 时伤害 420，否则 250；二阶阈值提高至 60%，伤害改为 500 / 280；三阶保留二阶斩击，击杀后自身 G 立即就绪并补充当前弹匣 25%。',max:3,hero:2},
+  {name:'暗渡',category:'夜翳觉醒',kind:'awakening',info:'F 向后闪步，不再发射追踪刃，使自己与近处可见队友隐匿并刷新冲刺：一阶隐匿 2.8 秒；二阶隐匿 3.4 秒；三阶保留二阶隐匿，再为每位受益者补充当前弹匣 30% 并使 G 冷却减少 4 秒。',max:3,hero:2},
+  {name:'鹰眼契约',category:'双刃遗物',kind:'relic',info:`直接弱点伤害提高 ${pct(t.hawkeyeWeak-1)}%；生命上限降至原来的 ${pct(t.hawkeyeLife)}%。`,max:1},
+  {name:'紧膛契约',category:'双刃遗物',kind:'relic',info:`主射与副射的直接伤害提高 ${pct(t.chamberDamage-1)}%；最终弹匣容量降至原来的 ${pct(t.chamberMag)}%（至少 1 发）。`,max:1},
+  {name:'重铸契约',category:'双刃遗物',kind:'relic',info:`直接伤害提高 ${pct(t.heavyDamage-1)}%；主射与副射的射击周期增加 ${pct(t.heavyShot-1)}%。`,max:1},
+  {name:'焚心契约',category:'双刃遗物',kind:'relic',info:`燃烧持续伤害提高 ${pct(t.pyreBurn-1)}%；护盾上限降至原来的 ${pct(t.pyreShield)}%。`,max:1},
+  {name:'碎晶契约',category:'双刃遗物',kind:'relic',info:`碎晶反应的易伤持续 ${t.crystalSeconds} 秒；G 战术技冷却增加 ${pct(t.crystalTactic-1)}%。`,max:1},
+  {name:'血饮契约',category:'双刃遗物',kind:'relic',info:`真实击杀回复 ${t.bloodHeal} 生命；护盾上限降至原来的 ${pct(t.bloodShield)}%。`,max:1},
+  {name:'破幕契约',category:'双刃遗物',kind:'relic',info:`对护盾或护甲层的破防倍率再乘 ${t.breakerLayer}；对完全裸露敌人的伤害降至原来的 ${pct(t.breakerBare)}%。`,max:1},
+  {name:'复膛契约',category:'双刃遗物',kind:'relic',info:`手动或后台换弹真实完成时回复 ${t.recoveryShield} 护盾，每个模拟步至多一次；换弹耗时增加 ${pct(t.recoveryLoad-1)}%。外部补满、切枪取消与技能取消不触发。`,max:1},
+  {name:'动量契约',category:'双刃遗物',kind:'relic',info:`合法 Shift 冲刺时补充当前弹匣 ${pct(t.momentumAmmo)}%，F 或脚本位移不触发；冲刺冷却增加 ${pct(t.momentumDash-1)}%。`,max:1},
+  {name:'节拍契约',category:'双刃遗物',kind:'relic',info:`G 战术技冷却缩短 ${pct(1-t.tempoTactic)}%；F 终极技冷却增加 ${pct(t.tempoSkill-1)}%。`,max:1},
+  {name:'蓄能契约',category:'双刃遗物',kind:'relic',info:`真实直接伤害获得的终极充能提高 ${pct(t.capacitorCharge-1)}%；G 战术技冷却增加 ${pct(t.capacitorTactic-1)}%。`,max:1}
 ]
 
 export const tiers=[{name:'普通',info:'标准远征'},{name:'炽日',info:'敌人更强，共享复起减少'},{name:'蚀刻',info:'战局随机异兆，开局获异兆对应祝福'}]
@@ -37,16 +56,27 @@ export const omens={
 }
 export const tierOf=n=>n===2?2:n===1||n===true?1:0
 
+export const buildThemes=Object.freeze({
+  shock:Object.freeze([0,13,14,19,20,35]),
+  ember:Object.freeze([1,17,27,28,31]),
+  frost:Object.freeze([4,13,23,25,29]),
+  supply:Object.freeze([3,7,20,26,32,33,34])
+})
 const paths=[[build.rail,build.relay],[build.bulwark,build.challenge],[build.execute,build.veil]]
 export function activeAwakening(p){
   return paths[p.hero]?.find(i=>p.mods?.[i]>0)
 }
+export function awakeningRank(p){
+  const route=activeAwakening(p),rank=route===undefined?0:p.mods?.[route]
+  return Number.isFinite(rank)?Math.max(0,Math.min(3,Math.trunc(rank))):0
+}
 
-// Legacy rank caps still come from boons[i].max in rules.js.
+const legacycaps=[2,2,3,2,2,3,2,2,1,2,2,2]
 export function draftable(p,i){
   if(!Number.isInteger(i)||i<0)return false
-  if(i<build.lucky)return true
+  if(i<build.lucky)return (p.mods?.[i]??0)<legacycaps[i]
   const b=extraBoons[i-build.lucky]
   if(!b||(p.mods?.[i]??0)>=b.max)return false
-  return b.hero===undefined||p.hero===b.hero&&activeAwakening(p)===undefined
+  const route=activeAwakening(p)
+  return b.hero===undefined||p.hero===b.hero&&(route===undefined||route===i)
 }

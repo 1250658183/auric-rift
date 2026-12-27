@@ -1,10 +1,10 @@
 import * as T from 'three'
 import {vec,node,mix,clamp,smooth,swing} from './forge.js'
-import {weapon,tracks} from './weapons.js'
+import {weapon,tracks,visuals,animateWeapon} from './weapons.js'
 import {glove} from './gloves.js'
 import {ejector} from './ejection.js'
 
-const loadDrop=[.364,.403,.389],speed=[43,28,33]
+const speed=[43,28,33],glowColors=[0x6efbea,0xffb353,0xbbadff]
 const impulse=[.046,.115,.079],thrust=[.041,.084,.07]
 const spring=(dt,w,t,v)=>{
   const a=v+t*w,k=Math.exp(-w*dt)
@@ -12,16 +12,20 @@ const spring=(dt,w,t,v)=>{
 }
 
 export function createArms(){
-  const root=node('hands'),muzzle=vec(),guns=tracks.map((_,i)=>weapon(i))
-  for(const g of guns){
-    root.add(g.root);g.root.visible=false
-    g.rotor.material=g.rotor.material.clone()
+  const root=node('hands'),muzzle=vec(),guns=[]
+  function getGun(id){
+    if(!guns[id]){
+      const g=guns[id]=weapon(id)
+      root.add(g.root);g.root.visible=false
+    }
+    return guns[id]
   }
+  for(let id=0;id<3;id++)getGun(id)
   const glow=new T.Color()
   const support=glove(root,-1),trigger=glove(root,1),eject=ejector(root)
   const target=vec(),hold=vec(),magHold=vec()
   const roll=new T.Quaternion(),gripRot=new T.Quaternion(),looseRot=new T.Quaternion()
-  const euler=new T.Euler()
+  const euler=new T.Euler(),ejectionFrame={position:vec(),quaternion:new T.Quaternion()}
   let last=-1,prevSwap=0,shot=-1,since=10,phase=0,tilt=0,motion=0,dx=0,dy=0,kick=0,velocity=0
   let dash=0,land=0,pending=false
 
@@ -29,21 +33,23 @@ export function createArms(){
     const aim=clamp(p.ads||0),sw=clamp(p.swap||0),move=clamp(p.move||0),stride=(p.stride||0)*1.99
     // Gameplay switches immediately. Exchange models only once the old
     // receiver is below the screen, or if a delayed frame skipped the dip.
-    const next=p.gun||0
-    const i=last>=0&&sw>0&&sw<.94&&sw>=prevSwap?last:next
-    const g=guns[i],spec=g.spec,gun=g.root,weight=spec.mass
-    const aspect=p.aspect||1.78,r=clamp(p.reload||0)
+    const family=Number.isInteger(p.gun)&&tracks[p.gun]?p.gun:0
+    const next=Number.isInteger(p.catalog)&&visuals[p.catalog]?p.catalog:family
+    const id=last>=0&&sw>0&&sw<.94&&sw>=prevSwap?last:next
+    const g=getGun(id),spec=g.spec,i=spec.family,gun=g.root,weight=spec.mass
+    const aspect=Math.max(.2,p.aspect||1.78),r=clamp(p.reload||0),wind=clamp(p.wind||0)
+    const empty=r>0?!!(p.reloadEmpty??(p.ammo===0)):p.ammo===0
     prevSwap=sw
     dt=clamp(dt,0,.08)
-    if(last!==i){
-      for(const v of guns)v.root.visible=g===v
-      last=i;kick=velocity=0;since=10;shot=p.fire;pending=false
+    if(last!==id){
+      for(const v of guns)if(v)v.root.visible=g===v
+      last=id;kick=velocity=0;since=10;shot=p.fire??0;pending=false
     }
-    const fired=p.fire>shot
-    shot=p.fire
+    const fired=(p.fire??0)>shot
+    shot=p.fire??0
     if(fired){
       since=0
-      pending=i!==2
+      pending=spec.eject
       velocity+=speed[i]*Math.E*(p.recoil||1)
       phase+=(i===1?Math.PI/2:1.2566)
     }
@@ -56,22 +62,22 @@ export function createArms(){
     tilt+=k*(clamp(p.strafe||0,-1,1)-tilt)
     dash+=(1-Math.exp(-dt*32))*(clamp(p.dash||0)*(1-aim)-dash)
     land+=(1-Math.exp(-dt*46))*(clamp(p.land||0)-land)
-    const load=swing(0,.24,.69,1,r),extract=swing(.221,.475,.515,.72,r),reach=swing(.03,.23,.705,.92,r)
-    const drive=swing(.681,.738,.76,.846,r),chamber=swing(.776,.859,.87,.935,r)
+    const load=swing(0,.24,.69,1,r),extract=swing(.221,.475,.515,.72,r)
+    const drive=swing(.681,.738,.76,.846,r),chamber=empty?swing(.776,.859,.87,.935,r):0
     const settle=swing(.846,.942,.952,1,r)
     const walk=Math.sin(stride)*move,heel=Math.cos(stride*2+.24)*move
-    const quiet=(1-aim)**1.32,breath=Math.sin(time*2.48)*.0036
+    const quiet=(1-aim)**1.32,sway=quiet*clamp(p.motion??1),breath=Math.sin(time*2.48)*.0036
     const [x,y,z]=spec.hip
     const narrow=clamp((aspect-.45)/.72),px=mix(x*.51,x,narrow)
     gun.position.set(
-      mix(px,0,aim)+quiet*(walk*.012+tilt*.011-dx*.005+breath)-load*.084+drive*.011-sw*.062-dash*.095,
-      mix(y,-spec.sight,aim)+quiet*(heel*.009+breath+.004*move-.01*motion-dy*.004-land*.034)+load*.056-drive*.019-settle*.018-sw*.388-dash*.088,
-      mix(z-.058*(1-narrow),spec.z,aim)+quiet*(Math.sin(stride*2)*move*.006+land*.022)+recoil*thrust[i]*(1-aim*.46)-load*.064-extract*.02+drive*.033+sw*.05+dash*.044)
+      mix(px,0,aim)+sway*(walk*.012+tilt*.011-dx*.005+breath)-load*.084+drive*.011-sw*.062-dash*.095,
+      mix(y,-spec.sight,aim)+sway*(heel*.009+breath+.004*move-.01*motion-dy*.004-land*.034)-load*.085-drive*.019-settle*.018-sw*.388-dash*.088,
+      mix(z-.058*(1-narrow),spec.z,aim)+sway*(Math.sin(stride*2)*move*.006+land*.022)+recoil*thrust[i]*(1-aim*.46)-load*.064-extract*.02+drive*.033+sw*.05+dash*.044)
     const yaw=mix(.208,.147,narrow)
     gun.rotation.set(
-      quiet*(.088+heel*.012+motion*.049+land*.093-dy*.012)+recoil*impulse[i]*(1-.92*aim)+load*.216+drive*.083-settle*.092-sw*.28+dash*.085,
-      quiet*(yaw+walk*.016+dx*.013+tilt*.028)+recoil*.009*Math.sin(phase)*quiet+load*.36+extract*.044-sw*.156+dash*.48,
-      quiet*(-.092-.059*tilt+.033*walk+.018*dx)+recoil*.038*Math.sin(phase)*(1-aim*.64)-load*(i===2?.874:1.02)+drive*.145+settle*.13+sw*.48+dash*.51,'YXZ')
+      quiet*.088+sway*(heel*.012+motion*.049+land*.093-dy*.012)+recoil*impulse[i]*(1-.92*aim)+load*.216+drive*.083-settle*.092-sw*.28+dash*.085,
+      quiet*yaw+sway*(walk*.016+dx*.013+tilt*.028)+recoil*.009*Math.sin(phase)*quiet+load*.36+extract*.044-sw*.156+dash*.48,
+      quiet*-.092+sway*(-.059*tilt+.033*walk+.018*dx)+recoil*.038*Math.sin(phase)*(1-aim*.64)-load*(i===2?.874:1.02)+drive*.145+settle*.13+sw*.48+dash*.51,'YXZ')
     // Position and rotation converge exactly at the sight at rest. Recoil is
     // predominantly axial in ADS, so the optic remains usable throughout.
     const align=smooth(.47,.965,aim)*(1-smooth(0,.35,sw+load))
@@ -80,24 +86,27 @@ export function createArms(){
       gun.position.x-=align*target.x;gun.position.y-=align*target.y
     }
     g.focus(aim)
-    g.barrel.position.z=(i===1?.051:.029)*recoil
-    const pump=i===1?swing(.045,.202,.245,.409,since):0
-    g.bolt.position.z=(i===1?.107*pump+.092*chamber:.062*recoil+.079*chamber)
+    animateWeapon(g,r,recoil,since,wind,empty)
     const elapsed=since-(i===1?.137:.022)
-    eject(gun,i,aim,phase,pending?elapsed:-1,dt)
+    ejectionFrame.position.set(spec.ejection[0]-(i===1?-.148:-.083),spec.ejection[1]-.061,spec.ejection[2]+.178)
+      .applyQuaternion(gun.quaternion).add(gun.position)
+    ejectionFrame.quaternion.copy(gun.quaternion)
+    eject(ejectionFrame,i,aim,phase,pending?elapsed:-1,dt)
     if(elapsed>=0)pending=false
-    g.rotor.rotation.z=phase-.86*recoil+time*.34+2.79*chamber
-    if(i===next){
-      g.rotor.material.emissive.copy(glow.set(p.color)).multiplyScalar(.24+.24*(p.wind||0))
-      g.gauge(p.ammo??spec.count,p.capacity||spec.count)
+    g.rotor.rotation[spec.rotorAxis]=phase-.86*recoil+time*.34+2.79*chamber+wind*.7
+    if(id===next){
+      g.rotor.material.map=g.receiver.material.map
+      g.rotor.material.emissive.copy(glow.set(p.color??glowColors[i])).multiplyScalar(.24+.24*wind)
+      g.gauge(p.ammo??spec.count,Math.max(1,p.capacity||spec.count))
     }
-    g.mag.position.set(-extract*.031,-.097-extract*loadDrop[i]+drive*.014,spec.mag+.079*extract)
-    g.mag.rotation.set(.09+.36*extract,extract*.24,-.17*extract)
-    hold.set(i===1?-.028:0,i===1?-.01:0,spec.support+(i===1?g.bolt.position.z:0))
+    hold.set(spec.action==='pump'?-.028:0,spec.supportY??(spec.action==='pump'?-.01:0),spec.support)
+    if(spec.action==='pump')hold.z+=g.bolt.position.z
+    if(spec.action==='break-breech')hold.sub(g.barrelRest).applyQuaternion(g.barrel.quaternion).add(g.barrel.position)
+    const reach=g.reloadReach
     gripRot.setFromEuler(euler.set(.01,-.035,-.058))
     // The support hand takes the magazine with it, then returns to the
     // moving pump or fore-end. The parabolic lift clears the receiver.
-    magHold.set(.01,.012,-.01).applyQuaternion(g.mag.quaternion).add(g.mag.position)
+    magHold.set(...spec.magGrip).applyQuaternion(g.mag.quaternion).add(g.mag.position)
     target.lerpVectors(hold,magHold,reach)
     target.x-=reach*(1-reach)*.26
     target.y-=reach*(1-reach)*.16
@@ -108,7 +117,8 @@ export function createArms(){
     trigger.palm.rotation.set(0,0,-.016)
     support.follow(gun,aspect,p.hero,load)
     trigger.follow(gun,aspect,p.hero,load)
-    muzzle.set(0,0,spec.muzzle+g.barrel.position.z).applyQuaternion(gun.quaternion).add(gun.position)
+    g.barrel.updateMatrix()
+    muzzle.copy(g.muzzleLocal).applyMatrix4(g.barrel.matrix).applyQuaternion(gun.quaternion).add(gun.position)
   }
   function reset(){
     last=-1;shot=-1;since=10;pending=false

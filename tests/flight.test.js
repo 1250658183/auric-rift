@@ -45,7 +45,7 @@ for(const m of maps){
         motor(copy,c,m)
         const expect=arcPoint(q,goal,(i+1)/q.ticks)
         assert.ok(dist(p,expect)<1e-7&&Math.abs(p.y-expect.y)<1e-6)
-        for(const k of ['x','y','z','vy','flight','glide'])assert.equal(p[k],copy[k],k)
+        for(const k of ['x','y','z','vx','vy','vz','dx','dz','boost','dash','dashMode','flight','glide','padCD','air','coyote','buffer','land'])assert.equal(p[k],copy[k],k)
         assert.equal(p.yaw,c.yaw)
         assert.equal(p.pitch,c.pitch)
         assert.equal(p.flight,i+1<q.ticks?q.to:0)
@@ -61,7 +61,7 @@ for(const m of maps){
       r.control(p,{...IDLE,jump:true})
       assert.equal(p.flight,q.site,'return flight')
       place(p,m)
-      assert.ok(!p.flight&&!p.glide&&!p.padCD)
+      assert.ok(!p.flight&&!p.glide&&!p.padCD&&!p.boost&&!p.dashMode)
     }
   })
   test(title+'edge launches stay clear of towers and land on the opposite disc',()=>{

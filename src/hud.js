@@ -12,9 +12,10 @@ import {forging} from '../shared/wheel.js'
 import {burnsFeet} from '../shared/feather.js'
 import {inCut,cutLeft} from '../shared/prism.js'
 import {noticeTime,passRoad,firstShotRange} from '../shared/pass.js'
-import {activeAwakening,tiers} from '../shared/buildcraft.js'
+import {activeAwakening,awakeningRank,tiers} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
-import {gearAltAmmo,gearItem} from '../shared/loot.js'
+import {gearAltAmmo,gearItem,rarities} from '../shared/loot.js'
+import {nearbyLoot} from './quartermaster.js'
 import {disciplines,ultimateLevel} from '../shared/disciplines.js'
 import {expeditionMarkers,expeditionTuning,nearbyExpedition} from '../shared/expedition.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
@@ -56,7 +57,7 @@ export function hud(g,p){
     walking&&leader?'猎钟 · 讨伐'+(leader.kind==='ray'?'精英逐光鳐':'精英刃卫'):
     walking&&core?'太阳核心 · '+Math.round(dist(p,core))+' 米　'+Math.ceil(core.life)+' 秒':
     walking?s.travel.length>1?'任选一路，依次清剿':'前往'+m.points[s.travel[0]].name:
-    s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
+    s.lootLeft?'战利品整理　'+s.lootLeft+' 秒后结算':s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
   txt('objective',goal+'　·　'+clock(s.time))
   txt('reviveCount','复起 × '+s.revives+(s.tier?'　·　'+tiers[s.tier].name:''))
   document.querySelector('[data-key=mark]').hidden=s.solo
@@ -83,14 +84,16 @@ export function hud(g,p){
   html('armor',icon('shield')+Math.ceil(p.sh))
   $('vitals').querySelector('.red i').style.transform='scaleX('+p.hp/lifeMax(p)+')'
   $('vitals').querySelector('.blue i').style.transform='scaleX('+p.sh/shieldMax(p)+')'
-  const w=equippedGun(p),awakened=activeAwakening(p)
-  const skillName=boons[awakened]?.name||heroes[p.hero].skill
+  const w=equippedGun(p),awakened=activeAwakening(p),rank=awakeningRank(p)
+  const skillName=boons[awakened]?.name||heroes[p.hero].skill,skillRank=rank?['','I','II','III'][rank]:''
+  const skillLabel=skillName+(skillRank?' · 觉醒 '+skillRank+' 阶':'')
+  const skillInfo=boons[awakened]?.info||heroes[p.hero].info
   const key=touch?'':(p.gun+1)+'　'
   const perks=runes.filter((r,i)=>w.id===(i>>1)&&engraved(p,i)).map(r=>r.name)
   const element={shock:'电弧 · 破盾',ember:'灼焰 · 攻血',frost:'寒蚀 · 破甲'}[w.element]
   const ammo=p.ammo[p.gun],altCost=gearAltAmmo(p),gear=gearItem(p),capacity=cap(p)
   html('gun','<small>'+[element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span><small class="altCue" '+(ammo<altCost?'data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+w.alt.name+' · '+altCost+' 发</small>')
-  const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p)
+  const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=nearbyLoot(g.menu)
   const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>
     dist(q,p)<10&&Math.abs(q.y-p.y)<3&&line(point(p,EYE),point(q,1),m))
   const reading=reader&&expeditionMarkers[reader.id],nearInfo=near&&expeditionMarkers[near.id]
@@ -101,6 +104,7 @@ export function hud(g,p){
   const prompt=!p.hp?(s.players.some(q=>q.online&&q.hp)?'等待救援　'+(p.revive?Math.round(p.revive*100)+'%':s.revives?Math.ceil(p.down)+' 秒后复起':'需要队友靠近救起'):'正在复起'):
     ally?'长按 '+(touch?'救援':'E')+' 救起 '+ally.name+'　'+Math.round(ally.revive*100)+'%':
     !touch&&!g.controls.locked&&!g.controls.failed?'点击画面捕获鼠标':
+    loot?(touch?'点按十字':'E')+' 比较 · '+guns[loot.gun].name+' · '+rarities[loot.rarity].name:
     pad?'风跃台　'+(touch?'点按跳跃':'按空格')+'飞往'+m.points[pad.to].name:
     fieldCue|| (p.reload?'换弹　'+Math.max(.1,p.reload).toFixed(1)+'s':
     p.flight?'飞往'+m.points[p.flight].name+'　可瞄准射击、冲刺闪避':
@@ -120,11 +124,11 @@ export function hud(g,p){
   txt('hint',prompt)
   const kit=disciplines[p.hero],charge=ultimateLevel(p),ready=charge===1&&!p.ultTarget
   const tactics=['focus','shield','dash'],finals=['chain','flame','blade']
-  for(const [name,key,ico,label,info] of [['dash','Shift','dash',kit.dash.name,kit.dash.info],['skill','F',boonIcons[awakened]||skillIcon[p.hero],skillName,boons[awakened]?.info||heroes[p.hero].info],
+  for(const [name,key,ico,label,info] of [['dash','Shift','dash',kit.dash.name,kit.dash.info],['skill','F',boonIcons[awakened]||skillIcon[p.hero],skillLabel,skillInfo],
     ['tactic','G',tactics[p.hero],kit.tactic.name,kit.tactic.info],['ultimate','X',finals[p.hero],kit.ultimate.name,kit.ultimate.info]]){
     const end=name==='ultimate',cd=end?p.ultWind:p[name],el=touch?document.querySelector('[data-key='+name+']'):$(name)
     const value=cd?Math.max(.1,cd).toFixed(1):end&&!ready?Math.floor(charge*100)+'%':''
-    const rendered=(value||ico)+'/'+label
+    const rendered=(value||ico)+'/'+label+'/'+info
     if(end){
       el.classList.toggle('ready',ready)
       el.style.setProperty('--charge',ready?'#fff0ba':'#d9a94d5e')
@@ -133,16 +137,26 @@ export function hud(g,p){
       el.innerHTML=value?'<b>'+value+'</b>':icon(ico)
       if(!touch){
         const caption=document.createElement('small')
-        caption.textContent=key+' · '+label
+        caption.textContent=key+' · '+(name==='skill'?skillName:label)
+        if(name==='skill'&&skillRank){
+          const level=document.createElement('em')
+          level.textContent='觉醒 '+skillRank+' 阶';caption.append(level)
+        }
         el.append(caption)
+      }else if(name==='skill'&&skillRank){
+        const level=document.createElement('small')
+        level.className='awakeningRank';level.textContent=skillRank;level.setAttribute('aria-hidden','true')
+        el.append(level)
       }
       el.classList.toggle('spent',!!cd||end&&!ready)
       el.setAttribute('aria-label',label)
+      el.setAttribute('aria-description',info)
+      if(name==='skill'&&!touch)el.tabIndex=0
       el.title=label+' · '+info
       el.dataset.rendered=rendered
     }
   }
-  document.querySelector('[data-key=use]').hidden=!ally&&!reader
+  document.querySelector('[data-key=use]').hidden=!ally&&!reader&&!loot
   const cue=ringCue(s,p,g.ping,g.pending?.at(-1))
   const echo=s.hazards.some(a=>a.type==='echo')
   const brand=s.hazards.find(a=>a.type==='brand'&&a.owner!==p.id&&dist(p,a)<a.r&&Math.abs(p.y-a.y)<4.4)
