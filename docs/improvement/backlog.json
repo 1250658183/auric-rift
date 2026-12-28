@@ -1,0 +1,435 @@
+{
+  "schemaVersion": 1,
+  "roundLimit": 3,
+  "completedRounds": 1,
+  "issues": [
+    {
+      "id": "ARL-0001",
+      "round": 1,
+      "title": "多触点射击所有权与最终释放",
+      "state": "accepted",
+      "priority": "P1",
+      "owner": "combat",
+      "developer": "auric-developer",
+      "devlogDocument": "docs/improvement/devlog/ARL-0001.md",
+      "version": {
+        "sourceManifest": "proof/improvement/ARL-0001-v1/source-manifest.json",
+        "buildManifest": "proof/improvement/ARL-0001-v1/build-manifest.json",
+        "sourceHash": "04d5c2fb8b2e3559e4d1aca1e0f4db7231a6daa5249da46ae14bb2a785385e22",
+        "buildHash": "1623a94e06151a0500ae441cac8d1786edf68b9fa6435c12bb1eec99ff2a9b94"
+      },
+      "evidence": [
+        "proof/improvement/ARL-0001-development/target-01.log",
+        "proof/improvement/ARL-0001-development/full-01.log",
+        "proof/improvement/ARL-0001-development/build-01.log",
+        "proof/improvement/ARL-0001-baseline/baseline-findings.json",
+        "docs/improvement/acceptance/ARL-0001/verification-v1.md",
+        "proof/improvement/ARL-0001-verification-v1/regression-review.json",
+        "proof/improvement/ARL-0001-verification-v1/performance-comparison.json",
+        "proof/improvement/ARL-0001-verification-v1/serial-load/summary.json",
+        "docs/improvement/acceptance/ARL-0001/supplement-v1.md",
+        "proof/improvement/ARL-0001-supplement-v1/regression-review.json",
+        "proof/improvement/ARL-0001-supplement-v1/blur-findings.json",
+        "proof/improvement/ARL-0001-supplement-v1/gpu-result.json",
+        "proof/improvement/ARL-0001-supplement-v1/hash-final-supplement.json",
+        "proof/improvement/ARL-0001-crossreview-v1/raw-output.json",
+        "proof/improvement/ARL-0001-crossreview-v1/normalized-output.json",
+        "proof/improvement/ARL-0001-crossreview-v1/coordinator-checks.json",
+        "docs/improvement/acceptance/ARL-0001/combat-v1.md",
+        "docs/improvement/acceptance/ARL-0001/buildcraft-v1.md",
+        "proof/improvement/ARL-0001-crossreview-v1/ledger-gate.json"
+      ],
+      "issueDocument": "docs/improvement/issues/ARL-0001.md",
+      "requirementsDocument": "docs/improvement/requirements/ARL-0001.md",
+      "criteria": [
+        {
+          "id": "AC1",
+          "description": "触点所有权和唯一按下/释放边沿"
+        },
+        {
+          "id": "AC2",
+          "description": "真实风隼/凝曜cycle及取消语义"
+        },
+        {
+          "id": "AC3",
+          "description": "桌面/触屏/ADS/拾取与兼容mouseup回归"
+        },
+        {
+          "id": "AC4",
+          "description": "有头桌面与原生触屏双触点、P0故障对照"
+        },
+        {
+          "id": "AC5",
+          "description": "单测构建、四席FULL、三轮性能和同版本证据"
+        }
+      ],
+      "history": [
+        {
+          "at": "2026-12-28",
+          "state": "proposed",
+          "reason": "独立combat研究发现局部所有权缺口"
+        },
+        {
+          "at": "2026-12-28",
+          "state": "ready",
+          "reason": "协调者核对完整调用链并冻结五项验收"
+        },
+        {
+          "at": "2026-12-28",
+          "state": "implementing",
+          "reason": "开发者交付三文件，协调者核对实际局部差异；测试与构建等待独立P0采集时段结束，尚未验收"
+        },
+        {
+          "at": "2026-12-28",
+          "state": "verifying",
+          "reason": "协调者核对输入50通过、全量1092通过/1既有GPU跳过/0失败及构建exit0，冻结229源码/26构建；独立UI、四席、FULL及性能尚未验收"
+        },
+        {
+          "at": "2026-12-28",
+          "state": "verifying",
+          "reason": "独立首验核心双指/桌面、性能预算、四席/FULL及单测通过，真实顶层blur和GPU skip未测，overall not-tested；原结果保留并委派不改源码的独立补验，尚未交叉验收"
+        },
+        {
+          "at": "2026-12-28",
+          "state": "verifying",
+          "reason": "独立补验原GPU14/14及两视口真实顶层blur通过，原失败/skip保留且版本不变；combat与buildcraft独立逐AC审查已启动，尚未关闭"
+        },
+        {
+          "at": "2026-12-28",
+          "state": "accepted",
+          "reason": "协调者核对三方同版本AC1–5全部pass、原始证据及当前229/26指纹；仅规范化路径/已知AC标签，原失败与skip保留；接受本地范围，不代表远端发布"
+        }
+      ],
+      "reviews": [
+        {
+          "role": "regression",
+          "document": "docs/improvement/acceptance/ARL-0001/supplement-v1.md",
+          "verdict": "pass",
+          "sourceHash": "04d5c2fb8b2e3559e4d1aca1e0f4db7231a6daa5249da46ae14bb2a785385e22",
+          "buildHash": "1623a94e06151a0500ae441cac8d1786edf68b9fa6435c12bb1eec99ff2a9b94",
+          "checks": [
+            {
+              "criterion": "AC1",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs-exit.json",
+                "proof/improvement/ARL-0001-verification-v1/browser-findings.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-charge-catalog3.json"
+              ]
+            },
+            {
+              "criterion": "AC2",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3.json"
+              ]
+            },
+            {
+              "criterion": "AC3",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-hold-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-toggle-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/summary.json",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/browser-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/blur-summary.json",
+                "proof/improvement/ARL-0001-supplement-v1/visual-review.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3.json"
+              ]
+            },
+            {
+              "criterion": "AC4",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-verification-v1/browser-findings.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/visual-review.json",
+                "docs/improvement/acceptance/ARL-0001/baseline.md",
+                "proof/improvement/ARL-0001-supplement-v1/visual-review.json"
+              ]
+            },
+            {
+              "criterion": "AC5",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-verification-v1/performance-comparison.json",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-short.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-full.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/summary.json",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/all-tests.log",
+                "proof/improvement/ARL-0001-verification-v1/hash-final-review.json",
+                "proof/improvement/ARL-0001-verification-v1/process-closure.json",
+                "proof/improvement/ARL-0001-development/target-01.log",
+                "proof/improvement/ARL-0001-development/full-01.log",
+                "proof/improvement/ARL-0001-development/build-01.log",
+                "proof/improvement/ARL-0001-supplement-v1/gpu-invocation.json",
+                "proof/improvement/ARL-0001-supplement-v1/gpu.stdout.log",
+                "proof/improvement/ARL-0001-supplement-v1/gpu.stderr.log",
+                "proof/improvement/ARL-0001-supplement-v1/gpu-result.json",
+                "proof/improvement/ARL-0001-supplement-v1/hash-final-supplement.json",
+                "proof/improvement/ARL-0001-supplement-v1/old-record-integrity.json",
+                "proof/improvement/ARL-0001-supplement-v1/process-closure-final.json"
+              ]
+            }
+          ],
+          "scope": "A original GPU test enabled; B real OS Window blur only. Other valid frozen-version evidence referenced without rerunning.",
+          "priorRecordPreservation": {
+            "previousDocument": "docs/improvement/acceptance/ARL-0001/verification-v1.md",
+            "previousVerdict": "not-tested",
+            "previousFullSuite": "1092 pass + 1 skip remains unchanged",
+            "newCinemaSuite": "14 pass, 0 fail, 0 skip",
+            "firstSupplementBlurAttempt": "not-tested retained",
+            "all122PreviousEvidenceFilesUnchanged": true
+          },
+          "limitations": [
+            "Not final accepted; no git/remote operations.",
+            "Natural GUI pickup priority remains not-tested; unit priority evidence only.",
+            "Touch emulation, not physical mobile/Safari; no subjective audio,60FPS or natural-human FULL claims."
+          ]
+        },
+        {
+          "role": "combat",
+          "document": "docs/improvement/acceptance/ARL-0001/combat-v1.md",
+          "verdict": "pass",
+          "sourceHash": "04d5c2fb8b2e3559e4d1aca1e0f4db7231a6daa5249da46ae14bb2a785385e22",
+          "buildHash": "1623a94e06151a0500ae441cac8d1786edf68b9fa6435c12bb1eec99ff2a9b94",
+          "checks": [
+            {
+              "criterion": "AC1",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source/src/controls.js",
+                "proof/improvement/ARL-0001-v1/source/tests/inputs.test.js",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-charge-catalog3.json"
+              ],
+              "rationale": "完整读取冻结 Controls 和输入测试。fire 所有权取决于剩余 fire 触点；首 down 唯一 tap，第二/重复 down 无新边沿，非最终 up/cancel/lostpointercapture 无 release，最终 up 唯一 release，未知/重复结束 no-op，最终取消删除未消费 tap。真实监听器组合测试与独立50 pass/0 fail/0 skip日志、原生浏览器command相互印证。"
+            },
+            {
+              "criterion": "AC2",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source/tests/inputs.test.js",
+                "proof/improvement/ARL-0001-v1/source/shared/rules.js",
+                "proof/improvement/ARL-0001-v1/source/src/main.js",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3.json"
+              ],
+              "rationale": "真实 Controls.command 直接进入实际 cycle，无 physics fallback；生产 command→predict/cycle→pending/unsent→公开WS发送→authority ack重放链保持。原生双指后已消费区间支持风隼持续射、凝曜充能且shots0/ammo6，最终唯一release后shots1/ammo5。原始native cancel/菜单reset记录不增shots或扣弹；新可信Window blur两视口均明确清空command被ack消费，恢复及晚到原up无release/shot，排除仅IDLE超时解释。"
+            },
+            {
+              "criterion": "AC3",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source/src/controls.js",
+                "proof/improvement/baseline-p0/source/src/controls.js",
+                "proof/improvement/ARL-0001-v1/source/tests/inputs.test.js",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-hold-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-toggle-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/844x390-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/browser-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3.json"
+              ],
+              "rationale": "P0/v1实际Controls对照和真实监听器测试支持desktop主射/释放、ADS hold/toggle、单指、move/look/fire、触屏ADS所有权、标记/地图/切枪及既有拾取/救援优先保留。两个desktop原始会话pass；adjusted2有效局部项及新真实blur补足旧缺口，touch兼容mouseup不清仍活跃fire触点。自然GUI拾取仍not-tested；冻结AC3的既有优先证据是实际监听器单测，不将它冒充自然GUI场景。"
+            },
+            {
+              "criterion": "AC4",
+              "result": "pass",
+              "evidence": [
+                "docs/improvement/acceptance/ARL-0001/baseline.md",
+                "proof/improvement/ARL-0001-baseline/touch-adjusted2/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-baseline/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/tools/touch-v1.mjs",
+                "proof/improvement/ARL-0001-verification-v1/browser-findings.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-hold-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-toggle-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/visual-review.json",
+                "proof/improvement/ARL-0001-supplement-v1/visual-review.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3-nonfinal-up-B-still-held.png",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3-final-up.png",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3-returned-late-up-no-shot.png",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3-returned-late-up-no-shot.png"
+              ],
+              "rationale": "同冻结版本headed Chrome三个要求视口、实际fire DOM原生双指、可信pointer IDs及原生UI风隼/凝曜配装成立；driver被动观察native-host网络，不注入game/window.app或native-host socket命令。command n与已消费authority ack支持非最终up保留所有者及最终唯一release。P0原风隼即时相等断言failure保留，另有release n32后ack平台证明提前停止；凝曜提前shots0→1/ammo6→5。v1四个双指核心有效但touch-v1整会话仍fail。本人实际Read四张PNG，QA记录首验26张与补验9张全图查看；两者明确区分。"
+            },
+            {
+              "criterion": "AC5",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source-manifest.json",
+                "proof/improvement/ARL-0001-v1/build-manifest.json",
+                "proof/improvement/ARL-0001-development/target-01.log",
+                "proof/improvement/ARL-0001-development/full-01.log",
+                "proof/improvement/ARL-0001-development/build-01.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/all-tests.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/summary.json",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-short.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-full.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-full-invocation.json",
+                "proof/improvement/ARL-0001-verification-v1/performance-comparison.json",
+                "proof/improvement/ARL-0001-baseline/performance-original/benchmark.log",
+                "proof/improvement/ARL-0001-verification-v1/performance-original/benchmark.log",
+                "proof/improvement/ARL-0001-verification-v1/hash-final-review.json",
+                "proof/improvement/ARL-0001-v1/source/tests/cinema.test.js",
+                "proof/improvement/ARL-0001-supplement-v1/gpu-result.json",
+                "proof/improvement/ARL-0001-supplement-v1/gpu.stdout.log",
+                "proof/improvement/ARL-0001-supplement-v1/hash-final-supplement.json",
+                "proof/improvement/ARL-0001-supplement-v1/old-record-integrity.json",
+                "proof/improvement/ARL-0001-supplement-v1/process-closure-final.json"
+              ],
+              "rationale": "开发输入50 pass、冻结前全量1092 pass/1 skip及构建EXIT0有原日志；独立输入50 pass、全量1092 pass/1 skip、四席短程及FULL exit0成立。补验启用原CINEMA_GPU_TEST，原测试字节/断言不变，14 pass/0 fail/0 skip，旧全量绝不改写成1093 pass。P0/v1前后三轮全部保留，中位RAF p95 35→34.7ms≤40.25、snapshot p95 69.078→51.474ms≤75.9858、gzip3518439→3518495≤4222126.8，保留87.748ms等异常，不宣称60FPS。GPU/性能/FULL/CPU串行及自有资源清理有记录。229/26清单与QA前后hash一致，旧122证据未改。本项通过不代替三方最终汇总或accepted。"
+            }
+          ],
+          "limitations": [
+            "仅完成指定冻结版本的combat只读交叉验收；本人未运行测试、浏览器、GPU、服务、FULL或digest/OS进程重算。版本实际一致性依QA原始记录及主协调者核验。",
+            "大型原始JSON/全量日志采用定点抽读；本人只亲自查看文档列出的四张PNG，不能宣称亲自查看QA全部26+9张或baseline全部图。",
+            "自然GUI实体拾取优先仍not-tested；有效既有优先证据仅为真实Controls监听器单测。",
+            "触屏模拟不是物理移动设备；Safari、真实多指主观手感及音效未测。约35ms RAF不是60FPS，也不证明因果性能提升。",
+            "FULL为四席普通公开WebSocket模拟玩家，不是四位自然真人通关。",
+            "首验整体not-tested、touch-v1及调整会话fail、P0原风隼即时断言failure、首次补验blur not-tested均保留；旧全量仍1092 pass+1 skip，新GPU14/14是独立补验结果。",
+            "未修改游戏/tests、需求、台账、他人文档、权限或配置，未操作Git/远端、未研究下一轮；仅写自己的combat-v1.md。",
+            "本结论不是最终accepted，不自动关闭Issue，不替另一研究方作结论；三方汇总和最终状态由协调者处理，远端发布门禁未证明。"
+          ]
+        },
+        {
+          "role": "buildcraft",
+          "document": "docs/improvement/acceptance/ARL-0001/buildcraft-v1.md",
+          "verdict": "pass",
+          "sourceHash": "04d5c2fb8b2e3559e4d1aca1e0f4db7231a6daa5249da46ae14bb2a785385e22",
+          "buildHash": "1623a94e06151a0500ae441cac8d1786edf68b9fa6435c12bb1eec99ff2a9b94",
+          "checks": [
+            {
+              "criterion": "AC1",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source/src/controls.js",
+                "proof/improvement/ARL-0001-v1/source/tests/inputs.test.js",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json"
+              ],
+              "rationale": "冻结监听器只对首个 fire 所有者生成 tap，退出后按剩余 Map 保持 held；非最终 up/cancel/lostcapture 无 release，最终 up 唯一 release，最终取消清未消费 tap，重复/未知 ID 无边沿。实际50项输入测试通过，原生可信 A/B 事件与剩余所有者一致；全部事件排列的穷举来自监听器单测。"
+            },
+            {
+              "criterion": "AC2",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source/tests/inputs.test.js",
+                "proof/improvement/ARL-0001-v1/source/shared/rules.js",
+                "proof/improvement/ARL-0001-v1/source/src/main.js",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3.json"
+              ],
+              "rationale": "测试使用真实 Run、Controls.command 与 shared/rules.cycle，未用 physics fallback；main 的预测、普通命令发送和权威 ack 重放链一致。风隼非最终 up 后已消费 ack42→84，shots7→14；凝曜保持 charging/0shots/6ammo，最终 up 为1shot/5ammo。实际取消、菜单 reset 与补验真实 Window blur 均无补射，原 cycle 保持先扣弹再增加 shots。"
+            },
+            {
+              "criterion": "AC3",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-v1/source/src/controls.js",
+                "proof/improvement/ARL-0001-v1/source/tests/inputs.test.js",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-hold-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/1280x800-desktop-toggle-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-adjusted2/844x390-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-findings.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/method-adjustment.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3.json"
+              ],
+              "rationale": "桌面主射/唯一释放及 ADS hold/toggle 有实际通过记录；输入测试覆盖单指、独立运动/观察/射击、触屏 ADS 所有权、标记/地图/切枪及拾取/救援优先、兼容 mouseup 隔离和 reset 全清。旧元素 blur/最小化未测不算通过；补验原 A/B 按住时切自有 OS Chrome 到 Finder，产生可信 targetWindow blur。两视口清空命令分别 n50/n43 被权威 ack 消费，恢复后及晚到原 up 均无 release/shot。自然 GUI 拾取仍 not-tested，不扩大冻结 AC3。"
+            },
+            {
+              "criterion": "AC4",
+              "result": "pass",
+              "evidence": [
+                "docs/improvement/acceptance/ARL-0001/baseline.md",
+                "proof/improvement/ARL-0001-baseline/touch-adjusted2/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-baseline/touch-adjusted2/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/browser-findings.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-default-falcon.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/844x390-charge-catalog3.json",
+                "proof/improvement/ARL-0001-verification-v1/visual-review.json",
+                "proof/improvement/ARL-0001-supplement-v1/visual-review.json",
+                "proof/improvement/ARL-0001-verification-v1/touch-v1/390x844-charge-catalog3-nonfinal-up-B-still-held.png",
+                "proof/improvement/ARL-0001-supplement-v1/blur-adjusted/844x390-charge-catalog3-returned-late-up-no-shot.png"
+              ],
+              "rationale": "同冻结版本 headed Chrome/Metal、桌面及两触屏模拟视口的原生多触点、GUI 配装、发出命令与权威结果构成有效核心证据，无后门命令替代。P0 原始提前 release、风隼 ack 平台及凝曜提前1shot/扣1ammo与 v1 对照明确；P0 即时断言 failure 和 v1 整会话 fail 均保留。本人实际抽读两张 PNG 未见房间/凭据泄露；其余逐图检查引用 QA 全图记录，不冒充本人查看。"
+            },
+            {
+              "criterion": "AC5",
+              "result": "pass",
+              "evidence": [
+                "proof/improvement/ARL-0001-development/target-01.log",
+                "proof/improvement/ARL-0001-development/full-01.log",
+                "proof/improvement/ARL-0001-development/build-01.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/summary.json",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/inputs.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/all-tests.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-short.log",
+                "proof/improvement/ARL-0001-verification-v1/serial-load/online-full.log",
+                "proof/improvement/ARL-0001-verification-v1/performance-comparison.json",
+                "proof/improvement/ARL-0001-v1/source/tests/cinema.test.js",
+                "proof/improvement/ARL-0001-supplement-v1/gpu-result.json",
+                "proof/improvement/ARL-0001-supplement-v1/gpu.stdout.log",
+                "proof/improvement/ARL-0001-v1/source-manifest.json",
+                "proof/improvement/ARL-0001-v1/build-manifest.json",
+                "proof/improvement/ARL-0001-verification-v1/hash-final-review.json",
+                "proof/improvement/ARL-0001-supplement-v1/hash-final-supplement.json",
+                "proof/improvement/ARL-0001-supplement-v1/old-record-integrity.json",
+                "proof/improvement/ARL-0001-supplement-v1/process-closure-final.json"
+              ],
+              "rationale": "开发输入50通过、冻结前全量1092pass/1skip及构建退出0；独立 QA 输入、全量、四席短程和本轮 FULL 有原日志。原 GPU 测试启用既有开关、字节/断言不变，新增独立 cinema14pass/0skip补足缺口，不改旧全量 skip。P0/v1各三轮同方法保留异常，RAF中位35→34.7ms、snapshot69.078→51.474ms、gzip增加56bytes，均在冻结预算内。229/26版本核验无不符，串行/进程收尾及旧记录完整性有留痕。三方一致后才可 accepted 仍由协调者执行，不由本 pass 自动完成。"
+            }
+          ],
+          "limitations": [
+            "本人仅作只读交叉审查，没有实际运行测试、GPU、浏览器、服务或负载，也没有重新计算 digest；运行与版本结果引用同冻结版本的独立 QA 和协调者核验。",
+            "首验 verification-v1 整体仍 not-tested；P0 原 failure、v1 touch-v1/相关局部整会话 fail、首次补验 blur not-tested 均保留，不能改写为整体通过。",
+            "旧全量仍1092pass+1skip；新增原 cinema14pass/0skip只补 GPU 覆盖，不声称旧 suite1093pass。",
+            "自然 GUI 拾取仍 not-tested；冻结 AC3 的拾取/救援优先证据来自实际监听器测试，不代表自然拾取或自然通关。",
+            "触屏是 Chrome 模拟，不是真机；其他硬件/浏览器、主观音效、60FPS及自然真人通关均未证明。",
+            "FULL 为普通 WS 模拟玩家；约35ms RAF不能称60FPS。",
+            "全部 cancel/lostcapture/未知 ID 排列是单测穷举，不宣称原生浏览器全部枚举。本人只抽读两张 PNG，其余全图检查引用 QA 留痕。",
+            "最终三方结论核对、accepted、问题关闭及远端发布未由本人执行；本次只写自己的 buildcraft-v1.md。"
+          ]
+        }
+      ],
+      "acceptanceDocument": "docs/improvement/acceptance/ARL-0001/coordinator-v1.md"
+    }
+  ]
+}

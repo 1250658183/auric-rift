@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "root": "proof/improvement/ARL-0001-v1/source/public",
+  "digest": "1623a94e06151a0500ae441cac8d1786edf68b9fa6435c12bb1eec99ff2a9b94",
+  "files": {
+    "game.css": "c74ede2365ca19bd06580f0334b31dabff2b9b4af7bd1ee4a254a9efef753b5e",
+    "game.js": "9dcfa3c4ad09815a16d0ff9d43bd23974cb62a76bbfeac6d8a8858c36dc20027",
+    "index.html": "5ce46dc464b9e76c5f0b2c7948b9519cb02bf31fefc69171bd6e20b67a321746",
+    "mark.svg": "8641e091482c00125c00d7a125791aa9b9a12002820c75d559dbbd94dc8a3f98",
+    "metal-start.webp": "ba3d83c46aea9eee781cbfe09445789b726a0c6d183868ad31cea3ad97c01427",
+    "metal.webp": "8df163ed48b5aedb83c6bcc6c4e6dda59896e4ad4edece998bfd92f72143b774",
+    "part-EEE3ELPQ.js": "7aef3a9aff543edc9baab37d335f0db4ca453788d3d8ee3677eebf6ce7b6724f",
+    "part-I6HTGNE4.js": "67c7b75dbd1ea043d8bb53cf6c2c1b5f82ad79447d00efd6ea8d0a81448d1a39",
+    "quartermaster.css": "5fc3584007a953aacdd08454b265a41f4d3761c6a818da6b9fa5aef591a097c4",
+    "rail.wav": "4fd5e2ad685ad7774cc14b68501ba26d709038c4dafd614ced45a544395723c4",
+    "reload.wav": "1293a9560b8af29d76ab4b6cbc151b4c39c1c561823518b646936a864b0b196c",
+    "rifle.wav": "9cc229cbb1c6fe8827565ddbed7bd3dc35f261e61d17c1240ca8d5f3bfdac54e",
+    "roar.wav": "75f248f4a7d8b95f079b5af9f1073e5ba0d300cb498bee94340d90a70cc70a77",
+    "score.mp3": "2c25719009716b864d4881f81a24b91820ecfc0f139b595f15e474745173a0a1",
+    "shell.wav": "94f0eb3b8b70cdf9b78aa9c16897af7e9840f47f08bf51c3b9d8aa662c52c937",
+    "sky-start.webp": "44cd5d862ce8f10af9aa62d33950a1d813f8c0a526a6377bac4ea8f6773338b9",
+    "sky.webp": "e8720956f5838c2db3b85b599ca191af74c9c738d4a4cfdfbd091bf2b7316441",
+    "squad-start.webp": "aee762dc09692dffa8a193cb24bd55c545dc4ea6c6961dee4cbfa8f4bff9bd89",
+    "squad.webp": "1d5686b0b951d2bedc84a49cbb757b3f250f3ef45b20e1e96a0f4b37cf6d2f60",
+    "stone-start.webp": "817c07e1e3dace8f5aeecf18c52ff8c18aed57e37f49e9c10be7d8f8a37eebff",
+    "stone.webp": "ab61dfe16e8db435f2d25a3cdb347cd0f2e61f35d549c7a2fe5b0d61745af314",
+    "title-start.webp": "3a1be0afd96f23d3eb0dd8856d7a546263875c6fee31049918abdb28da18ab54",
+    "title.webp": "8dc8ff213395d85b75eece6397706717c30615a6b75b2ad39850a29936f56251",
+    "version.css": "ba99dcda2223ba5f74661dc9f2a3a1a56492ac8cff30056059dccc58b32d9e8d",
+    "version.json": "5463bbf70cb39fd2dff70cfe271df0cfb3f8e6dd4c113874b58daa4d5cfda39a",
+    "wind.mp3": "54ce640c7672467196e3adf3ec67fff5b50118fab9d13fd1fe5b089a153be78d"
+  }
+}
