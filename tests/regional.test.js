@@ -1,3 +1,4 @@
+import {factions} from '../shared/factions.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
@@ -68,7 +69,7 @@ test('all four native waves introduce their own specialist and resolve their tel
   }
 })
 
-test('specialists reserve one slot per regular wave without changing budget, counter or courier',()=>{
+test('each regional squad fields its own specialists without changing budget, counter or courier',()=>{
   for(const size of [1,2,3,4])for(const hard of [false,true]){
     const r=room(size,hard)
     for(const [zone,key] of roles.entries()){
@@ -81,10 +82,16 @@ test('specialists reserve one slot per regular wave without changing budget, cou
         r.wave(group-1)
         const budget=6+2*group+zone*2+Math.ceil((size-1)*(3+group*.69))
         assert.equal(r.total,budget)
-        assert.deepEqual(r.queue.filter(k=>roles.includes(k)),[key])
-        const slot=r.queue.indexOf(key)
-        assert.ok(slot>=3&&!r.director[slot].courier)
-        assert.ok(r.queue.length-slot!==4&&r.queue.length-slot!==2)
+        const local=factions[zone].roles
+        const slots=r.queue.map((k,i)=>local.includes(k)?i:-1).filter(i=>i>=0)
+        assert.deepEqual(new Set(slots.map(i=>r.queue[i])),new Set(local))
+        assert.ok(r.queue.every(k=>!roles.includes(k)||k===key))
+        for(const slot of slots){
+          assert.ok(!r.director[slot].courier)
+          if(group===1)assert.ok(slot>=3)
+          if(group%2===0||zone>0)assert.notEqual(r.queue.length-slot,4)
+          assert.notEqual(r.queue.length-slot,2)
+        }
         if(group>1)assert.ok(r.queue.includes('ray'))
       }
       r.wave(4)

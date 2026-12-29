@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {createWorld,warmWorldAssets} from './world.js'
 import {createArms,createAlly} from './arms.js'
+import {warmFauna} from './beasts/fauna.js'
+import {factions} from '../shared/factions.js'
 import {createMonster,warmMonster} from './monsters.js'
 import {Cinema} from './cinema.js'
 import {Effects} from './fx.js'
@@ -19,6 +21,7 @@ import {forecastHazards} from './dodge.js'
 import {firstLens} from '../shared/prism.js'
 import {Camp} from './camp.js'
 import {GroundLoot} from './ground-loot.js'
+import {FormationWarnings,formation} from './formation-warnings.js'
 import {RegionalWarnings,regional} from './region-warnings.js'
 import {StoryBeacon} from './story-beacon.js'
 
@@ -70,6 +73,7 @@ export class Renderer{
     this.hands.add(this.arms.root,key,rim,new T.HemisphereLight(0xf2fbff,0xffbe88,1.6))
     this.fx=new Effects(this.world,this.hands)
     this.loot=new GroundLoot(this.world)
+    this.formation=new FormationWarnings(this.world)
     this.regional=new RegionalWarnings(this.world)
     this.storyBeacon=new StoryBeacon(this.world)
     this.camp=new Camp(this.world)
@@ -95,6 +99,7 @@ export class Renderer{
     this.fx.zone=zone
     if(this.zone!==zone){
       this.env?.dispose()
+      for(const role of factions[zone].roles)warmFauna(role)
       this.env=createWorld(zone,!this.post.basic)
       this.world.fog=this.env.fog
       this.world.add(this.env.root)
@@ -103,7 +108,7 @@ export class Renderer{
     for(const a of this.actors.values()){
       a.root.removeFromParent();a.dispose?.()
     }
-    this.actors.clear();this.fx.clear();this.loot.clear();this.regional.clear();this.storyBeacon.clear();this.ui.reset();this.arms.reset();this.tracer=null
+    this.actors.clear();this.fx.clear();this.loot.clear();this.regional.clear();this.formation.clear();this.storyBeacon.clear();this.ui.reset();this.arms.reset();this.tracer=null
     this.samples=[];this.last=null;this.here=null;this.aimTick=0;this.stream.clear()
     this.offset.set(0,0,0);this.kick=0;this.dash=0;this.roll=0;this.eyeHeight=EYE
   }
@@ -191,6 +196,7 @@ export class Renderer{
   event(e,id){
     this.fx.event(e,id);this.ui.event(e,id)
     this.regional.event(e)
+    this.formation.event(e)
     if(e.type==='hit'){
       const a=this.actors.get(e.mob)
       if(a){a.impact=1;a.react?.(e);if(e.kill&&e.direction)a.deathDirection=new T.Vector3(e.direction.x,e.direction.y,e.direction.z)}
@@ -280,8 +286,9 @@ export class Renderer{
     // Generic FX treats unknown hazards as red strikes. A tide ward is
     // safe to enter, and each regional attack owns its complete footprint.
     this.regional.update(s,cam,dt,time,p)
+    this.formation.update(s,cam,dt,time,p)
     this.storyBeacon.update(s,cam,time)
-    const standard=s.hazards.some(regional)?{...s,hazards:s.hazards.filter(h=>!regional(h))}:s
+    const standard=s.hazards.some(h=>regional(h)||formation(h))?{...s,hazards:s.hazards.filter(h=>!regional(h)&&!formation(h))}:s
     fx.draw(standard,p,cam,dt,time,!post.basic)
     this.ui.shelters=fx.sun.visible&&!state.wait?fx.shadeSpots?.spots:null
     fx.muzzle(dt,this.arms.muzzle,ads)

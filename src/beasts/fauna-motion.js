@@ -1,3 +1,7 @@
+import {motion as sand} from './sand-cast.js'
+import {motion as tide} from './tide-cast.js'
+import {motion as forge} from './forge-cast.js'
+import {motion as star} from './star-cast.js'
 import {actionCurve,ease,pulse,weakSpot} from './targets.js'
 import {sides,TAU} from './forge.js'
 const {sin,cos,PI}=Math
@@ -104,7 +108,7 @@ function align(a,{t,wind,strike,rest},time){
     k.scale.setScalar(1+.52*aim+.89*flash)
   }
 }
-const motion={sapper:dig,conch:unfold,smith:hammer,oracle:align}
+const motion={...sand,...tide,...forge,...star,sapper:dig,conch:unfold,smith:hammer,oracle:align}
 export function controlFauna(a,p,dt,time){
   const c=a.c=actionCurve(a.kind,p)
   const r=a.rig,t=c.t

@@ -1,3 +1,5 @@
+import {formationRole,threat,breakTarget,formationMap} from './formation-cues.js'
+import {factions} from '../shared/factions.js'
 import {stationNames} from '../shared/camp.js'
 import * as T from 'three'
 import {reticleFade} from './aiming.js'
@@ -77,7 +79,7 @@ export class Overlay{
   }
   reset(){
     this.numbers=[];this.side=1;this.pulse=0;this.hit=0;this.hitColor=null;this.impact=null
-    this.hurt=0;this.dirs=[];this.dash=0;this.spotted=0;this.warning=''
+    this.hurt=0;this.dirs=[];this.dash=0;this.spotted=0;this.warning='';this.comboBroken=0;this.combo=null;this.vaultCue=false
   }
   shoot(p,hit){
     this.pulse=1
@@ -105,6 +107,8 @@ export class Overlay{
       this.hurt=.46;this.dirs.push({angle:e.heading,t:.67})
     }
     if(e.type==='dash'&&e.id===id)this.dash=.29
+    if(e.type==='formation'&&e.intent==='cancel'&&e.partner&&this.combo?.owner===e.owner&&this.combo.partner===e.partner)
+      this.comboBroken=.75
     if(e.type==='squad'&&e.role==='spotter'&&e.target===id)this.spotted=2.8
     if((e.type==='intercept'||e.type==='chip'||e.type==='shatter')&&e.by===id){
       this.hit=.205;this.crit=e.type!=='chip';this.kill=e.type==='shatter';this.hitColor=null
@@ -121,6 +125,7 @@ export class Overlay{
     this.hurt=Math.max(0,this.hurt-dt);this.hit=Math.max(0,this.hit-dt)
     this.dash=Math.max(0,this.dash-dt);this.pulse=Math.max(0,this.pulse-7*dt)
     this.spotted=Math.max(0,this.spotted-dt)
+    this.comboBroken=Math.max(0,this.comboBroken-dt)
     const impact=this.impact
     if(impact){
       // Render-only impulse, behind incoming warnings and transparent near the sight.
@@ -297,8 +302,20 @@ export class Overlay{
       c.fillStyle=ink;c.fillRect(u-22,j+4,44,4)
       c.fillStyle=aqua;c.fillRect(u-21,j+5,42*Math.min(1,q.hp/lifeMax(q)),2)
     }
-    for(const e of state.mobs){
+    const danger=threat(state,p,map)
+    // If both attacks overlap, breaking the caster stops both. A partner
+    // alone only stops the extra strike, so never direct base fire to it.
+    this.combo=danger?.partner?danger:danger&&state.hazards.find(h=>h.type==='formation'&&h.owner===danger.owner&&h.partner&&h.life>0)
+    const focus=danger&&breakTarget(danger,state,p,map,project,x,y)
+    // The break cue claims one existing nameplate, after squad/boss labels.
+    const first=focus?.mob
+    if(first){
+      const edge=small?112:Math.min(69,h*.082)*2+42
+      tags.push([w,0,edge,edge])
+    }
+    for(const e of first?[first,...state.mobs.filter(e=>e!==first)]:state.mobs){
       if(!e.hp)continue
+      const priority=e===first
       const relay=p.relayLeft>0&&p.relayId===e.id,execute=p.ultTarget===e.id
       if(e.cloaked&&!relay&&!execute)continue
       const wind=e.phase==='wind',isBoss=e.kind==='titan',height=(guardian(e)||beasts[e.kind]).h
@@ -324,7 +341,7 @@ export class Overlay{
         }
         continue
       }
-      if(wind&&e.victim===p.id&&(!front||Math.abs(front[0]-x)>w*.39))
+      if(wind&&(formationRole(e.action)?danger?.owner===e.id:e.victim===p.id)&&(!front||Math.abs(front[0]-x)>w*.39))
         bearing(angle(p,e),'#ff9939',.21*h,2.5)
       if(e.link&&!front)bearing(angle(p,e),violet,.235*h,3.4)
       const courier=e.bounty?'鎏金信使 · '+clamp(Math.ceil(e.bounty-state.time),0,10)+'s':''
@@ -352,12 +369,12 @@ export class Overlay{
           }
         }
       }
-      if(!courier&&!wind&&!exposedMask&&!e.elite&&!e.link&&!material&&!status&&e.max===e.hp&&!(role&&d<21))continue
-      if((wind||exposedMask)&&!e.ward&&!e.steadfast&&dist(e,p)<(exposedMask?54:34)&&line(point(p,EYE),weak(e),map)){
+      if(!priority&&!courier&&!wind&&!exposedMask&&!e.elite&&!e.link&&!material&&!status&&e.max===e.hp&&!(role&&d<21))continue
+      if((wind||exposedMask||priority)&&!e.ward&&!e.steadfast&&(priority?focus.interrupt:d<(exposedMask?54:34))&&line(point(p,EYE),weak(e),map)){
         const aim=project(weak(e))
         if(aim){
           const rad=clamp((isBoss?540:179)/dist(e,p),7,isBoss?46:19)
-          c.strokeStyle=exposedMask?aqua:amber;c.lineWidth=1.7
+          c.strokeStyle=exposedMask||priority?aqua:amber;c.lineWidth=1.7
           for(let i=0;i<4;i++){
             const r=i*PI/2
             arc(c,...aim,rad,r+.48,r+1.11);c.stroke()
@@ -368,16 +385,20 @@ export class Overlay{
       const pt=project(point(e,beasts[e.kind].h+.24))
       if(!pt)continue
       let [u,j]=pt
-      const overlap=([s,f,a=34,b=20])=>Math.abs(s-u)<a+34&&Math.abs(f-j)<b
+      const width=clamp(831/(d+1),34,74)
+      const name=role?.name??beasts[e.kind].name
+      const order=priority?(focus.interrupt?'射弱点':'集火')+' · '+(this.combo?'断合击':name):''
+      const desc=courier||order||(e.link?'灵链守卫':letter&&!wind?'金标使者':
+        wind?roleTelegraph[e.role]??moves[e.action]?.name??name:e.phase==='stun'?'破招':
+        e.elite||role&&d<21?(state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+name:'')
+      const half=Math.max(width*.5+4,desc?c.measureText(desc).width*.5+3:0)
+      const overlap=([s,f,a=34,b=20])=>Math.abs(s-u)<a+half&&Math.abs(f-j)<b
+      const central=Math.abs(u-x)<half+27
+      if(priority&&central&&Math.abs(j-y)<40)j=y-40
       if(tags.some(overlap))j-=24
-      if(j<20||Math.hypot(u-x,j-y)<33||tags.some(overlap))continue
-      tags.push([u,j])
-      const width=clamp(831/(dist(e,p)+1),34,74)
-      if(letter||courier||wind||e.elite||e.link||e.phase==='stun'||role&&d<21){
-        const desc=courier?courier:e.link?'灵链守卫':letter&&!wind?'金标使者':wind?roleTelegraph[e.role]??moves[e.action].name:e.phase==='stun'?'破招':
-          (state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+(role?.name??beasts[e.kind].name)
-        text(c,desc,u,j-6,e.link?violet:letter||courier||wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
-      }
+      if(j<20||central&&Math.abs(j-y)<33||tags.some(overlap)||priority&&(u<half||u>w-half))continue
+      tags.push([u,j,half])
+      if(desc)text(c,desc,u,j-6,priority?aqua:e.link?violet:letter||courier||wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
       c.fillStyle='#110e15db';c.fillRect(u-width*.5-1,j-1,width+2,5)
       c.fillStyle=courier||e.elite?'#ffb747':'#ff6349';c.fillRect(u-width*.5,j,width*e.hp/e.max,3)
       if(material)defenseMark(c,u-width*.5-8,j+1,!!e.sh)
@@ -517,9 +538,9 @@ export class Overlay{
       this.full=full
       this.canvas.parentElement?.classList.toggle('chart',full)
     }
-    this.radar(state,p,small,full)
+    this.radar(state,p,small,full,danger,focus)
   }
-  radar(state,p,small,full){
+  radar(state,p,small,full,danger,focus){
     const {c,w,h}=this
     const r=full?Math.min(w,h)*.41:small?40:Math.min(69,h*.082)
     const x=full?w/2:w-r-(small?16:31),y=full?h/2:r+(small?13:27)
@@ -658,6 +679,7 @@ export class Overlay{
         text(c,spec.label,u,j+13,color)
       }
     }
+    formationMap(c,state,k,danger)
     for(const h of state.hazards)if(h.type==='feather'){
       const u=h.x*k,j=h.z*k,d=h.r*k
       arc(c,u,j,d)
@@ -684,8 +706,21 @@ export class Overlay{
       }
       const far=dist(e,p)*k>r-4&&!full,alpha=angle(p,e)
       const u=far?p.x*k+(r-3)*Math.sin(alpha):e.x*k,j=far?p.z*k-(r-3)*Math.cos(alpha):e.z*k
-      arc(c,u,j,e.kind==='titan'?5:full?4:2.65)
-      c.fillStyle=e.link?violet:e.elite?amber:'#ff7659';c.fill()
+      const native=factions[state.zone].roles.indexOf(e.role)
+      if(native>0){
+        const sides=native+2,size=full?5.5:3.95
+        c.beginPath()
+        for(let i=0;i<sides;i++){
+          const a=i*TAU/sides+(full?0:p.yaw)
+          c.lineTo(u+size*Math.sin(a),j-size*Math.cos(a))
+        }
+        c.closePath();c.strokeStyle=ink;c.lineWidth=2;c.stroke()
+      }else arc(c,u,j,e.kind==='titan'?5:full?4:2.65)
+      c.fillStyle=e.link?violet:e.elite?amber:native>0?hex(enemyRoles[e.role].color):'#ff7659';c.fill()
+      if(focus?.id===e.id||danger?.partner===e.id||danger?.owner===e.id){
+        arc(c,u,j,full?7.5:6)
+        c.strokeStyle=focus?.id===e.id?aqua:amber;c.lineWidth=1.5;c.stroke()
+      }
       if(state.story?.mark===e.id){
         c.save();c.translate(u,j);c.rotate(PI*.25)
         c.strokeStyle=amber;c.lineWidth=2;c.strokeRect(-5,-5,10,10);c.restore()

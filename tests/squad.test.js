@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
-import {DT,angle,beasts,line,moves,point} from '../shared/rules.js'
+import {factions} from '../shared/factions.js'
+import {DT,angle,dist,beasts,line,moves,point} from '../shared/rules.js'
 import {traceLance} from '../shared/lance.js'
 import {weak} from '../shared/target.js'
 import {stepThreats} from '../server/fields.js'
@@ -29,10 +30,10 @@ function mob(room,key,spec={},wave=true){
 const step=(room,n)=>{for(let i=0;i<n;i++){room.t++;room.time+=DT;stepThreats(room)}}
 const wall=(x,z,w=.25,d=.25,h=5)=>({x,z,w,d,h})
 
-test('catalog keeps sixteen distinct identifiers and inherits the existing weak-point rigs',()=>{
+test('catalog keeps 28 distinct identifiers and inherits the existing weak-point rigs',()=>{
   const base=['hound','guard','wing','ray','hawk'],all=Object.values(enemyRoles)
-  assert.equal(all.length,16)
-  assert.equal(new Set(all.map(b=>b.color)).size,16)
+  assert.equal(all.length,28)
+  assert.equal(new Set(all.map(b=>b.color)).size,28)
   for(const key of base){
     const b=enemyRoles[key]
     assert.equal(b.family,key)
@@ -48,35 +49,83 @@ test('catalog keeps sixteen distinct identifiers and inherits the existing weak-
   assert.equal(new Set(Object.values(enemyAffixes).map(a=>a.color)).size,8)
 })
 
-test('substitution is deterministic, never adds spawns, and reserves all original special slots',()=>{
-  const seen=new Set()
-  for(const act of [0,1,2,3])for(const group of [1,2,3,4])for(const n of [1,2,3,4])for(const lookout of [false,true]){
-    if(lookout&&group===1)continue
-    const room={site:1,act,group,rand:()=>assert.fail('consumed gameplay RNG')}
-    const budget=6+2*group+2*act+Math.ceil((n-1)*(3+group*.69))
-    const trial=Array.from({length:budget},(_,j)=>['guard','hound','wing','hound'][j%4])
-    if(group>1||act>0)trial[4]='ray'
-    if(n>=3&&group>1)trial[budget-3]='ray'
-    if(n>=3&&act>=2)trial[6]='hawk'
-    if(lookout){trial.shift();[trial[0],trial[3]]=[trial[3],trial[0]]}
-    const queue=Object.freeze(trial),result=substituteWave(room,queue)
-    assert.deepEqual(result,substituteWave(room,queue))
-    assert.equal(result.length,budget-Number(lookout))
-    assert.deepEqual(result.slice(0,4),queue.slice(0,4))
-    if(!act&&group===1)assert.deepEqual(result,queue)
-    let changes=0,elites=0
-    for(let i=0;i<result.length;i++){
-      const elite=waveElite(room,result.length-i)
-      if(elite||['ray','hawk'].includes(queue[i]))assert.equal(result[i],queue[i])
-      elites+=elite
-      if(result[i]!==queue[i]){changes++;if(n===1)seen.add(result[i])}
+test('substitution reserves the tutorial, counter, flybys and elites while keeping all fighters local',()=>{
+  for(const [zone,{roles,support}] of factions.entries()){
+    const seen=new Set()
+    for(const group of [1,2,3,4])for(const n of [1,2,3,4])for(const lookout of [false,true])for(const omen of ['vanguard','']){
+      if(lookout&&group===1)continue
+      // Switch middle chapters. The physical location determines the troops.
+      const act=[0,2,1,3][zone]
+      const room={site:1,zone,act,group,omen,rand:()=>assert.fail('consumed gameplay RNG')}
+      const budget=6+2*group+2*act+Math.ceil((n-1)*(3+group*.69))
+      const trial=Array.from({length:budget},(_,j)=>['guard','hound','wing','hound'][j%4])
+      if(group>1||act>0)trial[4]='ray'
+      if(n>=3&&group>1)trial[budget-3]='ray'
+      if(n>=3&&act>=2)trial[6]='hawk'
+      if(lookout){trial.shift();[trial[0],trial[3]]=[trial[3],trial[0]]}
+      const queue=Object.freeze(trial),result=substituteWave(room,queue)
+      assert.deepEqual(result,substituteWave(room,queue))
+      assert.equal(result.length,budget-Number(lookout))
+      if(group===1)assert.deepEqual(result.slice(0,4),['guard',...support,roles[0]])
+      let elites=0
+      const local=[]
+      for(let i=0;i<result.length;i++){
+        const elite=waveElite(room,result.length-i)
+        elites+=elite
+        if(elite||omen&&result.length-i===2||['ray','hawk'].includes(queue[i])||group===1&&i===0)
+          assert.equal(result[i],queue[i])
+        else if(roles.includes(result[i]))local.push(result[i])
+        else assert.ok(support.includes(result[i]),result[i])
+      }
+      if(group>1)seen.add(local[1])
+      assert.equal(elites,Number(act>=1||group%2===0))
+      assert.deepEqual(new Set(local),new Set(roles))
+      assert.ok(local.length>=result.length*.40,JSON.stringify({zone,group,n,lookout,omen,result}))
+      assert.equal(substituteWave({...room,site:4},queue),queue)
+      assert.ok(!waveElite({...room,site:4},4))
     }
-    assert.equal(elites,Number(act>=1||group%2===0))
-    assert.ok(changes<=2)
-    assert.equal(substituteWave({...room,site:4},queue),queue)
-    assert.ok(!waveElite({...room,site:4},4))
+    assert.deepEqual(seen,new Set(roles.filter((_,i)=>i!==1)))
   }
-  assert.deepEqual(seen,new Set(['bulwark','mender','runner','weaver','spotter','jammer','stalker']))
+})
+
+test('formation lanes give each new kit a clear firing position inside its own reach',()=>{
+  for(const [biome,{roles}] of factions.entries())for(const key of roles.slice(1)){
+    const room=arena(),p=room.players[0]
+    const e=mob(room,key,{z:45,biome})
+    const order=squadOrder(room,e,p,true)
+    assert.ok(order.face&&!order.canAttack,key)
+    const q=order.position
+    assert.ok(q&&Math.abs(q.x)>1&&dist(p,q)<enemyRoles[key].range,key)
+    Object.assign(e,{x:q.x,z:q.z})
+    assert.equal(squadOrder(room,e,p,true).canAttack,true)
+    assert.equal(squadOrder(room,e,p,false).canAttack,false)
+    room.time++
+    e.pattern=1
+    const reverse=squadOrder(room,e,p,true)
+    assert.ok(reverse.position&&Number.isFinite(reverse.position.x))
+    e.taunt=p.id;e.tauntUntil=room.time+1
+    assert.equal(squadOrder(room,e,p,true)?.position,undefined)
+  }
+})
+
+test('paired leaders allow a short rendezvous, never wait for a dead ally, and stagger overlapping shots',()=>{
+  for(const [biome,{roles}] of factions.entries()){
+    const room=arena(),p=room.players[0]
+    const e=mob(room,roles[1],{z:13,biome,pair:1})
+    const partner=mob(room,roles[2],{x:4,z:9,phase:'spawn',pair:1})
+    const order=squadOrder(room,e,p,true)
+    assert.equal(order.canAttack,false)
+    assert.ok(dist(order.position,partner)<16)
+    room.time=.56
+    assert.equal(squadOrder(room,e,p,true).canAttack,true)
+    e.cool=1;squadOrder(room,e,p,true)
+    e.cool=0;partner.hp=0
+    assert.equal(squadOrder(room,e,p,true).canAttack,true)
+    const rival=mob(room,roles[1],{phase:'wind',progress:.3,victim:p.id})
+    assert.equal(squadOrder(room,e,p,true).canAttack,false)
+    rival.progress=.6
+    assert.equal(squadOrder(room,e,p,true).canAttack,true)
+  }
 })
 
 test('only actual regular elites roll, and plating reallocates rather than adding health',()=>{
@@ -396,4 +445,26 @@ test('new elite affixes obey recharge, visibility, movement, health and shot bud
   assert.equal(room.projectiles.length,3)
   assert.equal(new Set(room.projectiles.map(s=>s.vx)).size,3)
   assert.ok(room.projectiles.every(s=>s.vz<0&&s.dmg===14))
+})
+
+test('banner rally expires and formation casts have separate per-player, per-role and arena caps',()=>{
+  const room=arena(),p=room.players[0]
+  const e=mob(room,'kestrel',{biome:0,rallyUntil:1.8})
+  assert.equal(pursuitRate(room,e),1.32)
+  room.time=1.8
+  assert.equal(pursuitRate(room,e),1)
+  const mark=(owner,to,role)=>({type:'formation',owner,to,role,life:1})
+  const attack=()=>squadOrder(room,e,p,true).canAttack
+  room.danger=[mark(10,p.id,'banner'),mark(10,p.id,'banner')]
+  assert.equal(attack(),true,'two linked trails are one cast')
+  room.danger.push(mark(11,p.id,'jackal'))
+  assert.equal(attack(),false)
+  room.danger=[mark(10,2,'kestrel'),mark(11,3,'kestrel')]
+  assert.equal(attack(),false)
+  room.danger=[mark(10,2,'banner'),mark(11,3,'banner'),mark(12,4,'kestrel'),mark(13,p.id,'jackal')]
+  assert.equal(attack(),false)
+  e.taunt=p.id;e.tauntUntil=room.time+1
+  assert.equal(attack(),false,'taunt bypasses formation movement, not the cast cap')
+  room.danger[0].life=0
+  assert.equal(attack(),true)
 })

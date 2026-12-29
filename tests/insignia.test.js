@@ -122,7 +122,7 @@ test('flying arrival grows from deck height, retires once, and a sniper ring nar
 })
 test('unhurt treasure courier shows the ten-second countdown before and after leaving the viewport',()=>{
   const labels=[]
-  const ctx=new Proxy({fillText(value){labels.push([value,this.fillStyle])}},{
+  const ctx=new Proxy({fillText(value){labels.push([value,this.fillStyle])},measureText(value){return {width:value.length*12}}},{
     get:(o,k)=>o[k]??(()=>{})
   })
   const ui=new Overlay({getContext:()=>ctx})

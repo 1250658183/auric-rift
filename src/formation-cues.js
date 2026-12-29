@@ -1,0 +1,90 @@
+import {exposedToFormation,factions} from '../shared/factions.js'
+import {beasts,EYE,line,point} from '../shared/rules.js'
+import {weak} from '../shared/target.js'
+import {equippedGun} from '../shared/weapons.js'
+
+const callouts={
+  banner:'横移避风刃',kestrel:'移出箭道',jackal:'侧闪避冲锋',
+  angler:'横移避水索',crab:'离开钳线',jelly:'进内圈或退远',
+  bellows:'横穿风道',kiln:'移出爆心',wheelhound:'横移别折返',
+  prismid:'离开光束',dial:'离圈别折返',warden:'闪出剑痕'
+}
+export const formationRole=role=>Object.hasOwn(callouts,role)
+
+// A player can run into somebody else's attack, or have already escaped
+// their own. Follow the fixed damage volume, not the initial victim.
+export function threat(state,p,map){
+  if(state.phase!=='play'||!p.hp||state.wait||state.paused)return
+  let first
+  for(const h of state.hazards){
+    if(h.type!=='formation'||!(h.life>0)||p.inv>=h.life||p.hide>=h.life||first&&h.life>first.life)continue
+    if(first&&h.life===first.life&&!h.partner)continue
+    if(exposedToFormation(h,p,map))first=h
+  }
+  return first
+}
+
+export function warning(h,zone,ping){
+  const left=Math.max(0,h.life-(ping||0)/1000).toFixed(1)+' s'
+  const escape=h.shape==='lane'?'横移出线':h.shape==='ring'?'避开环带':'撤离红圈'
+  const solo=h.role==='kiln'&&h.shape==='ring'?'余火环 · 进内圈或退远':callouts[h.role]||escape
+  return (h.partner?factions[zone].combo+'　'+escape:solo)+'　'+left
+}
+
+// While the warning is active, either source can interrupt a follow-up
+// even after the first hit lands. Recommend just one reachable target.
+const bodyOnly=new Set(['lob','return','homing','tether','fan'])
+export function breakTarget(h,state,p,map,project,x,y){
+  const gun=equippedGun(p)
+  if(!gun||gun.primary==='sentry'||gun.primary==='mine'||p.ammo?.[p.gun]===0)return
+  const delay=Math.max(p.reload||0,p.swap||0,p.refire||0)
+  if(delay>=h.life)return
+  const params=gun.primaryParams,eye=point(p,EYE)
+  const range=params.range??params.speed*params.fuse
+  let best
+  for(const e of state.mobs){
+    if(e.id!==h.owner&&e.id!==h.partner||!e.hp||e.post||e.cloaked||e.ward||e.phase==='stun')continue
+    const body=point(e,beasts[e.kind].h*.82)
+    const d=Math.hypot(body.x-eye.x,body.y-eye.y,body.z-eye.z)
+    const travel=gun.primary==='lob'?params.fuse:params.speed?d/params.speed:0
+    if(d>range||delay+travel>=h.life||!line(eye,body,map))continue
+    const interrupt=!e.steadfast&&!bodyOnly.has(gun.primary)
+    const aim=interrupt?weak(e):body
+    const pt=project(aim)
+    if(!pt||interrupt&&!line(eye,aim,map))continue
+    const score=(interrupt?0:1)+Math.hypot(pt[0]-x,pt[1]-y)/y+.3*e.hp/e.max
+    if(!best||score<best.score)best={id:e.id,mob:e,interrupt,score}
+  }
+  return best
+}
+
+// Draw below the unit icons. The inner region of a ring is intentionally
+// unpainted. A round stroke is the same capsule as the server's lane.
+export function formationMap(c,state,k,danger){
+  for(const h of state.hazards){
+    if(h.type!=='formation'||!(h.life>0&&h.r>0))continue
+    const u=h.x*k,v=h.z*k,r=h.r*k
+    const color=h===danger?'#ff5936':h.partner?'#ffb450':'#f98775'
+    c.save()
+    c.beginPath()
+    if(h.shape==='lane'&&h.end){
+      c.moveTo(u,v);c.lineTo(h.end.x*k,h.end.z*k)
+      c.lineCap='round';c.lineWidth=r*2;c.strokeStyle=color+'80';c.stroke()
+    }else{
+      c.arc(u,v,r,0,Math.PI*2)
+      if(h.shape==='ring'){
+        c.moveTo(u+h.inner*k,v);c.arc(u,v,h.inner*k,0,Math.PI*2,true)
+      }
+      c.fillStyle=color+'72';c.fill('evenodd')
+    }
+    c.strokeStyle=color;c.lineWidth=h===danger?1.6:1;c.stroke()
+    if(h.partner){
+      const a=state.mobs.find(e=>e.id===h.owner),b=state.mobs.find(e=>e.id===h.partner)
+      if(a?.hp&&b?.hp&&!a.cloaked&&!b.cloaked){
+        c.setLineDash([3,3]);c.strokeStyle='#ffd686'
+        c.beginPath();c.moveTo(a.x*k,a.z*k);c.lineTo(b.x*k,b.z*k);c.stroke()
+      }
+    }
+    c.restore()
+  }
+}

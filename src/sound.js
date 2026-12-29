@@ -2,6 +2,14 @@ import {dist,angle,clamp,guns} from '../shared/rules.js'
 const shots=['rifle','shell','rail']
 const tones=[151,102,151,482,711,127,370,651,185,775,95,583,938,74,285,218,527,340]
 export const voiceLimits=Object.freeze({total:24,remote:6,reserve:8})
+// Leader call: rising body, then an offset texture (cloth whip, bubbles,
+// furnace draft or a second glass oscillator). A break reverses the sweep.
+const calls={
+  banner:[560,2750,'triangle',.16,6100,920,'highpass',.052],
+  angler:[215,1520,'sine',.18,780,130,'bandpass',.086],
+  bellows:[108,410,'sawtooth',.24,2700,85,'lowpass',.029],
+  prismid:[1360,3870,'sine',.14,1433,660,'sine',.013]
+}
 // Attack sweep, body decay/waveform, then a short receiver mechanism. These
 // follow catalog primaries, not loadout slots or three shared WAV geometries.
 const archetypes={
@@ -412,6 +420,30 @@ export class Sound{
       this.sample(key,.18,profile.empty?.78:1.12,0,profile.span*.55)
       this.profile(profile.layers)
     }
+  }
+  formation(e,p,mobs=[]){
+    if(!p||!e?.pos||!this.audible())return
+    const {role,intent,owner}=e,call=calls[role]
+    if(!Array.isArray(call)||!['link','cancel','impact'].includes(intent))return
+    // A trap may be directly under the listener. Locate its caller until
+    // detonation, then play the impact at the actual hazard.
+    const pos=intent==='impact'?e.pos:mobs.find(m=>m.id===owner)??mobs.find(m=>m.id===e.partner)??e.pos
+    const d=dist(p,pos)
+    if(!Number.isFinite(d+p.yaw)||d>44)return
+    // A batch of nearby breaks may silence several leaders, but makes one
+    // audible break. A link never puts the cancellation on cooldown.
+    const tag='call:'+owner,link=intent==='link'
+    if(!this.claim(tag+':'+intent,.45))return
+    if(!link)this.cancel(tag)
+    if(!this.claim('formation:'+intent,.14))return
+    const [lo,hi,wave,gain,a,b,texture,delay]=call
+    const pan=d<.25?0:.86*Math.sin(angle(p,pos)-p.yaw),k=10/Math.max(10,d)
+    this.scope({priority:link?3:2,remote:true,confirm:false,tag},()=>{
+      // Lower bandpass centres pass proportionally less noise power.
+      if(intent==='impact')return this.pulse(a,90,.16,13*k/Math.sqrt(a),true,pan,0,'bandpass')
+      this.pulse(link?lo:hi,link?hi:lo*.25,link?.29:.14,gain*k,false,pan,0,wave)
+      this.pulse(a,b,link?.18:.07,.18*k,texture!=='sine',pan,link?delay:0,texture)
+    })
   }
   event(e,p,own){
     if(!e||!p||!this.audible())return

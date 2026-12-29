@@ -361,6 +361,7 @@ class Game{
     for(const e of s.events){
       const own=e.by===this.id
       view.event(e,this.id)
+      if(e.type==='formation')this.audio.formation(e,incoming,s.mobs)
       if(e.type==='shot'&&own){
         // Prediction and confirmation can be a few input ticks apart.
         // The shot counter follows the actual rounds fired through replay.

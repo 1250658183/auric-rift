@@ -3,14 +3,13 @@
 // checks the same story and regional enemy timeline on every socket.
 import assert from 'node:assert/strict'
 import {guns} from '../shared/weapons.js'
-import {enemyRoles} from '../shared/enemy-roles.js'
 import {mission} from '../shared/chronicle.js'
+import {recordFactions,verifyFactions} from './factions-party.js'
 
 // Each hero starts on the slot matching its index. The archer changes to
 // the fan and the engineer to the brand after their alternate succeeds.
 export const armaments=[[12,17,16],[15,14,12],[16,12,13],[17,15,14]]
 export const ballot=act=>act===1?1:2
-const regional=['sapper','conch','smith','oracle']
 const effects=['sting','sentry','frost-wire','bulwark','brand','twin']
 
 export function fight(c,q){
@@ -86,24 +85,10 @@ function recordStory(a,s){
 }
 
 export function record(q,s,armed){
-  const a=q.campaign??={own:new Set(),shots:[],effects:new Map(),mobs:new Map(),hazards:new Map(),events:[],story:[],messages:[]}
+  const a=q.campaign??={own:new Set(),shots:[],effects:new Map(),story:[],messages:[]}
   if(armed)recordWeapons(a,s,q.id)
   recordStory(a,s)
-  for(const m of s.mobs)if(regional.includes(m.role)){
-    assert.equal(m.role,regional[s.zone])
-    assert.equal(m.biome,s.zone)
-    assert.equal(m.kind,enemyRoles[m.role].family)
-    if(!a.mobs.has(m.id))a.mobs.set(m.id,[s.t,m])
-  }
-  for(const h of s.hazards)if(h.type==='regional'){
-    assert.equal(h.role,a.mobs.get(h.owner)?.[1].role)
-    assert.ok(h.r>0&&h.life>=0&&h.life<=h.span)
-    if(!a.hazards.has(h.id))a.hazards.set(h.id,[s.t,h])
-  }
-  for(const e of s.events)if(e.type==='regional'){
-    assert.equal(e.role,a.mobs.get(e.owner)?.[1].role)
-    a.events.push([s.t,e])
-  }
+  recordFactions(q,s)
 }
 
 export function verify(group,armed){
@@ -127,14 +112,12 @@ export function verify(group,armed){
     assert.ok(a.shots.some(([,e])=>e.mode==='longbow'&&e.charge===1))
     assert.equal(new Set(a.shots.filter(([,e])=>e.mode==='twin').map(([,e])=>e.hand)).size,2)
   }
-  const roles=new Set([...a.mobs.values()].map(([,m])=>m.role))
-  console.log('Regional enemies',a.mobs.size,...roles,'telegraphs',a.hazards.size,'resolved',a.events.length)
-  assert.deepEqual(roles,new Set(full?regional:regional.slice(0,1)))
   for(const q of group){
-    for(const key of ['mobs','hazards','events','messages','story'])assert.deepEqual(q.campaign[key],a[key])
+    for(const key of ['messages','story'])assert.deepEqual(q.campaign[key],a[key])
     assert.deepEqual(q.state.story,s.story)
   }
   const zones=full?[0,2,1,3]:[0],choices=full?[2,armed?1:2,2]:[]
+  verifyFactions(group,zones)
   const letters=a.messages.filter(([,,e])=>e.type==='letter').map(([,zone,e])=>[zone,e.state])
   assert.deepEqual(letters,zones.flatMap(z=>[[z,'mark'],[z,s.story.won&1<<z?'won':'lost']]))
   assert.equal(s.story.done,full?15:1)

@@ -1,5 +1,6 @@
 import {tideDefense} from './regional.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
+import {factions} from '../shared/factions.js'
 import {DT,EYE,aim,angle,diff,dist,free,line,moves,point} from '../shared/rules.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {deck,onBridge} from '../shared/terrain.js'
@@ -8,8 +9,6 @@ import {exposed} from '../shared/lance.js'
 import {featherPoint} from '../shared/feather.js'
 import {waypoint} from './nav.js'
 
-const pairs=[['bulwark','runner'],['mender','spotter'],['weaver','stalker'],['jammer','runner'],
-  ['bulwark','mender'],['spotter','runner'],['stalker','jammer']]
 const affixes=Object.keys(enemyAffixes)
 const memories=new WeakMap(),patches=new WeakSet(),spentFuses=new WeakSet()
 const kit=e=>enemyRoles[e.role||e.kind]
@@ -31,16 +30,39 @@ function memory(e){
 export function waveElite(room,remaining=room.queue.length){
   return room.site!==4&&remaining===4&&(room.group%2===0||room.act>=1)
 }
-// Call on a fully assembled regular queue, after the outpost splice/swap.
-// Keep its first four entries and every marksman, flyby and core carrier.
-export function substituteWave(room,queue){
-  if(!ecologyWave(room))return queue
+// Reserve the exact positions of the sniper response, flybys, elites and
+// core carriers after the outpost splice. These indices also gate couriers.
+export function fieldSlots(room,queue){
   const slots=[]
-  for(let i=4;i<queue.length;i++)if(['hound','guard','wing'].includes(queue[i])&&!waveElite(room,queue.length-i)&&
-    !(room.omen==='vanguard'&&queue.length-i===2))slots.push(i)
-  if(!slots.length)return queue
-  const roles=pairs[(4*room.act+room.group-2+(room.ecologyPattern??0))%pairs.length],result=queue.slice()
-  for(let i=0;i<Math.min(roles.length,slots.length);i++)result[slots[Math.floor(i*slots.length/roles.length)]]=roles[i]
+  for(let i=0;i<queue.length;i++){
+    const remaining=queue.length-i
+    if(!['ray','hawk'].includes(queue[i])&&!waveElite(room,remaining)&&
+      !(room.omen==='vanguard'&&remaining===2))slots.push(i)
+  }
+  return slots
+}
+
+// First arrival remains the tutorial guard. Later camps cycle the leader's
+// opening partner, even when the player visits the two flank camps in reverse.
+export function substituteWave(room,queue){
+  if(room.site===4)return queue
+  const {roles:[native,leader,left,right],support}=factions[room.zone??room.act]
+  const slots=fieldSlots(room,queue),result=queue.slice(),opener=room.group===1
+  const offset=(room.group-1+(room.ecologyPattern??0))%3
+  const cycle=[native,left,right]
+  const line=opener?[...support,native,leader,left,right]:
+    [leader,cycle[offset],cycle[(offset+1)%3],cycle[(offset+2)%3],...support]
+  for(let i=Number(opener);i<slots.length;i++){
+    const j=i-Number(opener)
+    if(j<line.length)result[slots[i]]=line[j]
+    else{
+      // Each additional fireteam enters as a pair and two flankers. Rotate
+      // both the lead side and the escort, without drawing any gameplay RNG.
+      const k=j-line.length,turn=Math.floor(k/4)
+      const pos=(k%4)^((turn+offset)%2)
+      result[slots[i]]=pos===0?leader:cycle[(offset+turn+pos)%3]
+    }
+  }
   return result
 }
 
@@ -163,6 +185,66 @@ function flank(room,e,p){
   }
 }
 
+// Preferred reach and lateral displacement in metres. A charge takes an
+// oblique run-up, a gunner keeps its firing lane, a claw closes the gap.
+const lanes={
+  banner:[14,2],kestrel:[18,6.5],jackal:[7,5],
+  angler:[16,3],crab:[6,2.4],jelly:[14,5],
+  bellows:[13,3],kiln:[21,1.3],wheelhound:[8,4],
+  prismid:[19,4],dial:[16,5.5],warden:[10,3.5]
+}
+function formationOrder(room,e,p,s,inRange,forced){
+  const t=room.time,role=e.role,[reach,offset]=lanes[role]
+  const region=factions[e.biome],lead=region?.roles[1]===role
+  // Don't aim at an invisible helper through a wall. A leader may wait a
+  // fraction of a second for its partner to materialise, never indefinitely.
+  const partner=!forced&&lead&&e.pair&&room.enemies.find(f=>f!==e&&f.hp&&f.squad===e.squad&&
+    f.pair===e.pair&&region.roles.includes(f.role)&&range(f,e)<20)
+  const rally=partner&&line(centre(e),centre(partner),room.map)
+  let canAttack=inRange
+  if(inRange&&e.cool<=0){
+    // Count casts rather than their individual trails (one fan has three).
+    // Up to two from one kit, two locked onto a single player and four
+    // across the arena. Waiters keep moving and retry when a tell resolves.
+    const active=new Set()
+    let same=0,aimed=0
+    for(const h of room.danger){
+      if(h.type!=='formation'||h.life<=0||active.has(h.owner))continue
+      active.add(h.owner)
+      if(h.to===p.id)aimed++
+      if(h.role===role)same++
+    }
+    if(same>=2||active.size>=4||aimed>=2)canAttack=false
+    const wait=rally&&partner.phase==='spawn'||
+      room.enemies.some(f=>f!==e&&f.hp&&f.role===role&&f.victim===p.id&&f.phase==='wind'&&f.progress<.58)
+    if(wait){
+      s.waitUntil??=t+.55
+      canAttack=canAttack&&t>=s.waitUntil
+    }
+  }else s.waitUntil=undefined
+  if(forced)return {face:true,canAttack}
+  if(s.routeAt>t&&s.routeTarget===p.id)return {position:s.lane,face:true,canAttack}
+  s.routeAt=t+.38
+  s.routeTarget=p.id
+  s.lane=undefined
+  // The leader slides parallel to its escort. Others spread to alternating
+  // shoulders between casts. Check the new firing lane as well as the floor.
+  const anchor=rally?partner:e,a=angle(p,anchor)
+  const side=(e.side||1)*(e.pattern%2?-1:1)
+  const radius=rally?Math.min(reach,Math.max(reach*.7,dist(p,partner)+3)):reach
+  const stride=rally?6:offset
+  const height=e.y-(e.base??e.y)+torsoHeight(e)
+  for(const shift of [stride*side,-stride*side,0]){
+    const x=p.x+Math.sin(a)*radius+Math.cos(a)*shift
+    const z=p.z-Math.cos(a)*radius+Math.sin(a)*shift
+    const q=floorSpot(room,e,x,z)
+    if(!q||!line(point(q,height),point(p,1.13),room.map))continue
+    if(rally&&(dist(q,partner)>16||!line(point(q,height),centre(partner),room.map)))continue
+    s.lane=q;break
+  }
+  return {position:s.lane,face:true,canAttack}
+}
+
 // Move phase only. A position overrides the movement goal, never the aim
 // target. canAttack:false is an extra veto, not a bypass of normal AI gates.
 export function squadOrder(room,e,p,los){
@@ -195,6 +277,7 @@ export function squadOrder(room,e,p,los){
     }
   }
   const inRange=los&&range(centre(e),q)<=kit(e).range&&(e.kind!=='hound'||sameFloor)
+  if(los&&lanes[e.role])return formationOrder(room,e,p,s,inRange,forced)
   if(e.role==='jammer'&&los&&d>1.4){
     // A stock ray stands off at 24 m, outside the jammer's entire beam.
     const a=angle(p,e),position=floorSpot(room,e,p.x+Math.sin(a)*14.5,p.z-Math.cos(a)*14.5)
@@ -320,7 +403,7 @@ export function pursuitRate(room,e){
   if(e.bounty)return 1.25
   if(e.affix==='fury'&&e.hp<=e.max*.5)return 1.42
   if(!(e.rallyUntil>room.time))return 1
-  if(e.biome===0){
+  if(e.biome===0&&e.role==='stalker'){
     const caller=memories.get(e)?.call?.from
     if(!caller?.hp||!line(centre(caller),centre(e),room.map))return 1
   }

@@ -1,3 +1,4 @@
+import {formationAction,formationWind,advanceCharge} from './formations.js'
 import {DT,dist,angle,diff,clamp,line,point,aim,beasts,moves,slide,mix} from '../shared/rules.js'
 import {weak} from '../shared/target.js'
 import {traceLance,exposed} from '../shared/lance.js'
@@ -71,6 +72,7 @@ export function prepare(e,p,action,room){
   }
   const reach=({pounce:7.68,slash:5.15,leap:moves.leap.range,rush:19.12})[action]||0
   e.lunge=clamp(dist(p,e)-(e.kind==='titan'?2.51:.86),0,reach)
+  formationWind(room,e,p)
   regionalWind(room,e,p)
   roleWind(room,e)
   room.event('wind',{mob:e.id,action,x:e.x,z:e.z,to:p.id})
@@ -161,7 +163,7 @@ function pursue(e,p,room){
   }
   const path=e.path||goal,open=path===goal||dist(path,goal)<.53
   const a=angle(e,path)
-  const targetYaw=e.bounty?a:los&&(d<13||ranged)||boss&&e.cool<.4?angle(e,p):a
+  const targetYaw=e.bounty?a:los&&(d<13||ranged||order?.face)||boss&&e.cool<.4?angle(e,p):a
   const turnSpeed=boss?(form.kind==='hound'?6.2:4.3):10
   e.yaw+=clamp(diff(e.yaw,targetYaw),-DT*turnSpeed,DT*turnSpeed)
   const turn=Math.sin(t*(ranged?1.45:1.8)+e.seed)
@@ -212,7 +214,7 @@ export function stepEnemy(e,room){
     const a=e.action,m=moves[a]
     if(e.phase==='wind'){
       if(a==='leap')aimLeap(e,p,room,speed)
-      else if(!regionalMotion(room,e,level)&&e.progress<(a==='lance'?m.lock:boss?.54:.65)){
+      else if(!formationAction(a)&&!regionalMotion(room,e,level)&&e.progress<(a==='lance'?m.lock:boss?.54:.65)){
         const lead=a==='pounce'||a==='slash'?.183:a==='rush'?.195:0
         e.dest={x:p.x+p.vx*lead,y:p.y,z:p.z+p.vz*lead}
         const speed=boss?.049:.068
@@ -227,6 +229,7 @@ export function stepEnemy(e,room){
         }
       }
     }else if(e.phase==='strike'){
+      if(a==='jackal'||a==='wheelhound')advanceCharge(room,e,level)
       if(a==='strafe')bank(e,p,room.map)
       if(e.lunge){
         const x=Math.min(1,e.progress/(a==='leap'?m.contact:a==='pounce'?.7:.418))
@@ -235,7 +238,7 @@ export function stepEnemy(e,room){
         slide(e,room.map,Math.sin(e.yaw)*delta,-Math.cos(e.yaw)*delta,b.r,level)
         e.base=deck(room.map,e.x,e.z,e.base,b.r);e.y=e.base
       }
-      const times=a==='wheel'?[]:timings[a]
+      const times=a==='wheel'||formationAction(a)?[]:timings[a]
       while(e.contact<times.length&&e.progress>=times[e.contact]){
         attack(e,p,room);e.contact++
       }

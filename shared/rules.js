@@ -5,7 +5,7 @@ import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,is
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=24
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=25
 // Keep the original six saved bits. Every element has two inscriptions.
 // The starter weapons retain their original effects.
 export const runes=[
@@ -56,6 +56,18 @@ export const boons=[
   ...extraBoons
 ].map(b=>({kind:'boon',...b}))
 export const moves={
+  banner:{name:'猎旗发令',wind:1.12,strike:0.53,recover:1.17,dmg:17},
+  kestrel:{name:'弩翼齐射',wind:0.84,strike:0.49,recover:1.03,dmg:15},
+  jackal:{name:'掠沙突进',wind:0.72,strike:0.48,recover:0.78,dmg:23},
+  angler:{name:'逆流牵引',wind:1.16,strike:0.52,recover:1.14,dmg:12},
+  crab:{name:'巨钳剪浪',wind:0.92,strike:0.79,recover:0.91,dmg:22},
+  jelly:{name:'空心潮环',wind:0.99,strike:0.56,recover:0.99,dmg:18},
+  bellows:{name:'扬焰风道',wind:1.03,strike:0.86,recover:1.1,dmg:16},
+  kiln:{name:'熔胆抛射',wind:1.24,strike:0.93,recover:1.08,dmg:27},
+  wheelhound:{name:'滚锋碾压',wind:0.93,strike:0.85,recover:1.03,dmg:21},
+  prismid:{name:'棱光折返',wind:1.18,strike:0.67,recover:1.25,dmg:24},
+  dial:{name:'昨日回响',wind:1.06,strike:1.18,recover:1.08,dmg:18},
+  warden:{name:'月痕剑气',wind:0.88,strike:0.64,recover:0.87,dmg:24},
   burrow:{name:'潜沙破土',wind:1.32,strike:.40,recover:.86,dmg:25},
   tide:{name:'潮汐护罩',wind:.89,strike:.64,recover:1,dmg:0},
   anvil:{name:'震砧三连',wind:1.06,strike:.96,recover:.90,dmg:25},

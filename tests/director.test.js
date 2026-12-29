@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
 import {harm} from '../server/arsenal.js'
-import {arriveWave,entryFlank,rewardBounty} from '../server/director.js'
+import {arriveWave,formationSpot,entryFlank,rewardBounty} from '../server/director.js'
+import {factions} from '../shared/factions.js'
 import {affixPool} from '../shared/loot.js'
 import {dist,point} from '../shared/rules.js'
 
@@ -160,4 +161,75 @@ test('escapes resolve before damage on the deadline tick and pause freezes the g
   assert.equal(beats(r).at(-1),'escape')
   assert.equal(r.players[0].kills,0)
   assert.equal(r.players[0].coins,0)
+})
+
+test('every field camp fields the full local roster at the old budget, even with a courier or an outpost',()=>{
+  const all=factions.flatMap(f=>f.roles)
+  for(const [zone,{roles}] of factions.entries())for(const seats of [1,2,3,4]){
+    const r=start(zone,seats)
+    let count=0,local=0
+    for(let group=1;group<=4;group++){
+      if(group>1){
+        r.enemies=[]
+        r.spawn('guard',false,r.map.points[group-1]).post=group-1
+        r.wave(group-1)
+      }
+      const units=r.queue.filter(k=>all.includes(k))
+      assert.deepEqual(new Set(units),new Set(roles))
+      assert.equal(r.total,6+2*group+zone*2+Math.ceil((seats-1)*(3+group*.69)))
+      const pairs=new Map()
+      r.director.forEach(({pair,courier},i)=>{
+        if(!pair)return
+        assert.ok(!courier&&roles.includes(r.queue[i]))
+        if(!pairs.has(pair))pairs.set(pair,[])
+        pairs.get(pair).push(r.queue[i])
+      })
+      assert.ok(pairs.size>0)
+      for(const pair of pairs.values())assert.ok(pair.length===2&&pair.includes(roles[1])&&pair[0]!==pair[1])
+      count+=r.total
+      local+=units.length
+    }
+    // Four old specialists per zone. Ordinary field encounters now have a
+    // local majority even after counting every sentry, core and flyby.
+    assert.ok(local/count>.55)
+  }
+})
+
+test('paired entry rejects crowded points, occlusion and rescue, with no fallback teleport',()=>{
+  const p={x:0,y:0,z:0,hp:1},ally={x:0,y:0,z:16,base:0,hp:1,pair:1,squad:1,side:1}
+  const safe={x:7,y:0,z:16}
+  const room={group:1,director:[{pair:1}],queue:[],enemies:[ally],online:[p],alive:[p],
+    map:{w:70,d:70,blocks:[],spawns:[{x:0,y:0,z:8},{x:1,y:0,z:16},safe]}}
+  assert.equal(formationSpot(room,'banner'),safe)
+  room.map.blocks.push({x:3.5,z:16,w:.5,d:1,h:6})
+  assert.equal(formationSpot(room,'banner'),undefined)
+  room.map.blocks=[]
+  room.online.push({hp:0})
+  assert.equal(formationSpot(room,'banner'),undefined)
+  room.online.pop()
+  ally.hp=0
+  assert.equal(formationSpot(room,'banner'),undefined)
+})
+
+test('one- and four-seat openings deliver a real linked strike without flooding the arena',()=>{
+  for(const [zone,{roles}] of factions.entries())for(const seats of [1,4]){
+    const r=start(zone,seats)
+    let linked=false
+    for(let i=0;i<420;i++){
+      advance(r,1)
+      const fields=r.danger.filter(h=>h.type==='formation')
+      assert.ok(new Set(fields.map(h=>h.owner)).size<=4)
+      for(const h of fields){
+        assert.ok(new Set(fields.filter(f=>f.to===h.to).map(f=>f.owner)).size<=2)
+        assert.ok(new Set(fields.filter(f=>f.role===h.role).map(f=>f.owner)).size<=2)
+      }
+      const event=r.events.find(h=>h.type==='formation'&&h.intent==='link')
+      if(!event)continue
+      const f=r.enemies.find(m=>m.id===event.partner)
+      assert.ok(roles.includes(f.role)&&f.role!==roles[1])
+      assert.equal(event.role,roles[1])
+      linked=true;break
+    }
+    assert.ok(linked,roles[1]+' failed to coordinate at '+seats+' seats')
+  }
 })

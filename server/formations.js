@@ -1,0 +1,189 @@
+// The geometry in a formation warning is immutable. Movement, target changes
+// and interpolation can never quietly relocate a second hit after the tell.
+import {factions,exposedToFormation} from '../shared/factions.js'
+import {DT,RADIUS,aim,angle,clamp,dist,free,line,moves,point,slide} from '../shared/rules.js'
+import {deck,onBridge} from '../shared/terrain.js'
+import {moveRate,torsoHeight} from '../shared/guardians.js'
+
+const casts=new Set(factions.flatMap(f=>f.roles.slice(1)))
+export const formationAction=role=>casts.has(role)
+const floor=(room,p)=>({x:p.x,y:deck(room.map,p.x,p.z,p.base??p.y,.37),z:p.z})
+const centre=e=>point(e,torsoHeight(e))
+const strikes=new WeakMap(),charges=new WeakMap()
+const live=e=>e?.hp>0&&e.phase!=='stun'&&e.phase!=='spawn'&&!e.bounty&&!e.link&&!e.post
+const clear=(room,e,f)=>live(f)&&dist(e,f)<=20&&line(centre(e),centre(f),room.map)
+
+function partner(room,e,p){
+  const f=factions[room.zone]
+  if(f?.roles[1]!==e.role||!live(e)||room.site===4)return
+  const other=room.enemies.filter(b=>b!==e&&b.role!==e.role&&f.roles.includes(b.role)&&
+    clear(room,e,b)&&line(centre(b),point(p,1),room.map)&&!relaying(room,b))
+  const score=b=>dist(e,b)-(e.pair&&b.pair===e.pair?25:0)
+  return other.sort((a,b)=>score(a)-score(b))[0]
+}
+function relaying(room,e){
+  return room.danger?.some(h=>h.type==='formation'&&h.partner===e.id&&h.life>0)
+}
+// A second, pending hit is interruptible even if the first one has landed.
+// An ally helping a cast can be broken while moving or recovering.
+export function maintainingAttack(room,e){
+  return room.danger?.some(h=>h.type==='formation'&&h.life>0&&
+    (h.partner===e.id||h.owner===e.id))
+}
+function notify(room,h,intent){
+  const {id,owner,to,role,partner,shape,r,inner,end}=h
+  room.event('formation',{id,owner,to,role,partner,shape,r,inner,pos:point(h),end,intent})
+}
+// Recede from blocked endpoints. Do not send a charge over a ledge or
+// through a pillar: a body is wider than the beam that marked its course.
+function offset(room,start,dir,length,radius=.08){
+  const m=room.map
+  let at=start
+  for(let step=1,n=Math.max(1,Math.ceil(length/(radius>.3?.34:.58)));step<=n;step++){
+    const d=length*step/n,x=start.x+dir.x*d,z=start.z+dir.z*d
+    const y=deck(m,x,z,at.y,radius),q={x,y,z}
+    if(!free(x,z,radius,m,y)||Math.abs(y-at.y)>1.65||!line(point(at,.85),point(q,.85),m,radius))break
+    at=q
+  }
+  return at
+}
+const rotate=(v,sign)=>({x:v.z*sign,z:-v.x*sign})
+function toward(room,a,b,extra=0,r=.08){
+  return offset(room,a,aim(angle(a,b)),Math.max(0,dist(a,b)+extra),r)
+}
+
+export function formationWind(room,e,p){
+  if(!formationAction(e.action))return
+  e.vx=e.vz=0
+  const role=e.role,m=moves[role],tick=DT*moveRate(false,room.hard)
+  const rush=role==='jackal'||role==='wheelhound'
+  // Match the two contact poses to simulation ticks at either attack speed.
+  const contact=t=>DT*(1+Math.ceil(e.duration/tick)+Math.ceil(m.strike*t/tick))
+  const delay=contact(rush?.58:.12)
+  const a=floor(room,e),b=floor(room,p),d=dist(a,b),yaw=angle(a,b),dir=aim(yaw),perp=rotate(dir,1)
+  const peer=partner(room,e,p),ally=peer&&floor(room,peer)
+  const forward=(extra=1.8)=>toward(room,a,b,extra)
+  let linked=false
+  function add(shape,start,r,{end,inner,lag=0,dmg=m.dmg,duo=false,force=false}={}){
+    const span=delay+lag
+    const h={type:'formation',shape,role,id:room.uid(),owner:e.id,to:p.id,...start,r,end,inner,
+      partner:duo?peer.id:undefined,span,life:span}
+    // Keep mutable combat data off the wire.
+    const origin=duo?ally:a
+    if(origin!==start)h.origin=origin
+    strikes.set(h,{dmg,force,origin})
+    room.danger.push(h)
+    if(duo&&!linked){linked=true;notify(room,h,'link')}
+  }
+  const lane=(start,end,r,opts)=>add('lane',start,r,{...opts,end})
+  const echo=(target,r,lag,dmg)=>add('disc',target,r,{duo:true,lag,dmg})
+  const predict=seconds=>{
+    const length=Math.min(4,Math.hypot(p.vx||0,p.vz||0)*seconds)
+    return length?offset(room,b,aim(Math.atan2(p.vx,-p.vz)),length):b
+  }
+  e.yaw=yaw
+  switch(role){
+    case 'banner':
+      lane(a,forward(),1.25)
+      if(ally)lane(ally,toward(room,ally,b,2.8),1.2,{duo:true,lag:.26,dmg:21})
+      break
+    case 'kestrel':
+      for(const side of [-1,0,1])lane(a,offset(room,a,aim(yaw+side*.205),d+3),.72)
+      break
+    case 'jackal':case 'wheelhound':{
+      const end=toward(room,a,b,2.6,.47)
+      charges.set(e,{start:a,end})
+      lane(a,end,1.42)
+      if(role==='wheelhound')lane(a,end,1.22,{lag:.48,dmg:15})
+      break
+    }
+    case 'angler':{
+      lane(a,forward(),1.12,{force:true})
+      if(ally){
+        const trap=offset(room,b,aim(angle(b,a)),clamp(d-1.4,0,2.4),RADIUS)
+        echo(trap,2.28,.56,21)
+      }
+      break
+    }
+    case 'crab':{
+      const sweep=(q,lag)=>lane(offset(room,q,perp,3.8),offset(room,q,rotate(dir,-1),3.8),1.24,{lag})
+      sweep(b,0);sweep(offset(room,b,dir,2.42),contact(.62)-delay)
+      break
+    }
+    case 'jelly':
+      add('ring',b,5.5,{inner:2.2})
+      break
+    case 'bellows':
+      lane(a,forward(3),1.85)
+      if(ally){
+        const spread=aim(angle(ally,b))
+        echo(b,2.48,.27,17)
+        echo(offset(room,b,spread,3.55),2.46,.57,19)
+      }
+      break
+    case 'kiln':
+      add('disc',b,2.48);add('ring',b,5.1,{inner:2.55,lag:.52,dmg:16})
+      break
+    case 'prismid':
+      lane(a,forward(3),.99)
+      if(ally){
+        const q=predict(.48)
+        lane(ally,toward(room,ally,q,2.5),1.18,{duo:true,lag:.31,dmg:24})
+      }
+      break
+    case 'dial':
+      add('disc',b,2.9);add('disc',b,3.56,{lag:contact(.73)-delay,dmg:26})
+      break
+    case 'warden':{
+      const q=predict(.4)
+      e.yaw=angle(a,q)
+      lane(a,toward(room,a,q,3),1.58)
+      break
+    }
+  }
+}
+
+export function advanceCharge(room,e,level){
+  const path=charges.get(e)
+  if(!path||e.phase!=='strike')return
+  const {start,end}=path
+  const t=clamp(e.progress/.58,0,1),f=t*t*(3-2*t)
+  const dx=start.x+(end.x-start.x)*f-e.x,dz=start.z+(end.z-start.z)*f-e.z
+  const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.28))
+  for(let i=0;i<n;i++){
+    const x=e.x+dx/n,z=e.z+dz/n
+    slide(e,room.map,dx/n,dz/n,.46,level)
+    if(Math.hypot(x-e.x,z-e.z)>.001){charges.delete(e);return}
+  }
+  if(t>=1)charges.delete(e)
+}
+function tow(room,p,origin){
+  const d=dist(p,origin)
+  if(p.air||p.flight||p.boost||d<1.4)return
+  const start=floor(room,p),dest=offset(room,start,aim(angle(p,origin)),Math.min(2.4,d-1.4),RADIUS)
+  if(onBridge(room.map,p.x,p.z,p.y)!==onBridge(room.map,dest.x,dest.z,dest.y))return
+  slide(p,room.map,dest.x-p.x,dest.z-p.z,RADIUS)
+  p.y=deck(room.map,p.x,p.z,p.y,RADIUS)
+}
+export function resolveFormation(room,h,alive){
+  const owner=room.enemies.find(e=>e.id===h.owner)
+  const peer=h.partner&&room.enemies.find(e=>e.id===h.partner)
+  const effect=strikes.get(h)
+  if(!effect||!live(owner)||owner.action!==h.role||h.partner&&!clear(room,owner,peer)){
+    if(owner&&!live(owner))charges.delete(owner)
+    notify(room,h,'cancel')
+    return false
+  }
+  if(h.life>1e-8)return true
+  notify(room,h,'impact')
+  const {origin,dmg,force}=effect
+  for(const p of alive){
+    if(!p.hp||p.hide||p.inv>0||!exposedToFormation(h,p,room.map))continue
+    room.hurt(p,dmg,{...origin,action:h.role})
+    if(force&&p.hp)tow(room,p,origin)
+  }
+  if(h.role==='banner'&&peer){
+    peer.rallyUntil=room.time+1.8;peer.aggro=h.to;peer.until=room.time+1.8;peer.cool=Math.min(peer.cool,.1)
+  }
+  return false
+}

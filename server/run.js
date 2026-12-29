@@ -24,7 +24,7 @@ import {validateLoadout} from '../shared/loot.js'
 import {sanitizeTuning,resetDisciplines} from '../shared/disciplines.js'
 import {disciplineStep} from './disciplines.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
-import {planWave,arriveWave,rewardBounty,entryFlank,expireCourier} from './director.js'
+import {formationSpot,planWave,arriveWave,rewardBounty,entryFlank,expireCourier} from './director.js'
 import {initEnemy,substituteWave,waveElite,roleSnapshot} from './squad.js'
 import {expeditionCollectibles,expeditionEnding,expeditionRegions} from '../shared/expedition.js'
 import {openExpedition,useExpedition,stepExpedition,expeditionEvent,expeditionState} from './expedition.js'
@@ -667,6 +667,7 @@ export class Run{
       if(answer&&answer.until>=this.time&&this.alive.every(q=>dist(q,answer.pos)>9.5)&&
         this.enemies.every(e=>!e.hp||dist(e,answer.pos)>3.4))spot=answer.pos
       const kind=this.queue.shift()
+      if(!spot)spot=formationSpot(this,kind)
       // Send a compact group through an empty lane. With a crowd still
       // fighting, preserve space to revive or reposition before the next.
       const seats=this.online.length

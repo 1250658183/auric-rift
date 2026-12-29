@@ -2,15 +2,12 @@
 // courier chase) spends the original head count and shares the live cap.
 import {angle,dist,free,point,line} from '../shared/rules.js'
 import {ground} from '../shared/terrain.js'
-import {waveElite} from './squad.js'
+import {fieldSlots,waveElite} from './squad.js'
+import {factions} from '../shared/factions.js'
+import {enemyRoles} from '../shared/enemy-roles.js'
 import {giveOffers} from './loot.js'
 
-const regions=[
-  {special:'sapper',pair:['spotter','stalker'],signal:'风标点名 · 回身防伏击'},
-  {special:'conch',pair:['bulwark','mender'],signal:'叠潮盾阵 · 先切医虫'},
-  {special:'smith',pair:['runner','weaver'],signal:'炉火交网 · 逆向脱围'},
-  {special:'oracle',pair:['jammer','guard'],signal:'星缚追刃 · 躲开狙线'}
-]
+const signals=['风标点名 · 回身防伏击','叠潮盾阵 · 先切医虫','炉火交网 · 逆向脱围','星缚追刃 · 躲开狙线']
 const tell=(room,e,beat,label)=>room.event('encounter',{beat,label,pos:point(e,.55)})
 export const breachTime=1.2
 export const chaseTime=10
@@ -19,28 +16,24 @@ export const chaseTime=10
 // loot and world events. Queue indices are frozen before draining begins.
 export function planWave(room){
   if(room.site===4)return null
-  const queue=room.queue,region=regions[room.zone],n=queue.length
-  const ordinary=[],parts=[]
-  for(let i=0;i<n;i++){
-    const remaining=n-i
-    if(!['ray','hawk'].includes(queue[i])&&!waveElite(room,remaining)&&
-      !(room.omen==='vanguard'&&remaining===2))ordinary.push(i)
-  }
-  // Reserve the first vanguard and countersniper. The second and third
-  // arrivals already teach the regional counterplay, even in the tutorial.
+  const queue=room.queue,region=factions[room.zone],n=queue.length
+  const ordinary=fieldSlots(room,queue),parts=[]
   const seats=room.online.length
   const opener=seats>2?4:3
-  for(let i=0;i<2;i++)queue[ordinary[i+1]]=region.pair[i]
   const finalCount=n===8?3:4
   const last=n-finalCount,groupSize=seats>=3?5:seats===2?4:3
-  let index=0
+  let index=0,group=0
   const burst=(size,beat,label)=>{
-    for(let i=0;i<size;i++)parts.push({beat,label,start:i===0,end:i===size-1,
+    group++
+    for(let i=0;i<size;i++)parts.push({beat,group,label,start:i===0,end:i===size-1,
       flank:beat==='pressure'?(i%2?1:-1):0})
     index+=size
   }
   // Keep a pressure beat between the scouts and the final elite escort.
-  burst(Math.min(opener,last-2),'scout',region.signal)
+  burst(Math.min(opener,last-2),'scout',room.group===1?signals[room.zone]:region.name+' · '+region.combo)
+  // On a sentry response the marksman owns the first dodge window. Its
+  // escorts can advance immediately after the breach, but fire second.
+  if(room.response&&queue[0]==='ray')for(let i=1;i<index;i++)parts[i].cover=true
   while(index<last){
     const left=last-index
     const size=left<=groupSize+1?left:groupSize
@@ -53,14 +46,22 @@ export function planWave(room){
   if(room.group>1&&!room.courierSent&&candidates.length&&room.directorRand()<.28){
     const i=candidates[Math.floor(room.directorRand()*candidates.length)]
     parts[i].courier=true
+    // Shift the rest of the formation rather than losing the only member
+    // of one species in a short solo wave. Special slots stay put.
+    for(let k=ordinary.length-1;k>0&&ordinary[k]>i;k--)queue[ordinary[k]]=queue[ordinary[k-1]]
     queue[i]='hound'
     room.courierSent=true
   }
-  // Spend one regular reinforcement on the local specialist. Reserve the
-  // original duo, courier, sniper response, flybys and elite/core carriers.
-  const spare=ordinary.slice(3).filter(i=>!parts[i].courier)
-  const special=spare.find(i=>['guard','hound','wing'].includes(queue[i]))??spare[0]
-  if(special!==undefined)queue[special]=region.special
+  // Bind the nearest unpaired local to each leader. The tutorial's
+  // specialist arrives first, later camps can lead from either side.
+  const locals=ordinary.filter(i=>region.roles.includes(queue[i]))
+  for(const i of locals){
+    if(queue[i]!==region.roles[1])continue
+    const candidates=locals.filter(j=>!parts[j].pair&&queue[j]!==queue[i])
+    const cost=j=>Math.abs(i-j)+(parts[i].group===parts[j].group?0:3)
+    const j=candidates.sort((a,b)=>cost(a)-cost(b)||b-a)[0]
+    if(j!==undefined)parts[i].pair=parts[j].pair=i+1
+  }
   return parts
 }
 
@@ -73,14 +74,47 @@ export function entryFlank(room){
   return part.flank
 }
 
+// Place the second member beside its living partner. Only use validated map
+// spawn points. If every nearby line is obstructed or somebody needs a revive,
+// fall back to the usual independent placement. Never move a queued marksman.
+export function formationSpot(room,key){
+  const part=currentPart(room)
+  if(!part?.pair||room.online.length!==room.alive.length)return
+  const ally=room.enemies.find(e=>e.hp&&e.squad===room.group&&e.pair===part.pair)
+  if(!ally)return
+  const {family,r}=enemyRoles[key]
+  const height=family==='ray'?3:family==='wing'?2.3:1.05
+  const eye=point(ally,.85),living=room.alive,flank=part.flank||ally.side
+  let best=-Infinity,spot
+  for(const q of room.map.spawns){
+    const gap=dist(ally,q)
+    if(gap>14||gap<3.5||Math.abs(q.y-ally.base)>2.4||
+      living.some(p=>dist(p,q)<9.5)||room.enemies.some(e=>e.hp&&dist(e,q)<3.2)||
+      !free(q.x,q.z,r+.08,room.map,q.y))continue
+    const from=point(q,height)
+    if(!line(from,eye,room.map,.06))continue
+    for(const p of living){
+      const target=point(p,1.13)
+      if(!line(from,target,room.map)||!line(eye,target,room.map))continue
+      const score=flank*Math.sin(angle(p,q)-angle(p,ally))*4-Math.abs(gap-7)
+        -.45*Math.max(0,dist(q,p)-enemyRoles[key].range)
+      if(score>best){best=score;spot=q}
+    }
+  }
+  return spot
+}
+
 // Called just after the corresponding queue entry is removed. Throttle the
 // next burst when someone is down or the current fight still fills the lane.
 export function arriveWave(room,e,pressure,relief){
   const part=currentPart(room)
   if(!part)return .38
   e.duration=breachTime
+  if(part.cover)e.cool=Math.max(e.cool||0,breachTime+.86)
   const key=e.role||e.kind
-  if(key===regions[room.zone].special||regions[room.zone].pair.includes(key)){
+  const region=factions[room.zone]
+  if(part.pair)e.pair=part.pair
+  if(region.roles.includes(key)||region.support.includes(key)){
     e.biome=room.zone
     e.squad=room.group
   }

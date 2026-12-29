@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Sound,fireProfile,hitProfile,reloadProfile,voiceLimits} from '../src/sound.js'
 import {guns} from '../shared/rules.js'
+import {factions} from '../shared/factions.js'
 
 class Param{
   constructor(value=0){this.value=value;this.calls=[]}
@@ -434,4 +435,91 @@ test('a charged bow has a cached plucked string, swarms and multi-contact wires 
   s.event({type:'bolt',gun:13,mode:'sentry',by:1,from:player},player,true)
   assert.equal(s.voices.size,2)
   bounds(s)
+})
+
+const formation=(extra={})=>({
+  type:'formation',intent:'link',role:factions[0].roles[1],owner:11,pos:{x:6,z:0},...extra
+})
+
+test('four leaders have distinct spatial calls and descending breaks, without sample files',()=>{
+  const signatures=new Set()
+  for(const {roles:[,role]} of factions){
+    const s=sound()
+    s.buffers={}
+    for(const intent of ['link','cancel']){
+      const previous=[...s.voices]
+      s.formation(formation({role,intent}),player)
+      disconnected(previous)
+      const [body,texture]=s.voices
+      assert.equal(s.voices.size,2)
+      assert.equal(texture.group,body.group)
+      for(const v of s.voices){
+        assert.ok(v.remote&&!v.confirm)
+        assert.equal(v.nodes.find(n=>n.pan).pan.value,.86)
+        assert.ok(v.end-s.ctx.currentTime<.32)
+      }
+      const [{value:start},{value:end}]=body.source.frequency.calls
+      assert.equal(end>start,intent==='link')
+      assert.equal(texture.start>body.start,intent==='link')
+      signatures.add([body.source.type,start,end].join('/'))
+      bounds(s)
+    }
+  }
+  assert.equal(signatures.size,8)
+})
+
+test('formation direction follows the listener and fades with range, muted events do not take cooldown',()=>{
+  const s=sound({mute:true})
+  s.formation(formation(),player)
+  s.opts.mute=false
+  for(const extra of [{role:'unknown'},{intent:'unknown'},{pos:null},{pos:{x:0}},{pos:{x:100,z:0}}])
+    s.formation(formation(extra),player)
+  assert.equal(s.ctx.starts.length,0)
+  function peak(distance,yaw){
+    s.formation(formation({pos:{x:distance,z:0}}),{...player,yaw})
+    const [voice]=s.voices
+    assert.equal(voice.nodes.find(n=>n.pan).pan.value,yaw?-.86:.86)
+    return voice.nodes.find(n=>n.gain).gain.calls.find(c=>c.method==='linear').value
+  }
+  const near=peak(8,0)
+  s.reset()
+  assert.ok(peak(32,Math.PI)<near*.5)
+})
+
+test('formation cooldowns merge a crowd per phase while stopping all interrupted calls',()=>{
+  const s=sound()
+  s.formation(formation({owner:1}),player)
+  const first=[...s.voices]
+  s.ctx.currentTime+=.16
+  s.formation(formation({owner:1}),player)
+  assert.equal(s.ctx.starts.length,2,'same leader is still cooling down')
+  s.formation(formation({owner:2}),player)
+  const both=[...s.voices]
+  assert.equal(both.length,4)
+  for(let owner=1;owner<=32;owner++){
+    s.formation(formation({owner,intent:'cancel'}),player)
+    if(owner===1)disconnected(first)
+    bounds(s)
+  }
+  disconnected(both)
+  assert.equal(s.ctx.starts.length,6,'one break for the entire batch')
+  for(let owner=33;owner<=64;owner++)s.formation(formation({owner,intent:'impact'}),player)
+  assert.equal(s.ctx.starts.length,7,'one brief impact for the entire batch')
+  s.ctx.currentTime+=.5
+  s.formation(formation({owner:1}),player)
+  assert.equal(s.voices.size,2)
+  bounds(s)
+})
+
+test('a furnace trap underfoot sounds from the caller, surviving partner, then impact point',()=>{
+  const s=sound(),leader={id:11,x:-6,z:0},ally={id:12,x:6,z:0}
+  const e=formation({role:'bellows',pos:player,partner:ally.id})
+  s.formation(e,player,[ally,leader])
+  const pan=()=>[...s.voices][0].nodes.find(n=>n.pan)?.pan.value??0
+  assert.equal(pan(),-.86)
+  s.formation({...e,intent:'cancel'},player,[ally])
+  assert.equal(pan(),.86)
+  s.reset()
+  s.formation({...e,intent:'impact'},{...player,yaw:Math.PI/2},[ally,leader])
+  assert.equal(pan(),0)
 })

@@ -1,3 +1,4 @@
+import {maintainingAttack} from './formations.js'
 import {aim,point,tip,EYE,guns,cap,engraved,school,shieldMax,lifeMax,line,skillCD,angle} from '../shared/rules.js'
 import {weak,cast} from '../shared/target.js'
 import {torsoHeight} from '../shared/guardians.js'
@@ -132,7 +133,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
     if(reaction==='shatter')e.brittleUntil=room.time+(p.mods[build.crystal]?tuning.crystalSeconds:1.85)
   }
   let stun=ambush,teamBreak
-  if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
+  if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||maintainingAttack(room,e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
     const team=e.kind==='titan'&&e.breakBy!==p.id&&e.breakUntil>room.time
     if(e.kind==='titan'){e.breakBy=p.id;e.breakUntil=room.time+1.45}
     e.stress=(e.stress||0)+dealt*(team?1.55:1)

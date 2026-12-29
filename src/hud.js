@@ -1,3 +1,4 @@
+import {formationRole,threat,warning as formationWarning} from './formation-cues.js'
 import {objective} from './chronicle.js'
 import {heroes,school,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
 import {maps} from '../shared/maps.js'
@@ -166,7 +167,8 @@ export function hud(g,p){
     const x=p.x-a.x,z=p.z-a.z,s=Math.sin(a.yaw),c=Math.cos(a.yaw)
     return Math.abs(x*c+z*s)<a.r+.16&&x*s-z*c>=0&&x*s-z*c<a.len
   })
-  const attack=s.mobs.find(e=>e.victim===p.id&&e.phase==='wind'&&e.hp&&e.kind!=='titan')
+  const formation=threat(s,p,m)
+  const attack=s.mobs.find(e=>!formationRole(e.action)&&e.victim===p.id&&e.phase==='wind'&&e.hp&&e.kind!=='titan')
   const sniper=s.mobs.find(e=>e.hp&&e.beam&&e.beam.locked&&exposed(p,e.beam))
   const vent=markers.find(q=>q.id==='forge-vent'&&q.state==='armed'&&q.by===p.id&&
     dist(q,p)<expeditionTuning.blast&&Math.abs(q.y-p.y)<expeditionTuning.blastHeight&&line(point(q,1),point(p,1),m))
@@ -175,17 +177,19 @@ export function hud(g,p){
   const remainSun=sun?Math.max(0,secondsLeft(s,boss)-(g.ping||0)/1000):0
   const sight=lookout?.exposed&&lookout.watch>0&&lookout.victim
   const warning=sight&&Math.max(0,(1-lookout.watch)*noticeTime(s.hard)-(g.ping||0)/1000).toFixed(1)
-  if(action&&!alert.classList.contains('react'))g.audio?.action('vault')
-  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply||!!vent)
+  if(action&&!g.view.ui.vaultCue)g.audio?.action('vault')
+  g.view.ui.vaultCue=!!action
+  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply||!!vent||!!formation)
   const concealed=lookout?.watch>0&&!lookout.exposed
-  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember&&!vent)
+  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember&&!vent&&!formation)
   txt('alert',!p.hp?'':action?cue.stage==='dash'?(touch?'立即冲刺':'Shift　立即冲刺'):(touch?'现在起跳':'空格　现在起跳'):
     cut?(cuts.length>1?'交叉光带　':'闪出红带　')+Math.max(0,cutLeft(cut)-(g.ping||0)/1000).toFixed(1)+' s':
-    sight?(sight===p.id?'首领警觉':'队友暴露')+'　'+warning+' s':concealed?'已脱离视线':
+    sight?(sight===p.id?'首领警觉':'队友暴露')+'　'+warning+' s':
     vent?'回压将至　退到圈外或找掩体'+timer(vent):
     sniper?(sniper.role==='jammer'?'缚步锁定　横移！':'狙线锁定　横移！'):pinned?'扑击锁定　变向或侧闪':brand?'远离队友　'+brand.life.toFixed(1)+' s':
     danger?.reply?(danger.reply===1?'阵地暴露　移出红圈':'余震　离开红圈')+'　'+Math.max(0,danger.life-(g.ping||0)/1000).toFixed(1)+' s':
     lane?'离开光带':danger?'天坠　撤离':
+    formation?formationWarning(formation,s.zone,g.ping):concealed?'已脱离视线':
     cue?.feather?(ember?.role?enemyRoles[ember.role]?.name||'燃殉引信':'掠火')+'　离开红圈　'+cue.t.toFixed(1)+' s':ember?'离开火圈':
     gold?(gold.spent?'金弹锁定　立即变向':'优先击落金弹'):
     sun?(safe?'已遮蔽　':'躲到柱后　')+remainSun.toFixed(1)+' s':track?'击落追踪弹':
@@ -193,6 +197,7 @@ export function hud(g,p){
     cue?(cue.wheel?'火刃将至　':'震波将至　')+cue.t.toFixed(1)+' s':
     p.ultTarget?'绝影裁决　保持瞄准':g.view.ui.spotted>0?'被斥候标记　切断视线':attack?.action==='strafe'?'掠火　射击额晶打断':
     attack?.action==='lance'?(attack.beam?.locked?'':'发现狙线　击破光瞳'):
-    echo?'下一道震波即将袭来':attack&&attack.action!=='shot'?counter[attack.action]??moves[attack.action].name+'　侧闪':'')
+    echo?'下一道震波即将袭来':attack&&attack.action!=='shot'&&moves[attack.action]?counter[attack.action]??moves[attack.action].name+'　侧闪':
+    g.view.ui.comboBroken>0?'合击已破':'')
   g.view.ui.warning=alert.textContent
 }

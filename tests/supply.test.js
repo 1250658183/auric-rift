@@ -180,7 +180,7 @@ function runner(hero=0){
 }
 
 test('third-batch build IDs preserve the legacy ledger and classify every added entry explicitly',()=>{
-  assert.equal(PROTOCOL,24);assert.equal(RELOADED,16);assert.equal(boons.length,36)
+  assert.equal(PROTOCOL,25);assert.equal(RELOADED,16);assert.equal(boons.length,36)
   assert.deepEqual(boons.slice(0,25).map(b=>b.name),[
     '雷池','炽心','烈风','飞羽','星火','护心镜','日冕','逆流','拔刃','共振','破甲','丰饶',
     '吉兆','元素导体','同调','崩甲','碎镜过载','震膛','轻骨','贯天雷','联弧供弹','守誓壁垒','炉心挑战','断命','暗渡'

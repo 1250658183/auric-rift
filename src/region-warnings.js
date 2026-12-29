@@ -106,7 +106,7 @@ function anchor(mesh,h,map){
 // One bounded dynamic geometry holds every vertical cue and impact. Vertex
 // colours carry both linear HDR luminance and the near-camera fade.
 const maxQuads=1260
-class Strips{
+export class Strips{
   constructor(){
     const g=new T.BufferGeometry(),n=maxQuads*4
     this.p=new T.BufferAttribute(new Float32Array(n*3),3).setUsage(T.DynamicDrawUsage)

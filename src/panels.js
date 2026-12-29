@@ -1,9 +1,6 @@
 // Load secondary screens independently of WebGL. A slow renderer must not
 // block checking a version, entering a room, or choosing a starting kit.
-import {guns} from '../shared/weapons.js'
-import {guardians} from '../shared/guardians.js'
 import {maps} from '../shared/maps.js'
-import {enemyRoles,enemyAffixes} from '../shared/enemy-roles.js'
 import {expeditionCollectibles,expeditionRegions,expeditionEndings} from '../shared/expedition.js'
 import {$,txt,click,clock} from './dom.js'
 import {touch} from './controls.js'
@@ -69,7 +66,17 @@ export function settings(menu){
 }
 
 export function guide(menu){
-  menu.open('guide','操作指南',rows(help)+'<p>沿光柱前进，两侧据点任选先后。踏上风跃台跳到对岸，也可走桥面或桥下。桥心风泉能补满全队弹匣，刷新冲刺和技能。</p><p>清完前哨可绕行两翼。瞄准巡逻哨兵可远程开战。靠近猎钟并射击钟心，在高地挑战逐光鳐，或在谷地迎战刃卫。每张图全队只能选一处，也可直接通过。</p><p>绯翎隼侧飞时会连发三枚火羽，第二枚会预判走位。变向避开落点，或集火额晶打断连射。已经出手的火羽仍会落地。</p><p>山脊后方有三条路。金旗高路适合远射，青旗低路藏有全队风泉，中路直达首领。持续暴露会引来齐射，躲入掩体能消除警觉。</p><p>每张图深处都有首领。射击弱点打断蓄力，霸体时闪避。按提示跳过震波或旋转火刃，击落追踪弹，躲开光带。紫链出现时优先击杀守卫。</p><p>拾取绿色补给和金色增伤核心。队友倒地时靠近并持续救援。共享复起耗尽后，全队倒地将结束远征。</p>'+action('got','明白了'))
+  const routes=[
+    ['跃台与风泉','沿光柱前进，两侧据点任选先后。踏上风跃台跳到对岸，也可走桥面或桥下。桥心风泉能补满全队弹匣，刷新冲刺和技能。'],
+    ['猎钟与支路','清完前哨可绕行两翼。瞄准巡逻哨兵可远程开战。靠近猎钟并射击钟心，在高地挑战逐光鳐，或在谷地迎战刃卫。每张图全队只能选一处，也可直接通过。'],
+    ['躲避火羽','绯翎隼侧飞时会连发三枚火羽，第二枚会预判走位。变向避开落点，或集火额晶打断连射。已经出手的火羽仍会落地。'],
+    ['山脊岔路','山脊后方有三条路。金旗高路适合远射，青旗低路藏有全队风泉，中路直达首领。持续暴露会引来齐射，躲入掩体能消除警觉。'],
+    ['首领破招','每张图深处都有首领。射击弱点打断蓄力，霸体时闪避。按提示跳过震波或旋转火刃，击落追踪弹，躲开光带。紫链出现时优先击杀守卫。'],
+    ['补给与救援','拾取绿色补给和金色增伤核心。队友倒地时靠近并持续救援。共享复起耗尽后，全队倒地将结束远征。'],
+  ]
+  menu.open('guide','操作指南','<div class="fieldGuide"><section>'+rows(help)+'</section><section>'+
+    routes.map(([title,body])=>'<details><summary>'+title+'</summary><p>'+body+'</p></details>').join('')+
+    '</section></div>'+action('got','查看战斗手册'),'fieldGuidePanel')
   click('got',()=>menu.codex())
 }
 
@@ -78,14 +85,7 @@ export function records(menu){
   menu.open('records','远征记录',rows([['完成远征',b.runs],['日蚀神像讨伐',b.wins],['累计击杀',b.kills],['救起队友',b.saves],['最快通关',b.best?clock(b.best):'—']])+'<p>战绩保存在本机浏览器，包含单人和组队远征。</p>')
 }
 
-export function codex(menu){
-  menu.open('codex','战斗手册',action('codexGuide','操作指南',false)+'<div class="subhead">武器</div>'+rows(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' / '+w.alt.name]))+
-    '<p>蓝盾先于黄甲吸收伤害。短时间内改用另一种属性，或让队友接力：电弧＋灼焰过载破盾，灼焰＋寒蚀闪燃波及近处敌人，寒蚀＋电弧碎晶破甲。队友接连命中首领弱点也更容易破招。</p>'+
-    '<div class="subhead">守卫</div>'+rows(Object.values(enemyRoles).map(m=>[m.name,m.summary]))+
-    '<div class="subhead">精英词缀</div>'+rows(Object.values(enemyAffixes).map(m=>[m.name,m.description]))+
-    '<div class="subhead">区域首领</div>'+rows(guardians.map(b=>[b.name,b.lesson]))+'<p>首领警觉时，距离至少 32 米，首枪命中弱点可额外削减 4% 生命，并打断齐射。远处连续开火会暴露阵地，红圈出现后立即换位，等第二击落下再回来。</p><p>金色光环代表精英。每拾取一枚太阳核心，全队增加 9.5% 基础伤害，持续到本局结束。紫色连线为首领提供减伤，优先击杀连线守卫。</p><p>焚轮会扫过桥面和桥下，看到起跳提示再跳，落地后留意第二次扫击。火刃转动时，集中射击熔锋的面甲可以打断焚轮。</p><p>蚀日裁决蓄力时，集中射击胸核可为全队打断。也可前往小地图标出的青色方框，躲在石柱后，直到「已遮蔽」倒计时结束。</p><p>赫曜残血时会召来追日镜。紫带追踪，转红后横移，第二次会预判走位。射中镜心三发，或用星轨命中一次，即可解除这面镜子的剩余攻击。队友也能帮忙。</p>','settings')
-  click('codexGuide',()=>menu.guide())
-}
+export {codex} from './field-manual.js'
 
 export function archive(menu){
   const {archive,endings}=menu.g.opts

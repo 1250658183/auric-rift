@@ -1,3 +1,4 @@
+import {resolveFormation} from './formations.js'
 import {DT,angle,aim,diff,dist,clamp,line,point,moves,xyz} from '../shared/rules.js'
 import {ground,deck} from '../shared/terrain.js'
 import {weak} from '../shared/target.js'
@@ -190,6 +191,7 @@ export function stepThreats(room){
   const echoes=[]
   room.danger=room.danger.filter(h=>{
     h.life-=DT
+    if(h.type==='formation')return resolveFormation(room,h,alive)
     if(h.type==='regional')return resolveRegional(room,h,alive)
     if(h.type==='prism')return stepMirror(room,h,alive)
     if(h.type==='wheel')return rotate(room,h,alive)

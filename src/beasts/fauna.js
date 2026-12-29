@@ -1,27 +1,15 @@
 // The family names are simulation capsules only. Each animal has a separate
 // indexed skin and armature. The glowing eye sits on its own root-space bone.
-import * as T from 'three'
-import {Forge,sides,TAU,black,steel,pale,bronze,bone,gold,fire,sun,white} from './forge.js'
+import {enamel,pupil} from './cast-tools.js'
+import {species as dunes} from './sand-cast.js'
+import {species as tide} from './tide-cast.js'
+import {species as forge} from './forge-cast.js'
+import {species as stellar} from './star-cast.js'
+import {Forge,sides,TAU,black,steel,pale,bronze,bone,gold,fire,sun} from './forge.js'
 const {sin,cos,PI}=Math
-const enamel=(hex,light=0,metal=.38)=>({
-  color:new T.Color(hex).toArray(),tile:1,surface:[.36,metal,.12,light]
-})
 const ember=enamel(0xbe2d18),sand=enamel(0xee8326),iron=enamel(0x283348),slag=enamel(0x531c17)
 const porcelain=enamel(0xe7fff4,.035,.13),sea=enamel(0x008075),foam=enamel(0x22ffd1,1.35),deep=enamel(0x043747)
 const night=enamel(0x211258),quartz=enamel(0x8b54ea,.28),star=enamel(0xd361ff,1.6),blue=enamel(0x4bcbff,1.03)
-function pupil(f,light,r){
-  f.bone('focus')
-  f.orb(black,[0,0,.087],[r*1.24,r*1.24,r*.63],18,9)
-  f.ring(gold,[0,0,0],r*1.18,r*.102,'z',28)
-  f.ring(light,[0,0,-.03],r*.87,r*.12,'z',28)
-  f.orb(light,[0,0,-.018],[r*.69,r*.69,r*.46],18,8)
-  f.orb(white,[0,0,-r*.54],[r*.26,r*.41,r*.124],12,6)
-  for(let i=0;i<8;i++){
-    const a=TAU*i/8
-    f.rod(pale,[cos(a)*r*.92,sin(a)*r*.92,-.046],[cos(a)*r*1.28,sin(a)*r*1.28,-.024],.009,.019,5)
-  }
-}
-
 function sapper(f){
   f.bone('back','base',[0,.54,0])
   f.orb(slag,[0,0,.05],[.4,.33,.7],18,9)
@@ -233,20 +221,25 @@ function oracle(f){
 }
 
 const species={
+  ...dunes,...tide,...forge,...stellar,
   sapper:{family:'hound',height:1.28,radius:2.6,build:sapper},
   conch:{family:'wing',height:1.27,radius:2.36,build:conch},
   smith:{family:'guard',height:2.19,radius:3.48,build:smith},
   oracle:{family:'ray',height:1.22,radius:1.96,build:oracle}
 }
 const factories=new Map()
+// Build shared geometry once on entering its region. Skeletons, material
+// state and animations still belong to the individual spawned actors.
+export function warmFauna(role){
+  if(factories.has(role))return
+  const spec=species[role],forge=new Forge()
+  spec.build(forge)
+  factories.set(role,forge.finish(role,spec.radius,spec.height))
+}
 export function faunaForm(family,role){
   const spec=Object.hasOwn(species,role)&&species[role]
   if(spec?.family!==family)return null
-  if(!factories.has(role)){
-    const forge=new Forge()
-    spec.build(forge)
-    factories.set(role,forge.finish(role,spec.radius,spec.height))
-  }
+  warmFauna(role)
   const actor=factories.get(role)()
   actor.kind=family;actor.fauna=role
   return actor
