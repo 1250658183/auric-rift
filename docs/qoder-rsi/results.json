@@ -1,0 +1,147 @@
+{
+  "hz": 60,
+  "arms": {
+    "ordered": 696,
+    "unordered": 116,
+    "weakSlots": [
+      5,
+      34,
+      52,
+      25
+    ],
+    "examples": [
+      [
+        "000173",
+        [
+          "沉烬",
+          "寒翎",
+          "风墙"
+        ]
+      ],
+      [
+        "000208",
+        [
+          "寒翎",
+          "伏火",
+          "风墙"
+        ]
+      ],
+      [
+        "000209",
+        [
+          "寒翎",
+          "钩弧",
+          "烽灯"
+        ]
+      ]
+    ],
+    "hints": {
+      "风隼": "weak",
+      "熔脉": "weak",
+      "星轨": "weak",
+      "凝曜": "weak",
+      "鸣栅": "weak",
+      "沉烬": "none",
+      "寒翎": "focus",
+      "折镜": "weak",
+      "炬阵": "weak",
+      "回霜": "focus",
+      "伏火": "none",
+      "钩弧": "focus",
+      "蜂巢": "weak",
+      "烽灯": "none",
+      "弦月": "weak",
+      "风墙": "focus",
+      "蚀刻": "weak",
+      "双汐": "weak"
+    },
+    "legendaryPools": 8,
+    "exclusive": [
+      "回霜",
+      "钩弧"
+    ]
+  },
+  "samples": [
+    {
+      "seats": 1,
+      "rooms": {
+        "forge": 24
+      },
+      "openingPrefixes": [
+        "guard/spotter/stalker/sapper/banner/kestrel/jackal"
+      ],
+      "openingOrders": 2,
+      "arrivalTicks": 2087,
+      "firstOffKitTicks": 772.5,
+      "seatCount": 24,
+      "coinsMedian": 38,
+      "shelfCost": [
+        59
+      ],
+      "otherModel": 24,
+      "near": 24,
+      "offKit": 72,
+      "affixed": 41,
+      "hasRareDrop": 4,
+      "canBuyLegendary": 24,
+      "equippedPair": 0,
+      "canBuyAndLinkBoth": 0,
+      "withSalvage": 9,
+      "combos": {
+        "impact": 22,
+        "cancel": 53
+      },
+      "onCancel": {
+        "bothAlive": 13,
+        "dead": 35,
+        "stunned": 5
+      },
+      "sameTick": {
+        "none": 13,
+        "target": 39,
+        "multiple": 1
+      }
+    },
+    {
+      "seats": 4,
+      "rooms": {
+        "forge": 24
+      },
+      "openingPrefixes": [
+        "guard/spotter/stalker/sapper/banner/kestrel/jackal"
+      ],
+      "openingOrders": 3,
+      "arrivalTicks": 2272,
+      "firstOffKitTicks": 915,
+      "seatCount": 96,
+      "coinsMedian": 27.5,
+      "shelfCost": [
+        59
+      ],
+      "otherModel": 96,
+      "near": 92,
+      "offKit": 228,
+      "affixed": 106,
+      "hasRareDrop": 16,
+      "canBuyLegendary": 65,
+      "equippedPair": 0,
+      "canBuyAndLinkBoth": 0,
+      "withSalvage": 15,
+      "combos": {
+        "impact": 80,
+        "cancel": 130
+      },
+      "onCancel": {
+        "dead": 97,
+        "stunned": 18,
+        "bothAlive": 15
+      },
+      "sameTick": {
+        "target": 36,
+        "other": 71,
+        "none": 17,
+        "multiple": 6
+      }
+    }
+  ]
+}
