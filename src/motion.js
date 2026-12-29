@@ -85,7 +85,7 @@ const finite=(value,fallback)=>Number.isFinite(value)?value:fallback
 
 export class Kick{
   constructor(){this.reset()}
-  reset(){this.x=this.y=this.hold=this.age=this.phase=0;this.catalog=-1;this.rate=10}
+  reset(){this.x=this.y=this.hold=this.sideHold=this.age=this.phase=0;this.catalog=-1;this.rate=10}
   // Caller deduplicates predicted/confirmed rounds before calling once per
   // accepted shot. Slot and shot serial are NOT catalog IDs or rhythm indices.
   fire(p,g=equippedGun(p),alt=false){
@@ -104,19 +104,23 @@ export class Kick{
     this.x=clamp(this.x+x,Math.min(-capX,this.x),Math.max(capX,this.x))
     this.phase++
     if(this.phase>=5+rhythm.length)this.phase=5
-    this.hold=Math.max(this.hold,clamp(period*.6,.12,.32))
+    const hold=clamp(period*.6,.12,.32)
+    this.hold=Math.max(this.hold,hold)
+    this.sideHold=Math.max(this.sideHold,hold)
   }
   // Consume opposing input from credit, while transferring the same amount
   // back to base aim: (base + delta + credit) + (offset - credit) is exactly
   // the user's requested net delta. Recovery cannot double that compensation.
   compensate(x,y){
     const delta={x:finite(x,0),y:finite(y,0)}
-    let consumed=false
     for(const k of ['x','y'])if(delta[k]*this[k]<0){
       const credit=Math.sign(this[k])*Math.min(Math.abs(delta[k]),Math.abs(this[k]))
-      this[k]-=credit;delta[k]+=credit;consumed=true
+      this[k]-=credit;delta[k]+=credit
+      // Tiny horizontal tracking corrections cannot keep vertical recoil
+      // suspended indefinitely, or vice versa.
+      const key=k==='x'?'sideHold':'hold'
+      this[key]=Math.max(this[key],.12)
     }
-    if(consumed)this.hold=Math.max(this.hold,.12)
     return delta
   }
   update(dt){
@@ -124,7 +128,26 @@ export class Kick{
     this.age+=dt
     const elapsed=Math.max(0,dt-this.hold)
     this.hold=Math.max(0,this.hold-dt)
-    const damp=Math.exp(-this.rate*elapsed)
-    this.x*=damp;this.y*=damp
+    const lateral=Math.max(0,dt-this.sideHold)
+    this.sideHold=Math.max(0,this.sideHold-dt)
+    this.x*=Math.exp(-this.rate*lateral)
+    this.y*=Math.exp(-this.rate*elapsed)
   }
+}
+
+// Visual-only body motion. Keep the shot ray, collision capsule, and
+// network correction independent from this local displacement. A short
+// step eases under the camera while jumps and pad arcs remain unfiltered.
+export function footing(p,last,dt){
+  const grounded=!!p.hp&&!p.air
+  const rise=grounded&&last?.grounded?p.y-last.y:0
+  const step=grounded&&Math.abs(rise)<=.34?
+    clamp((last?.step??0)+rise,-.28,.28)*Math.exp(-dt*21):0
+  const landing=grounded&&p.land>0
+  const power=landing?(last?.landing?last.power:clamp(-(last?.vy??-9)/10,.45,1.35)):0
+  const u=landing?clamp(1-p.land/.22,0,1):0
+  // Compression peaks around 40 ms, followed by a smaller rebound.
+  const dip=.139*power*Math.sin(u*Math.PI*2)*Math.exp(-u*2.72)
+  const wall=p.wallKick>1?Math.sin((12-p.wallKick)/11*Math.PI):0
+  return {y:p.y,vy:p.vy,grounded,step,power,landing,drop:step+dip,wall}
 }

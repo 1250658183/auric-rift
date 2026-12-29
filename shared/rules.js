@@ -5,7 +5,7 @@ import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,is
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=22
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=23
 // Two unique, stackable inscriptions per weapon. Each area clear offers
 // one remaining inscription per gun, independently of the blessing.
 export const runes=[
@@ -71,7 +71,7 @@ export const diff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
 export const cap=gearCap
 export const loadTime=(p,empty=!p.ammo?.[p.gun])=>gearReload(p)*(empty?1:.82)*(p.mods[build.shockReload]?buildTuning.shockReloadTime:1)/(1+.25*p.mods[2])*(p.mods[build.recovery]?buildTuning.recoveryLoad:1)
 export const shotTime=(p,alt=false)=>(alt?equippedGun(p).alt.period:equippedGun(p).period)/(1+.2*p.mods[2])*(p.mods[build.heavy]?buildTuning.heavyShot:1)
-export function cancelTrigger(p){p.charging=false;p.weaponCharge=0;p.weaponHeld=false;p.triggerGap=0}
+export function cancelTrigger(p){p.charging=false;p.weaponCharge=0;p.weaponHeld=false;p.triggerGap=0;p.beamLink=null}
 export const skillCD=p=>heroes[p.hero].cd*.72**p.mods[6]*(p.mods[build.lightframe]?buildTuning.lightframeSkill:1)*(p.mods[build.tempo]?buildTuning.tempoSkill:1)
 export const lifeMax=p=>Math.round((heroes[p.hero].life+45*p.mods[11])*(p.mods[build.lightframe]?buildTuning.lightframeLife:1)*(p.mods[build.hawkeye]?buildTuning.hawkeyeLife:1))
 export const shieldMax=p=>Math.round((heroes[p.hero].shield+42*p.mods[5])*(p.mods[build.overdrive]?buildTuning.overdriveShield:1)*(p.mods[build.pyre]?buildTuning.pyreShield:1)*(p.mods[build.blood]?buildTuning.bloodShield:1))
@@ -155,9 +155,9 @@ export function slide(p,map,dx,dz,r,foot=p.y,step=false){
   return raised
 }
 export function place(p,map,slot=0){
-  Object.assign(p,{x:[0,-2.2,2.2,4.4][slot],z:map.d-5,y:0,yaw:0,pitch:0,vx:0,vy:0,vz:0,dash:0,boost:0,dashMode:0,dx:0,dz:0,coyote:.09,buffer:0,air:false,land:0,
+  Object.assign(p,{x:[0,-2.2,2.2,4.4][slot],z:map.d-5,y:0,yaw:0,pitch:0,vx:0,vy:0,vz:0,dash:0,boost:0,dashMode:0,dx:0,dz:0,coyote:.09,buffer:0,air:false,land:0,wallKick:0,
     flight:0,padCD:0,glide:0,
-    reload:0,swap:0,refire:0,skill:0,ads:false,flash:0,inv:1.6,hide:0,over:0,down:0,revive:0,healWait:0,focus:0,charge:0})
+    reload:0,reloadFromEmpty:false,vent:0,venting:false,heatRest:0,edge:0,swap:0,refire:0,skill:0,ads:false,flash:0,inv:1.6,hide:0,over:0,down:0,revive:0,healWait:0,focus:0,charge:0})
   p.y=ground(map,p.x,p.z)
   p.hp=lifeMax(p);p.sh=shieldMax(p)
   p.ammo=[0,1,2].map(j=>cap(p,j));p.ammoRescue=[0,0,0];p.backgroundReload=[0,0,0];p.backgroundSpan=[0,0,0];cancelTrigger(p)
@@ -192,6 +192,62 @@ function dashVelocity(p,x,z,dt){
   const co=Math.cos(turn),si=Math.sin(turn)
   return [(p.dx*co-p.dz*si)*LEGACY_DASH_SPEED*curve,(p.dx*si+p.dz*co)*LEGACY_DASH_SPEED*curve]
 }
+// Return the closest supporting face, never an invisible map edge, a
+// low step, or a diagonal outside the physical masonry. Public, so the
+// client hint uses exactly the same eligibility test as the simulation.
+export function wallContact(p,map){
+  if(!p.hp||!p.air||p.flight||p.wallKick||p.boost||p.coyote||p.vy>5.6||p.vy< -11)return
+  if(p.y-deck(map,p.x,p.z,p.y,RADIUS)<.38)return
+  const bridge=map.bridge
+  // Stay clear of the underpass on the whole ascending part of the arc.
+  if(bridge&&p.y<bridge.y&&Math.abs(p.x-bridge.x)<bridge.w+4&&
+    p.z>bridge.lo-4&&p.z<bridge.hi+4&&p.y+EYE+1.25>=bridge.y-.46)return
+  let closest=.225,face
+  for(const b of map.blocks){
+    if((b.top??b.h)<p.y+.65||(b.base??0)>p.y+.3||b.type==='palm')continue
+    const x=p.x-b.x,z=p.z-b.z
+    const dx=Math.abs(x)-b.w,dz=Math.abs(z)-b.d
+    if(dx>=RADIUS-.001&&dx-RADIUS<closest&&dz<=0){
+      closest=dx-RADIUS;face={x:Math.sign(x),z:0}
+    }else if(dz>=RADIUS-.001&&dz-RADIUS<closest&&dx<=0){
+      closest=dz-RADIUS;face={x:0,z:Math.sign(z)}
+    }
+  }
+  return face
+}
+
+function rebound(p,n,x,z,speed){
+  // Steer along the wall with the stick. Releasing it keeps the tangential
+  // component of the approach. Project onto a single bounded launch speed.
+  const tangent=Math.hypot(x,z)>.12?n.x*z-n.z*x:(n.x*p.vz-n.z*p.vx)/speed
+  const arc=clamp(tangent,-1,1)*.97,normal=Math.cos(arc),along=Math.sin(arc)
+  const launch=Math.min(12.5,speed*1.68)
+  p.vx=(n.x*normal-n.z*along)*launch
+  p.vz=(n.z*normal+n.x*along)*launch
+  p.vy=6.6;p.buffer=0;p.wallKick=12
+}
+
+// Redirect carry rather than deleting it on the first strafe input.
+// Blend the turn in at the edges. A binary dot-product test at 90°
+// produces very different paths after rounding a snapshot to four decimals.
+function airControl(p,x,z,s,dt){
+  const resistance=p.wallKick>1?2.5+(12-p.wallKick)*.62:10.6
+  const response=1-Math.exp(-dt*resistance)
+  const vx=p.vx,vz=p.vz
+  p.vx=mix(vx,x*s,response);p.vz=mix(vz,z*s,response)
+  if(p.boost||p.ads||p.wallKick>1)return
+  const speed=Math.hypot(vx,vz),thrust=Math.hypot(x,z)
+  if(speed<=s||thrust<=.55)return
+  const dot=vx*x+vz*z
+  const steer=clamp((speed-s)*2,0,1)*clamp((thrust-.55)*4,0,1)*clamp(1+dot/(speed*thrust)*4,0,1)
+  if(!steer)return
+  const turn=clamp(Math.atan2(vx*z-vz*x,dot),-dt*8,dt*8)
+  const co=Math.cos(turn),si=Math.sin(turn)
+  const ratio=mix(1,s*thrust/speed,response)
+  p.vx=mix(p.vx,(vx*co-vz*si)*ratio,steer)
+  p.vz=mix(p.vz,(vx*si+vz*co)*ratio,steer)
+}
+
 // Integrate local velocity rather than interpolating the player's actual view.
 // Action booleans are edges, so replaying unacknowledged inputs is deterministic.
 export function motor(p,c,map,dt=DT){
@@ -213,6 +269,9 @@ export function motor(p,c,map,dt=DT){
     if(p.mods[build.momentum])p.ammo[p.gun]=Math.min(cap(p),p.ammo[p.gun]+Math.ceil(cap(p)*buildTuning.momentumAmmo))
   }
   let carried=false
+  // Integer remaining ticks survive snapshot rounding. 1 means spent
+  // until the next landing. Only a fresh jump edge can spend the kick.
+  p.wallKick=p.air&&p.wallKick?Math.max(1,p.wallKick-1):0
   p.buffer=p.flight?0:c.jump?.115:Math.max(0,p.buffer-dt)
   p.coyote=p.air?Math.max(0,p.coyote-dt):.095
   if(p.buffer&&p.coyote){
@@ -232,6 +291,9 @@ export function motor(p,c,map,dt=DT){
       }
     }
     p.air=true;p.coyote=p.buffer=0
+  }else if(c.jump){
+    const normal=wallContact(p,map)
+    if(normal){rebound(p,normal,x,z,h.speed);carried=true}
   }
   const s=h.speed*(p.ads?.72:1)
   let vx,vz
@@ -245,8 +307,18 @@ export function motor(p,c,map,dt=DT){
     vz=(p.glide?p.vz:0)+(q.z-p.z-p.vz*t)*k+(p.boost?p.dz*5.3:z*1.67)
     p.glide=Math.max(0,p.glide-1)
   }else{
-    const response=carried?0:1-Math.exp(-dt*(p.air?10.6:len?32:38))
-    p.vx=mix(p.vx,x*s,response);p.vz=mix(p.vz,z*s,response)
+    if(!carried){
+      if(p.air)airControl(p,x,z,s,dt)
+      else{
+        // Packet loss also feeds IDLE to the authority. Only a real
+        // release or opposite command should engage hard braking.
+        const brake=len?clamp(-(p.vx*x+p.vz*z)/s*2,0,1):1
+        const rate=c===IDLE?38:mix(32,58,brake)
+        const response=1-Math.exp(-dt*rate)
+        p.vx=mix(p.vx,x*s,response);p.vz=mix(p.vz,z*s,response)
+        if(c!==IDLE&&!len&&Math.abs(p.vx)+Math.abs(p.vz)<.07)p.vx=p.vz=0
+      }
+    }
     if(p.boost)[vx,vz]=dashVelocity(p,x,z,dt)
     else{vx=p.vx;vz=p.vz}
   }
@@ -261,10 +333,13 @@ export function motor(p,c,map,dt=DT){
       p.flight=0;p.glide=0;p.padCD=.6;p.boost=p.dashMode=0;p.vx=x*s;p.vz=z*s
     }
     if(p.vy< -4)p.land=.22
-    p.vy=0;p.y=floor
+    p.vy=0;p.y=floor;p.wallKick=0
   }
 }
 export const FIRE=1,RELOAD=2,SWAP=4,ALT=8,RELOADED=16
+// Each shell seats independently. Only the final one completes the magazine
+// for reload relics. A supply-linked swap transfers the full outstanding time.
+const shellSpan=p=>loadTime(p,false)*1.2/equippedGun(p).mag
 export function cycle(p,c,dt=DT,accept=()=>true){
   let flags=0
   p.ammoRescue??=[0,0,0];p.backgroundReload??=[0,0,0];p.backgroundSpan??=[0,0,0]
@@ -288,24 +363,52 @@ export function cycle(p,c,dt=DT,accept=()=>true){
   if(isSlot(c.gun)&&c.gun!==p.gun&&!p.swap){
     const from=p.gun
     if(resonanceMate(p,'reload',from)===c.gun&&p.ammo[from]<cap(p,from)&&!p.backgroundReload[from]){
-      const span=p.reload||loadTime(p)
-      p.backgroundReload[from]=span;p.backgroundSpan[from]=p.reload?p.reloadSpan:span
+      const remaining=equippedGun(p).primary==='scatter'?shellSpan(p)*(cap(p,from)-p.ammo[from]-1):0
+      const span=p.reload?p.reload+remaining:loadTime(p)
+      p.backgroundReload[from]=span;p.backgroundSpan[from]=p.reload?p.reloadSpan+remaining:span
     }
     p.swap=.225;p.reload=p.reloadSpan=0;p.gun=c.gun;p.refire=Math.max(.176,p.refire)
     p.focus=0;p.ads=false;cancelTrigger(p)
     flags|=SWAP
   }
+  const g=equippedGun(p),scatter=g.primary==='scatter',beam=g.primary==='tether'
+  if(!p.reload||p.swap)p.reloadFromEmpty=false
+  if(!p.reload||p.swap||!beam)p.venting=false
+  if(!beam||p.swap)p.vent=p.heatRest=0
+  else if(p.vent)p.vent=Math.max(0,p.vent-dt)
+  if(g.primary!=='return'||p.swap)p.edge=0
   if(p.backgroundReload[p.gun]){
     p.reload=p.backgroundReload[p.gun];p.reloadSpan=p.backgroundSpan[p.gun]
   }else if(p.reload){
     p.reload=Math.max(0,p.reload-dt)
-    if(!p.reload){p.ammo[p.gun]=cap(p);p.reloadSpan=0;flags|=RELOADED}
+    if(!p.reload){
+      if(scatter&&++p.ammo[p.gun]<cap(p)){
+        p.reloadSpan=p.reload=shellSpan(p);flags|=RELOAD
+      }else{
+        if(beam&&p.venting)p.vent=2.4
+        p.venting=p.reloadFromEmpty=false
+        p.ammo[p.gun]=cap(p);p.reloadSpan=0;flags|=RELOADED
+      }
+    }
+    if(scatter&&p.ammo[p.gun]&&p.refire<=.00006&&(c.fire||c.alt&&gearAltAmmo(p)<=p.ammo[p.gun])){
+      p.reload=p.reloadSpan=0;p.reloadFromEmpty=false;flags&=~RELOAD
+    }
   }
   if(flags&RELOADED&&p.mods[build.recovery])p.sh=Math.min(shieldMax(p),p.sh+buildTuning.recoveryShield)
   if(p.reload||p.swap)return flags
-  const g=equippedGun(p),ammo=p.ammo[p.gun],charged=g.primary==='charge'
+  if(beam){
+    // Store charge left in ammo so supply and exhaustion effects keep working.
+    if(c.fire||c.alt||c.reload||p.refire>0||!p.ammo[p.gun]||p.ammo[p.gun]>=cap(p))p.heatRest=0
+    else if((p.heatRest=(p.heatRest||0)+dt)>=.42){
+      p.ammo[p.gun]++;p.heatRest-=.42
+    }
+  }
+  const ammo=p.ammo[p.gun],charged=g.primary==='charge'
   if((c.reload||ammo===0&&p.refire<=.06)&&ammo<cap(p)){
-    p.reloadSpan=p.reload=loadTime(p);p.ads=false;cancelTrigger(p)
+    p.reloadFromEmpty=ammo===0
+    p.venting=beam&&!!c.reload&&ammo>0&&ammo<=2
+    p.reloadSpan=p.reload=scatter?shellSpan(p):loadTime(p)*(p.venting?.6:1)
+    p.ads=false;cancelTrigger(p)
     return flags|RELOAD
   }
   // Silence may be a dropped frame, never a release-to-fire edge.
