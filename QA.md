@@ -1,5 +1,33 @@
 # 《鎏沙裂境》验证记录
 
+## 2026 年 12 月 29 日 · 0.24.0
+
+与 `d693750` 对照。协议 31，精英蓄力快照兼容性增加可选的落点坐标。真人复测可用 [试玩单](docs/qoder-rsi/playtest.md)。以下仅为自动化与回环证据。
+
+- 全量回归 1,400 项通过，未跳过。独立回环服务器先复现加载屏障内旧准备状态误继承，再验证重连准备、房主转移、战斗中加入、离线保留与主动让位。浏览器模拟单人首次开始指令丢失、握手无响应、引擎下载延迟及 WebGL 上下文丢失。桌面和触控结算页核对剧情、三次投票、结局与重开。
+- 重力井推离精英首招时，原弧外和实际弧外的目标均应无伤，交集内伤害保留。输入专项覆盖后台、鼠标丢失松键和多指取消，保留已经完成的独立操作。
+- 场景按同一地图和画质交替构建，分别预热后各测四次。四区构建耗时中位数约为 185 → 149、182 → 154、130 → 112、114 → 102 毫秒。只计 Node 端场景创建，同期负载影响较大。四图顶点与索引一致。切图数据无法解释此前战斗中的偶发长帧。
+- 主线种子 42 至 48 按[原配队](docs/qoder-rsi/realms.md)重放，单人合击 266 次、多人 322 次、精英实际出手 261/784，均与前版相同。水庭、锻炉、圣坛指定组合分别预警 47、14、10 次，生效 15、5、1 次。圣坛被击杀取消 7 次，失去视线和眩晕各 1 次。另在独立副本测试四种调度，24 局未见足够收益，未进入本版。
+- 独立种子 49 至 51 各跑单人普通与改造，前后各 6 局全通，精英 38/84，合击 104 次。视线、搭档存活和取消原因由离线脚本统计。首次起手帧末的视线只能辅助定位，不能据此断定未发起合击的原因。
+
+在已安装依赖的干净工作树执行下列命令。浏览器测试按需要指定 `CHROME_BIN`。恢复专项只允许连接本机回环实例。
+
+```sh
+npm run build
+CINEMA_GPU_TEST=1 node --test --test-concurrency=2 tests/*.test.js
+node tests/pressure.js
+node tests/chronicle-browser.js
+TOUCH=1 node tests/chronicle-browser.js
+# 启动独立回环实例后，在另一终端复核
+export GAME_URL=http://127.0.0.1:18430/rift/
+node tests/recovery-browser.js
+node tests/first-load.js
+PARTY=4 node tests/browser.js
+TOUCH=1 node tests/browser.js
+HUNT=both STAR_CACHE=1 FORKS=1 FULL=1 node tests/online.js
+CHRONICLES=1 FORKS=1 FULL=1 node tests/online.js
+```
+
 ## 2026 年 12 月 29 日 · 0.20.0-rc.1
 
 [一枪两路复测](docs/qoder-rsi/expedition-forks.md)覆盖普通营地、36 种改造、跨图与重开、首屏预算以及 D 版实机反馈。盲评已按本轮决定取消，识别率和偏好不作推断。

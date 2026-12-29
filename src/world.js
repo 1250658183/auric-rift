@@ -34,7 +34,7 @@ export function createWorld(index,high=true){
     const p=batch.coords
     for(let k=start;k<p.length;k+=3)p[k+1]+=ground(map,p[k],p[k+2])
   }
-  const architecture=new Masonry(),far=new Masonry()
+  const architecture=new Masonry({packed:true}),far=new Masonry({packed:true})
   skyline(far,architecture,index,map,dice(7217+index))
   align(architecture)
   const horizon=far.coords.length
@@ -62,7 +62,7 @@ export function createWorld(index,high=true){
   const name=map.points[1].name
   casting(shell.mesh(context.skin,name+' · architecture',true))
   if(fine.coords.length)detail.add(fine.mesh(context.skin,name+' · ornaments',false,true))
-  const greens=new Masonry(),fragments=new Masonry()
+  const greens=new Masonry({packed:true}),fragments=new Masonry({packed:true})
   greenery(greens,fragments,index,map,dice(315+index))
   align(greens);align(fragments)
   if(greens.coords.length)casting(greens.mesh(context.skin,'Date palms and arid gardens',true))

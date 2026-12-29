@@ -77,6 +77,12 @@ input:focus{border-color:var(--sand)}
 #code{font:bold 26px monospace;letter-spacing:.24em;text-indent:.24em;text-transform:uppercase}
 #code::placeholder{letter-spacing:.09em;font:16px system-ui}
 #inviteURL{font:13px monospace;color:var(--blue)}
+.runInfo{border-top:var(--border);margin-top:13px;color:var(--muted);font-size:14px}
+.runInfo summary{padding:12px;cursor:pointer}
+.runInfo summary:hover,.runInfo[open] summary{color:var(--sand)}
+.runInfo textarea{display:block;width:100%;background:#071423b0;color:var(--paper);border:var(--border);font:13px/1.6 system-ui,sans-serif;padding:8px;resize:none;user-select:text;-webkit-user-select:text;touch-action:pan-y}
+.runInfo div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px}
+.runInfo button{min-height:44px;color:var(--sand);padding:0 6px}
 .action{margin-top:20px;width:100%;min-height:51px}
 .plain{font-size:15px;color:#c2d0d5;justify-self:center;padding:10px 0}
 .exit{width:100%;margin:14px auto 0}

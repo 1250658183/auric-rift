@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
 import {stepEnemy,stepThreats} from '../server/ai.js'
 import {harm} from '../server/arsenal.js'
+import {impulse} from '../server/weapon-actions.js'
 import {angle,DT,moves,point} from '../shared/rules.js'
 import {inFormation} from '../shared/factions.js'
 
@@ -57,6 +58,33 @@ for(const [kind,d,action] of [['guard',10.6,'slash'],['hound',11.6,'pounce']]){
       if(approach==='stand')assert.ok(p.hp+p.sh<total)
     }
   })
+  test(kind+' gravity pull cannot extend the first warning or leave a phantom strike behind',()=>{
+    const [outside,inside]=kind==='guard'?[3.8,2.5]:[2.8,1.6]
+    for(const [sign,strafe,hit] of [[1,outside,false],[-1,inside,false],[1,0,true]]){
+      const {r,p,spawn,tick}=arena(),e=spawn(kind,0,-d,true)
+      const total=p.hp+p.sh
+      tick()
+      const end=e.z+e.lunge,source={x:4.4*sign,y:.45,z:e.z}
+      const warning=()=>r.snapshot().mobs.find(m=>m.id===e.id).lockedEnd
+      const lock={...warning()}
+      assert.ok(Math.abs(lock.x)<1e-6&&Math.abs(lock.z-end)<1e-6)
+      // A planted well applies the actual weapon impulse for its last .35s.
+      for(let i=0;i<100&&(e.phase==='wind'||e.phase==='strike');i++){
+        if(e.phase==='wind'&&e.duration*(1-e.progress)<=.35)impulse(r,e,source,-10*DT)
+        p.x=Math.min(strafe,p.x+DT*6)
+        tick()
+        if(e.phase==='wind')assert.deepEqual(warning(),lock)
+      }
+      assert.equal(warning(),undefined)
+      assert.ok(Math.abs(e.x)>1)
+      const original=Math.hypot(p.x,p.z-end)<=moves[action].r
+      const actual=Math.hypot(p.x-e.x,p.z-e.z)<=moves[action].r
+      assert.equal(original,hit||sign<0)
+      assert.equal(actual,hit||sign>0)
+      assert.equal(p.hp+p.sh<total,hit)
+    }
+  })
+
   test(kind+' long opener yields to cover, rescue, original waves, hunts, bosses and deck transitions',()=>{
     for(const why of ['solid','curb','deck','down','flight','inv','teaching','hunt','boss','used','ordinary','far']){
       const {r,p,spawn,tick}=arena(),e=spawn(kind,0,why==='far'?-13:-d,why!=='ordinary')

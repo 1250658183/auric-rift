@@ -15,10 +15,13 @@ export class Controls{
       if(e.code==='Tab')game.opts.map=false
     })
     addEventListener('contextmenu',e=>e.preventDefault())
-    addEventListener('blur',()=>{
+    const interrupt=()=>{
       this.reset()
       if(game.active()&&game.state.solo)game.pause()
-    })
+    }
+    addEventListener('blur',interrupt)
+    addEventListener('pagehide',interrupt)
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()})
     addEventListener('wheel',e=>{
       if(!game.active()||performance.now()<(this.scroll||0))return
       this.scroll=performance.now()+135
@@ -36,6 +39,16 @@ export class Controls{
     })
     document.addEventListener('pointerlockerror',()=>this.failed=true)
     document.addEventListener('mousemove',e=>{
+      // A drag can return from outside the viewport without delivering mouseup.
+      // Cancel the missing button without releasing a charged shot.
+      if(this.drag&&!this.locked&&Number.isInteger(e.buttons)){
+        if(this.held.fire&&!(e.buttons&1)){this.held.fire=false;delete this.tap.fire}
+        if(this.adsDown&&!(e.buttons&2)){
+          this.adsDown=false
+          if(game.opts.adsMode!=='toggle')this.held.ads=false
+        }
+        this.drag=!!(this.held.fire||this.adsDown)
+      }
       if((this.locked||this.drag)&&game.active())this.look(e.movementX,e.movementY)
     })
     document.addEventListener('mousedown',e=>{
@@ -63,15 +76,15 @@ export class Controls{
       const key=e.target.closest('[data-key]')?.dataset.key||
         (e.target.closest('#stick')?'move':e.clientX>innerWidth-120&&e.clientY<130?'Tab':'look')
       if(key==='use'&&game.interactLoot()){e.preventDefault();return}
+      try{play.setPointerCapture(e.pointerId)}catch{return}
       const firing=key==='fire'&&[...this.touches.values()].some(p=>p.key==='fire')
       this.touches.set(e.pointerId,{key,x:e.clientX,y:e.clientY,time:e.timeStamp,adsHold:key==='ads'&&game.opts.touchAdsMode==='hold'})
-      play.setPointerCapture(e.pointerId)
       if(key==='Tab')game.opts.map=true
       if(key==='mark')this.mark()
       else if(key==='swap')game.gun=(game.gun+1)%3
       else if(key==='ads')this.held.ads=game.opts.touchAdsMode==='hold'?true:!this.held.ads
       else if(key==='fire'){this.held.fire=true;if(!firing)this.tap.fire=true}
-      else this.held[key]=this.tap[key]=true
+      else{this.held[key]=true;this.tap[key]??='touch'}
     })
     play.addEventListener('pointermove',e=>{
       const p=this.touches.get(e.pointerId)
@@ -94,8 +107,15 @@ export class Controls{
           if(e.type==='pointerup')this.tap.release=true
           else delete this.tap.fire
         }
-      }else if(p.key!=='ads')this.held[p.key]=false
-      if(p.key==='Tab')game.opts.map=false
+      }else if(p.key!=='ads'){
+        const held=this.held[p.key]=[...this.touches.values()].some(t=>t.key===p.key)
+        // A keyboard press or an already completed tap survives another finger's cancellation.
+        if(this.tap[p.key]==='touch'){
+          if(e.type==='pointerup')this.tap[p.key]=true
+          else if(!held)delete this.tap[p.key]
+        }
+        if(p.key==='Tab')game.opts.map=held
+      }
       if(p.key==='move'){this.x=this.y=0;document.querySelector('#stick i').style.transform=''}
       if(p.adsHold)this.held.ads=[...this.touches.values()].some(t=>t.adsHold)
     }

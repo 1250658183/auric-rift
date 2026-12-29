@@ -115,6 +115,34 @@ function bazaar(rows){
     maxQuiet:Math.max(...rows.map(r=>r.quiet)),beats:totals(rows.map(r=>r.beats)),focusTicks:sum(rows,'focusTicks')}
 }
 
+// Older samples retain outcomes but lack event IDs and cancellation reasons.
+// The director queues the caller first. Compare ticks on the encounter clock.
+function pairStats(entries){
+  const casts=entries.flatMap(d=>{
+    if(!d.casts)return d.links.map(outcome=>({outcome}))
+    assert.equal(d.links.length,d.casts.length)
+    for(const c of d.casts){
+      const ids=d.members.filter(m=>m.pair===c.pair).map(m=>m.id)
+      assert.ok(c.owner!==c.partner&&ids.includes(c.owner)&&ids.includes(c.partner),'unrelated pair')
+    }
+    return d.casts
+  })
+  const cancelled=casts.filter(c=>c.outcome==='cancel')
+  const complete=entries.filter(d=>d.members.length===2)
+  const missed=complete.filter(d=>!d.links.length)
+  const silent=count(missed,({members:[a]})=>a.wind==null)
+  const together=missed.filter(({members:[a,b]})=>a.wind!=null&&(b.death==null||b.spawn+b.death>a.spawn+a.wind))
+  const views=together.map(d=>d.members[0].view).filter(Boolean)
+  return {pairs:complete.length,fired:count(entries,d=>d.members.some(m=>m.release!=null)),
+    noLeadWind:silent,mateLostByWind:missed.length-silent-together.length,unlinkedWithMate:together.length,
+    view:views.length?{sample:views.length,flight:count(views,v=>v.flight),incoming:count(views,v=>v.incoming>0),
+      far:count(views,v=>v.gap>20),pairBlocked:count(views,v=>v.pairVisible===false),
+      targetBlocked:count(views,v=>v.targetVisible===false)}:undefined,
+    linked:count(entries,d=>d.links.length),links:casts.length,
+    impacts:count(casts,c=>c.outcome==='impact'),cancels:cancelled.length,
+    reasons:totals(cancelled.map(c=>({[c.reason??'unknown']:1})))}
+}
+
 function realms(runs){
   const hz=runs[0].hz
   assert.ok(runs.every(r=>r.hz===hz))
@@ -149,7 +177,7 @@ function realms(runs){
   for(const i of new Set(sites.map(z=>z.zone))){
     const entries=sites.filter(z=>z.zone===i).map(z=>z.district)
     for(const layout of new Set(entries.map(d=>d.layout))){
-      const encounters=entries.filter(d=>d.layout===layout),links=encounters.flatMap(d=>d.links)
+      const encounters=entries.filter(d=>d.layout===layout)
       const members=encounters.flatMap(d=>d.members)
       const first=encounters.map(d=>Math.min(...d.members.map(e=>e.spawn+e.release).filter(Number.isFinite)))
       // Both fighters' times are relative to their own spawn. Restore the
@@ -161,11 +189,10 @@ function realms(runs){
         return {[a===b?'sameTick':d.members[a<b?0:1].role]:1}
       }))
       console.log('site1-'+i,layout??'ordinary',JSON.stringify({visits:encounters.length,
-        pairs:count(encounters,d=>d.members.length===2),roles:[...new Set(members.map(m=>m.role))],
-        wind:count(members,m=>m.wind!=null),fired:count(encounters,d=>d.members.some(m=>m.release!=null)),
+        roles:[...new Set(members.map(m=>m.role))],wind:count(members,m=>m.wind!=null),
         firstSec:medianSec(first.filter(Number.isFinite)),killedFirst,
         firedBeforeLoss:count(pairs,d=>d.members.some(m=>m.spawn+m.release<Math.min(...death(d)))),
-        links:links.length,impacts:count(links,v=>v==='impact'),cancels:count(links,v=>v==='cancel'),
+        ...pairStats(encounters),
         hurt:sum(encounters,'hurt'),downs:sum(encounters,'downs'),medianSec:median(encounters.map(d=>d.cleared))}))
     }
   }

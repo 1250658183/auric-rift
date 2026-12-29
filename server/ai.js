@@ -107,6 +107,9 @@ export function prepare(e,p,action,room,committed=0){
   }
   const reach=({pounce:7.68,slash:5.15,leap:moves.leap.range,rush:19.12})[action]||0
   e.lunge=committed||clamp(dist(p,e)-(e.kind==='titan'?2.51:.86),0,reach)
+  // A gravity well can shift a body during wind-up. Preserve the original
+  // arc too, so displacing an elite can spoil a strike but never extend it.
+  e.lockedEnd=committed?{x:e.x+Math.sin(e.yaw)*committed,z:e.z-Math.cos(e.yaw)*committed}:undefined
   formationWind(room,e,p)
   regionalWind(room,e,p)
   roleWind(room,e)
@@ -167,6 +170,7 @@ function attack(e,p,room){
   for(const q of room.alive){
     if(q.hide||dist(e,q)>m.r||Math.abs(diff(e.yaw,angle(e,q)))>m.arc)continue
     if(q.y-e.base>(e.kind==='titan'?5.2:2.7))continue
+    if(e.lockedEnd&&(dist(e.lockedEnd,q)>m.r||Math.abs(diff(e.yaw,angle(e.lockedEnd,q)))>m.arc))continue
     if(e.committed&&(Math.abs(q.y-e.base)>2.7||onBridge(room.map,q.x,q.z,q.y,.37)!==onBridge(room.map,e.x,e.z,e.base)))continue
     if((a==='slam'||a==='pounce')&&q.y-deck(room.map,q.x,q.z,q.y,.37)>1.05)continue
     if(!line(point(e,e.kind==='titan'?2.1:1.03),point(q,1.15),room.map))continue

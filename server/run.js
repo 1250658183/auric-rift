@@ -749,7 +749,7 @@ export class Run{
         beam:e.phase==='wind'&&e.action==='lance'?e.beam:undefined,
         landing:e.phase==='wind'||!e.contact?e.landing:undefined,
         disruption:channeling(e)?(e.stress||0)/eclipseLimit(e):forging(e)?(e.stress||0)/wheelLimit(e):undefined,
-        committed:e.phase==='wind'&&e.committed||undefined,
+        committed:e.phase==='wind'&&e.committed||undefined,lockedEnd:e.phase==='wind'?e.lockedEnd:undefined,
         duration:e.duration,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined,watch:e.watch,exposed:e.exposed})),
       traces:weaponTraces(this),shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
   }

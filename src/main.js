@@ -74,7 +74,7 @@ class Game{
       if(now-checked>8000)stalled=now
       checked=now
       if(this.online){
-        if(now-Math.max(this.received,stalled)>16000)this.ws.close()
+        if(now-Math.max(this.received,stalled)>16000)this.drop(this.ws)
         else this.send({type:'ping',t:now})
       }
     },4000)
@@ -82,8 +82,12 @@ class Game{
     addEventListener('resize',()=>this.view?.resize(this.opts))
     $('scene').addEventListener('webglcontextlost',e=>{
       e.preventDefault()
-      if(this.active())this.pause()
-      toast('图形上下文丢失，恢复后会自动重连',9000)
+      if(this.graphicsLost)return
+      if(this.active()&&this.state.solo)this.send({type:'pause',pause:true})
+      this.delivery.clear()
+      this.graphicsLost=true
+      this.waiting=null
+      this.menu.graphicsLost()
     })
     $('scene').addEventListener('webglcontextrestored',()=>location.reload())
     requestAnimationFrame(t=>this.frame(t))
@@ -91,7 +95,7 @@ class Game{
   }
   get map(){return this.menu.panels.maps[this.state.zone]}
   get host(){return this.id===this.state?.host}
-  active(){return this.online&&(this.state?.phase==='play'||this.state?.phase==='forge'&&this.me?.choice===null)&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
+  active(){return this.online&&!this.busy&&!this.graphicsLost&&(this.state?.phase==='play'||this.state?.phase==='forge'&&this.me?.choice===null)&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
   save(){store(storageKey,{...this.opts,map:false});this.audio.sync()}
   interactLoot(action='take'){
     if(!this.active()||!this.me.hp||rescueTarget(this.me,this.state.players,this.map))return false
@@ -125,13 +129,18 @@ class Game{
     this.waiting=s
     if(pending)return
     if(this.menu.mode!=='loading')this.menu.loading()
+    // Keep the request alive on a slow connection. Offer a way out even
+    // when a stalled module never resolves or rejects.
+    const socket=this.ws,seat=this.token
+    const currentSeat=()=>this.waiting&&this.ws===socket&&this.token===seat&&!this.graphicsLost
+    const timer=setTimeout(()=>{if(currentSeat())this.menu.loadFailed(true)},18000)
     let engine
     try{engine=await this.preload()}
     catch{
-      if(this.waiting)this.menu.loadFailed()
+      if(currentSeat())this.menu.loadFailed()
       return
-    }
-    if(!this.waiting)return
+    }finally{clearTimeout(timer)}
+    if(!currentSeat())return
     try{
       if(!this.view)this.init(engine)
     }catch(error){
@@ -143,7 +152,7 @@ class Game{
     // Keep WebGL initialization and world construction in separate browser tasks.
     await new Promise(done=>setTimeout(done,0))
     const current=this.waiting
-    if(!current)return
+    if(!currentSeat())return
     this.waiting=null
     this.update(current)
   }
@@ -153,10 +162,19 @@ class Game{
     this.warm=warm
   }
   send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}
+  drop(ws){
+    // A lost connection can spend another half minute in CLOSING.
+    // Detach it now so its late frames cannot overwrite a resumed seat.
+    if(ws!==this.ws)return
+    this.disconnected(ws)
+    ws.close()
+  }
   connect(){
     const addr=new URL('stream',location.href);addr.protocol=location.protocol==='https:'?'wss:':'ws:'
     const ws=this.ws=new WebSocket(addr)
+    const opening=setTimeout(()=>{if(ws.readyState===0)this.drop(ws)},12000)
     ws.onopen=()=>{
+      clearTimeout(opening)
       if(ws!==this.ws)return
       this.online=true;this.retries=0;this.received=performance.now()
       $('status').classList.add('online');txt('net','服务器在线')
@@ -168,7 +186,7 @@ class Game{
       this.menu.connection()
     }
     ws.onmessage=ev=>{
-      if(ws!==this.ws)return
+      if(ws!==this.ws||this.graphicsLost)return
       this.received=performance.now()
       const m=JSON.parse(ev.data)
       if(m.type==='pong'){this.ping=Math.max(1,Math.round(performance.now()-m.t));txt('latency',this.ping+' ms')}
@@ -197,17 +215,23 @@ class Game{
       }
     }
     ws.onclose=ev=>{
-      if(ws!==this.ws)return
-      this.delivery.clear();this.waiting=null
-      this.online=this.busy=false;this.controls.reset()
-      if(this.view){this.view.lootOffers=[];this.view.loot.clear()}
-      $('status').classList.remove('online');txt('net','重新连接中');txt('latency','')
-      this.menu.connection();this.menu.panels?.refreshQuartermaster(this.menu)
-      if(ev.code===4000){this.leave();toast('当前席位已在其他页面恢复')}
-      else if(this.token)toast('连接中断，正在恢复席位…',60000)
-      else if(this.menu.mode==='loading')this.menu.hide()
-      setTimeout(()=>this.connect(),Math.min(4200,550*1.45**this.retries++))
+      clearTimeout(opening)
+      this.disconnected(ws,ev.code)
     }
+  }
+  disconnected(ws,code){
+    if(ws!==this.ws)return
+    this.ws=null
+    this.delivery.clear();this.waiting=null
+    this.online=this.busy=false;this.controls.reset()
+    if(this.graphicsLost)return
+    if(this.view){this.view.lootOffers=[];this.view.loot.clear()}
+    $('status').classList.remove('online');txt('net','重新连接中');txt('latency','')
+    this.menu.connection();this.menu.panels?.refreshQuartermaster(this.menu)
+    if(code===4000){this.leave();toast('当前席位已在其他页面恢复')}
+    else if(this.token)toast('连接中断，正在恢复席位…',60000)
+    else if(this.menu.mode==='loading')this.menu.hide()
+    setTimeout(()=>{if(!this.graphicsLost)this.connect()},Math.min(4200,550*1.45**this.retries++))
   }
   enter(type,solo=false,code,hiveTrial=false){
     if(this.busy||!this.online)return
@@ -289,7 +313,12 @@ class Game{
     if(s.phase!=='play'||s.wait||s.paused||document.hidden)this.arrivals.clear()
     else this.arrivals.push(performance.now())
     if(s.phase==='lobby'){
-      if(s.solo)return
+      // The initial solo start may have been lost just after welcome.
+      // Only retry for a confirmed, unstarted solo lobby on this socket.
+      if(s.solo){
+        if(this.resuming){this.resuming=false;this.start(s.tier)}
+        return
+      }
       this.resuming=false
       this.menu.lobby();return
     }
@@ -351,10 +380,10 @@ class Game{
         this.menu.loading()
         // Let the first render compile GPU programs and present a frame
         // before the room can advance, even on a cold browser.
-        const epoch=s.epoch
+        const epoch=s.epoch,socket=this.ws
         const code=s.code
         Promise.race([this.warm().catch(()=>{}),new Promise(done=>setTimeout(done,3100))]).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
-          if(!this.state?.wait||this.state.epoch!==epoch||this.state.code!==code)return
+          if(this.graphicsLost||!this.online||this.busy||socket!==this.ws||!this.state?.wait||this.state.epoch!==epoch||this.state.code!==code)return
           this.menu.ready()
           if(this.starting||this.controls.locked||touch||this.state.act>0||this.resuming)this.ready()
         })))
@@ -476,6 +505,7 @@ class Game{
   }
   frame(now){
     requestAnimationFrame(t=>this.frame(t))
+    if(this.graphicsLost)return
     this.delivery.flush()
     const delayed=this.delivery.interrupted(now)
     if(delayed!==this.delayed){this.delayed=delayed;show('delayed',delayed)}

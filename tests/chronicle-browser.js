@@ -101,6 +101,12 @@ if(process.argv[2]==='fixture'){
       const ending=tales[0].endings[resolution(state.story)]
       assert.ok((await page.textContent('#panel')).includes(ending.text))
       await shot('ending')
+      await page.click('.runInfo summary')
+      const info=await page.inputValue('.runInfo textarea')
+      assert.ok(info.includes('胜利')&&info.includes(touch?'触控':'键鼠'))
+      assert.ok(!info.includes(state.code)&&!info.includes(state.players[0].name))
+      assert.ok(await page.locator('#panel').evaluate(p=>p.scrollWidth<=p.clientWidth+1))
+      await shot('run-info')
       await page.click('#resultArchive')
       await page.waitForSelector('.archiveLeaf')
       await page.click('.archiveLeaf summary')

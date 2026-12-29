@@ -69,6 +69,7 @@ export class Menu{
     this.mode='';this.key='';this.hiveReturn=null;show('curtain',false);$('panel').replaceChildren()
   }
   back(){
+    if(this.mode==='graphics')return
     const g=this.g,combatLoot=this.mode==='spoils'&&g.state?.phase==='play'&&!g.state.paused
     if(g.state?.phase==='forge'){
       if(this.choosing||g.me?.choice!==null)return
@@ -181,8 +182,13 @@ export class Menu{
   loading(){
     this.open('loading','正在穿越裂境','<div class="loading"><img src="mark.svg" alt=""></div><p>准备战场与装备</p>','',false,true)
   }
-  loadFailed(){
-    this.open('failed','战场资源加载失败','<p>请检查网络连接，刷新后会尝试恢复席位。</p>'+action('retry','刷新重连')+'<button class="plain exit" id="quit">离开队伍</button>','',false)
+  graphicsLost(){
+    this.open('graphics','画面暂时中断','<p>图形设备恢复后会自动重连。也可以现在刷新，尝试恢复原席位。</p>'+action('retry','刷新重连'),'',false)
+    click('retry',()=>location.reload())
+  }
+  loadFailed(slow=false){
+    const detail=slow?'资源仍在下载，完成后会自动进入。若长时间没有进展，可以刷新重连。':'请检查网络连接，刷新后会尝试恢复席位。'
+    this.open('failed',slow?'战场加载较慢':'战场资源加载失败','<p>'+detail+'</p>'+action('retry','刷新重连')+'<button class="plain exit" id="quit">离开队伍</button>','',false)
     click('retry',()=>location.reload());click('quit',()=>this.g.leave())
   }
   ready(){
@@ -198,6 +204,7 @@ export class Menu{
     const g=this.g,s=g.state
     this.open('pause',s.solo?'远征暂停':'战斗菜单',(s.solo?'':this.inviteHTML(s.code)+'<p>队伍仍在战斗</p>')+
       '<p>'+esc(summary(g.me))+'</p>'+action('resume','继续战斗')+action('spoils','军械战利品',false)+action('journal','裂境档案',false)+action('options','设置',false)+action('keys','操作指南',false)+'<button class="plain exit" id="quit">退出远征</button>','',false)
+    this.panels.runDetails(g)
     click('copy',()=>this.copy());click('resume',()=>g.resume());click('keys',()=>this.guide());click('options',()=>this.settings());click('quit',()=>g.leave())
     click('spoils',()=>this.panel('spoils'));click('journal',()=>this.archive())
   }
@@ -408,6 +415,7 @@ export class Menu{
       (g.host?action('retry','再来一局')+(won&&s.tier<2?action('hard','挑战'+tiers[s.tier+1].name+'难度',false):''):'<p>等待房主开启下一局</p>')+
       '<div class="actions"><button id="change" class="plain">切换行者</button>'+(s.hiveTrial?'':'<button id="resultKit" class="plain">军械库</button>')+'<button id="resultTune" class="plain">调校</button><button id="resultArchive" class="plain">档案</button><button id="exit" class="plain">返回大厅</button></div>','settings',false)
     this.key=key
+    this.panels.runDetails(g)
     click('retry',()=>g.start(s.tier));click('hard',()=>g.start(s.tier+1));click('change',()=>this.characters());click('resultKit',()=>this.panel('armory'));click('resultTune',()=>this.tuning());click('resultArchive',()=>this.archive());click('exit',()=>g.leave())
   }
 }

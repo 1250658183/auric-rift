@@ -1,6 +1,7 @@
 // Load secondary screens independently of WebGL. A slow renderer must not
 // block checking a version, entering a room, or choosing a starting kit.
 import {maps} from '../shared/maps.js'
+import {mountInfo} from './run-info.js'
 // Keep the terrain and collision tables out of the invitation entry point.
 export {maps}
 import {expeditionCollectibles,expeditionRegions,expeditionEndings} from '../shared/expedition.js'
@@ -15,6 +16,7 @@ export {hiveTrial,hiveConnection,mountHive,hiveChoice} from './hive-trial.js'
 export {armory,spoils,peddler,smithy,talents,refreshQuartermaster} from './quartermaster.js'
 const action=(id,label,light=true)=>'<button id="'+id+'" class="action '+(light?'warm':'')+'">'+label+'</button>'
 const qualityNames={auto:'自适应',ultra:'极致',high:'高清',low:'流畅'}
+export function runDetails(g){mountInfo(g,touch,qualityNames[g.opts.quality])}
 const rows=arr=>arr.map(([a,b])=>'<div class="line"><span>'+a+'</span><b>'+b+'</b></div>').join('')
 const help=touch?[
   ['左侧摇杆','移动'],['滑动屏幕右侧','瞄准'],['按住大准星并拖动','射击转向'],['轻触小准星','开镜或收镜'],['战术 / 终式','点按侧上方战技键'],['按住小地图','全图'],['靠近异象 / 倒地同伴','点按十字交互 / 长按十字救援'],['定位图标','标记目标或求救']

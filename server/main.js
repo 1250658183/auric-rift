@@ -100,6 +100,9 @@ function flushCommands(s){
 function attach(ws,s){
   if(s.ws&&s.ws!==ws){s.ws.s=null;s.ws.close(4000)}
   s.ws=ws;ws.s=s;s.p.online=true;s.expire=Infinity
+  // Readiness acknowledges this page's first rendered frame. A refresh
+  // can replace a ready connection while the other seats are still loading.
+  if(s.r.wait)s.p.ready=false
   flushCommands(s);s.last=0;s.p.ack=0;s.inventory=null
   elect(s.r)
   send(ws,{type:'welcome',code:s.r.code,id:s.p.id,token:s.token,solo:s.r.solo})

@@ -836,9 +836,13 @@ export class Effects{
             warn(x,z,atk.r,m.progress*.56,atk.arc,m.yaw,0,base,5.2)
           }
         }else if(['slash','pounce','rush'].includes(m.action)){
-          const extent=(m.reach||0)+atk.r
-          warn(m.x,m.z,m.kind==='titan'?atk.r*.74:atk.r*.46,m.progress,pi,m.yaw,extent,base,4.5)
-          if(m.kind==='titan'||m.committed)warn(m.x+Math.sin(m.yaw)*(m.reach||0),m.z-Math.cos(m.yaw)*(m.reach||0),atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
+          // A pull can move the actor after commitment. Anchor both the
+          // approach and the landing arc to the server's first lock.
+          const reach=m.reach||0,dx=Math.sin(m.yaw)*reach,dz=-Math.cos(m.yaw)*reach
+          const end=m.committed&&m.lockedEnd
+          const x=end?end.x-dx:m.x,z=end?end.z-dz:m.z
+          warn(x,z,m.kind==='titan'?atk.r*.74:atk.r*.46,m.progress,pi,m.yaw,reach+atk.r,base,4.5)
+          if(m.kind==='titan'||m.committed)warn(x+dx,z+dz,atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
         }
         else if(atk.r)warn(m.x,m.z,atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
         else if(m.action==='nova')warn(m.x,m.z,3.5+5*m.progress,m.progress)

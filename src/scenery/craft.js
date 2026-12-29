@@ -26,11 +26,13 @@ const origin=[0,0,0]
 const uvUnit=[0,0,1,1]
 
 export class Masonry {
-  constructor(){
+  constructor({packed=false}={}){
     this.coords=[]
     this.normals=[]
-    this.tint=[]
-    this.uv=[]
+    // Large static batches never edit tint or brush after authoring. Stage
+    // those in GPU precision, keeping transformed points/normals as doubles.
+    this.tint=packed?new Float32Array(0):[]
+    this.uv=packed?new Float32Array(0):[]
     this.triangles=[]
   }
   // Quad vertices run along a row, then back along the second row.
@@ -45,16 +47,30 @@ export class Masonry {
     const p0=upper*times,p1=lower*times
     const [u,v,U,V]=uv
     const i=this.coords.length/3
-    this.coords.push(...a,...b,...c)
+    this.coords.push(a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2])
     this.normals.push(N.x,N.y,N.z,N.x,N.y,N.z,N.x,N.y,N.z)
-    this.tint.push(r*p0,g*p0,blue*p0,r*p0,g*p0,blue*p0,r*p1,g*p1,blue*p1)
-    this.uv.push(u,v,tile,wind,U,v,tile,wind,U,V,tile,wind2)
+    if(this.tint instanceof Float32Array){
+      if((i+4)*3>this.tint.length){
+        const n=Math.max(8192,this.tint.length/3*2)
+        const colors=new Float32Array(n*3),brush=new Float32Array(n*4)
+        colors.set(this.tint);brush.set(this.uv)
+        this.tint=colors;this.uv=brush
+      }
+      for(let j=0;j<(d?4:3);j++){
+        const k=3*(i+j),l=4*(i+j),f=j<2?p0:p1
+        this.tint[k]=r*f;this.tint[k+1]=g*f;this.tint[k+2]=blue*f
+        this.uv[l]=j===1||j===2?U:u;this.uv[l+1]=j<2?v:V
+        this.uv[l+2]=tile;this.uv[l+3]=j<2?wind:wind2
+      }
+    }else{
+      this.tint.push(r*p0,g*p0,blue*p0,r*p0,g*p0,blue*p0,r*p1,g*p1,blue*p1)
+      this.uv.push(u,v,tile,wind,U,v,tile,wind,U,V,tile,wind2)
+      if(d){this.tint.push(r*p1,g*p1,blue*p1);this.uv.push(u,V,tile,wind2)}
+    }
     this.triangles.push(i,i+1,i+2)
     if(d){
-      this.coords.push(...d)
+      this.coords.push(d[0],d[1],d[2])
       this.normals.push(N.x,N.y,N.z)
-      this.tint.push(r*p1,g*p1,blue*p1)
-      this.uv.push(u,V,tile,wind2)
       this.triangles.push(i,i+2,i+3)
     }
   }
@@ -166,8 +182,13 @@ export class Masonry {
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(this.coords,3))
     g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3))
-    g.setAttribute('color',new T.Float32BufferAttribute(this.tint,3))
-    g.setAttribute('brush',new T.Float32BufferAttribute(this.uv,4))
+    // Float32BufferAttribute copies exactly the populated prefix, so no
+    // spare staging capacity is retained by the scene or sent to WebGL.
+    const n=this.coords.length/3
+    const colors=this.tint instanceof Float32Array?this.tint.subarray(0,n*3):this.tint
+    const brush=this.uv instanceof Float32Array?this.uv.subarray(0,n*4):this.uv
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    g.setAttribute('brush',new T.Float32BufferAttribute(brush,4))
     g.setIndex(this.triangles);g.computeBoundingSphere()
     g.boundingSphere.radius+=1.6
     const mesh=new T.Mesh(g,material)

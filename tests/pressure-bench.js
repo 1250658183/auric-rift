@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
 import {smith} from '../server/loot.js'
-import {HZ,angle,dist,padAt} from '../shared/rules.js'
+import {HZ,angle,dist,line,padAt,point} from '../shared/rules.js'
+import {torsoHeight} from '../shared/guardians.js'
 import {preferred} from './pilot.js'
 import {chooseTrail,withHunt} from './trail-pilot.js'
 
@@ -64,6 +65,20 @@ function release(m,t,action){
   m.releaseAt??=t
   if(m.group==='boss')m.releases.push(action)
 }
+// End-of-tick observations, not authoritative reasons for withholding a
+// cast. Exclude the caller's own newly placed warning from overlap counts.
+function openingView(r,event){
+  const owner=r.enemies.find(e=>e.id===event.mob)
+  const p=r.players.find(p=>p.id===event.to)
+  if(!owner||!p)return
+  const peer=r.enemies.find(e=>e.id!==owner.id&&e.district===owner.district&&e.market===owner.market&&
+    e.pair===owner.pair&&e.squad===owner.squad)
+  const eye=e=>point(e,torsoHeight(e))
+  return {to:p.id,flight:!!p.flight,hide:!!p.hide,inv:round(p.inv),peer:peer?.phase,
+    incoming:r.danger.filter(h=>h.owner!==owner.id&&h.life>0&&h.to===p.id).length,
+    gap:peer&&round(dist(owner,peer)),pairVisible:peer&&line(eye(owner),eye(peer),r.map),
+    targetVisible:peer&&line(eye(peer),point(p,1),r.map)}
+}
 function record(zone,r){
   const t=r.t
   // Record site 1 wherever the ordinary route reaches it. No site is forced
@@ -72,7 +87,7 @@ function record(zone,r){
     const entry=r.alive.map(p=>({id:p.id,x:round(p.x),y:round(p.y),z:round(p.z),yaw:round(p.yaw),
       distance:round(dist(p,r.map.points[1]))})).sort((a,b)=>a.distance-b.distance)
     zone.district={at:t,entry,group:r.group,layout:r.tempo?.district??r.tempo?.market,
-      members:[],links:[],hurt:0,downs:0}
+      members:[],links:[],casts:[],hurt:0,downs:0}
   }
   const site=r.site===1?zone.district:null
   if(site&&(r.visited&2))site.cleared??=seconds(t-site.at)
@@ -93,7 +108,10 @@ function record(zone,r){
       if(group==='elite'||e.district||e.market){
         Object.assign(m,{id:e.id,role:e.role||e.kind,site:r.site,
           range:round(Math.min(...r.alive.map(p=>dist(p,e))))})
-        if(site&&(e.district||e.market))site.members.push(e.id)
+        if(site&&(e.district||e.market)){
+          site.members.push(e.id)
+          m.pair=e.pair
+        }
       }
       if(group==='boss'){
         zone.boss=m
@@ -148,14 +166,20 @@ function record(zone,r){
     }
     if(e.type==='revive'&&e.by)phase.saves++
     if(e.type==='formation'||e.type==='relay'){
-      if(site&&e.intent==='link'&&site.members.includes(e.owner)&&site.members.includes(e.partner))
+      if(site&&e.intent==='link'&&site.members.includes(e.owner)&&site.members.includes(e.partner)){
+        const pair=zone.mobs.get(e.owner).pair
+        assert.equal(zone.mobs.get(e.partner).pair,pair,'cross-pair district warning')
         site.links.push(e.id)
+        site.casts.push({id:e.id,pair,owner:e.owner,partner:e.partner,start:t-site.at})
+      }
       // Multi-part combos announce one link, keyed to its first paired
       // hazard. Count the outcome of that ID only, not its extra fragments.
       const marks=e.type==='formation'?zone.links:zone.relays
       if(e.intent==='link'||e.intent==='start')marks.set(e.id,'pending')
       else if(marks.get(e.id)==='pending'){
         marks.set(e.id,e.intent)
+        const cast=site?.casts.find(c=>c.id===e.id)
+        if(cast)Object.assign(cast,{outcome:e.intent,end:t-site.at,reason:e.reason,by:e.by,broken:e.broken})
         if(e.intent==='cancel'){
           const stats=zone[e.type]
           const reason=e.reason??'unknown'
@@ -175,7 +199,10 @@ function record(zone,r){
     if(!m)continue
     if(e.type==='wheel')release(m,t,'wheel')
     if(e.type==='encounter'&&e.beat==='counter')m.answered=true
-    if(e.type==='wind'){m.winds++;m.windAt??=t}
+    if(e.type==='wind'){
+      if(m.pair!=null&&!m.winds)m.view=openingView(r,e)
+      m.winds++;m.windAt??=t
+    }
     if(e.type!=='hit'||!e.d)continue
     m.first??=t
     m.hits++
@@ -235,7 +262,7 @@ function pack(zone){
   const d=zone.district
   const district=d&&{...d,members:d.members.map(id=>{
     const m=zone.mobs.get(id)
-    return {...timeline(m),spawn:m.at-d.at}
+    return {...timeline(m),spawn:m.at-d.at,pair:m.pair,view:m.view}
   }),
     links:d.links.map(id=>zone.links.get(id))}
   return {act,zone:map,field,district,eliteTicks:all.filter(m=>m.group==='elite').map(timeline),
