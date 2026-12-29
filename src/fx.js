@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {Ballistics,HandTrail} from './ballistics.js'
 import {moves,clamp,dist,angle,point,guns,heroes,line,arcPoint} from '../shared/rules.js'
 import {weak} from '../shared/target.js'
 import {maps,ground} from '../shared/maps.js'
@@ -11,7 +12,7 @@ import {featherPoint} from '../shared/feather.js'
 import {makePrism,drawPrism,cutEffect} from './prism.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
 import {expeditionColors,expeditionMarkers,expeditionTuning} from '../shared/expedition.js'
-import {CompositeFX,RibbonPool,TraceHistory,finitePoint} from './fx-composite.js'
+import {CompositeFX,RibbonPool,TraceHistory,finitePoint,blockContact} from './fx-composite.js'
 
 export const TRANSIENT_CAPS=Object.freeze({ray:192,wave:40,hitRing:56,lensBurst:8,shard:96,spark:248})
 
@@ -118,6 +119,9 @@ export class Effects{
     this.world=world;this.entries=[];this.marks=[]
     this.entryCounts=Object.fromEntries(Object.keys(TRANSIENT_CAPS).map(k=>[k,0]))
     this.composite=new CompositeFX(world,hands)
+    this.ballistics=new Ballistics(world)
+    this.handTrail=new HandTrail(hands)
+    this.cores=new Batch(world,new T.SphereGeometry(1,14,10),new T.MeshBasicMaterial({color:0x16091f}),96)
     this.trailRibbons=new RibbonPool(world)
     this.rayRibbons=new RibbonPool(world,TRANSIENT_CAPS.ray,2)
     this.traceHistory=new TraceHistory()
@@ -135,14 +139,18 @@ export class Effects{
     this.rings=new Batch(world,new T.RingGeometry(.966,1,64),new T.MeshBasicMaterial({...additive,side:T.DoubleSide}),110)
     this.shade=new Batch(world,new T.PlaneGeometry(),new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false,opacity:.66}),50)
     this.shade.mesh.renderOrder=-2
-    this.batches=[this.rays,this.stars,this.halos,this.rings,this.shade,this.transientRays,this.traceHeads]
+    this.batches=[this.rays,this.stars,this.halos,this.rings,this.shade,this.transientRays,this.traceHeads,this.cores]
     this.flash=new T.Sprite(new T.SpriteMaterial({...additive,map:flare,color:AQUA,depthTest:false}))
     this.flash.renderOrder=5
     this.lamp=new T.PointLight(AQUA,0,1.46,1.6)
     hands.add(this.flash,this.lamp);this.fireTime=0
     this.motes=Array.from({length:92},()=>[rand()*44-22,rand()*7,rand()*49-24.5])
   }
+  setBarrel(pos,ads,adsTracers,gun){
+    this.ballistics.setBarrel(pos,ads,adsTracers,gun)
+  }
   clear(){
+    this.ballistics.clear();this.handTrail.clear();this.firingGun=null
     this.entries.length=0;this.fireTime=0;this.fireColor=null
     for(const type of Object.keys(this.entryCounts))this.entryCounts[type]=0
     this.composite.clear();this.traceHistory.clear();this.trailRibbons.clear();this.rayRibbons.clear()
@@ -173,7 +181,17 @@ export class Effects{
   ray(from,to,color,size=.023,span=.077,style){
     if(!finitePoint(from)||!finitePoint(to)||!Number.isFinite(size)||size<=0||!Number.isFinite(span)||span<=0)return false
     const opts=typeof style==='number'?{weapon:style}:typeof style==='string'?{style}:style??{},g=guns[opts.weapon]
-    return this.insert({type:'ray',a:NEW(from),b:NEW(to),color,size:Math.min(.6,size),time:0,span:Math.min(.65,span),
+    const mode=opts.mode??g?.primary
+    // Keep one continuous, moving filament per shooter. A pulse refreshes
+    // the endpoint rather than leaving a fan of overlapping trails.
+    if(mode==='tether'&&opts.owner!=null){
+      const live=this.entries.find(f=>f.type==='ray'&&f.mode==='tether'&&f.owner===opts.owner)
+      if(live){
+        live.a.copy(from);live.b.copy(to);live.time=0
+        live.heat=opts.heat;live.vent=opts.vent??live.vent;return true
+      }
+    }
+    return this.insert({type:'ray',weapon:g?.id,mode,owner:opts.owner,local:!!opts.local,heat:opts.heat,charge:opts.charge,vent:opts.vent,a:NEW(from),b:NEW(to),color,size:Math.min(.6,size),time:0,span:Math.min(.65,span),
       style:opts.style??(g?(g.model===2||g.primary==='tether'?'ribbon':'core-head'):null)})
   }
   // Integration helper for main's optional opts.adsTracers. Uses the caller's
@@ -190,7 +208,9 @@ export class Effects{
     const gun=typeof g==='number'?guns[g]:g
     if(!gun||!finitePoint(from)||!finitePoint(to))return false
     this.spark(to,gun.color,4,.62)
-    return this.surfaceMark(to,normal,{r:gun.model===1?.32:.16,color:gun.color,kind:gun.element==='shock'?'overload':'blast',span:2.7})
+    const face=normal===undefined?blockContact(from,to,maps[this.zone]):null
+    const r=Math.min(face?.r??1,gun.model===1?.28:.14)
+    return this.surfaceMark(to,face?.normal??normal,{r,color:gun.color,kind:gun.element==='shock'?'overload':'blast',span:2.7})
   }
   burst(pos,kind,r,color,normal){
     return this.composite.burst(pos,kind,r,color,normal,maps[this.zone])
@@ -257,6 +277,16 @@ export class Effects{
     }else{
       this.spark(pos,e.crit?GLOW:(elementTint.get(e.element)??FIRE),e.crit?9:6,e.crit?1.13:.92)
     }
+    if(!e.kill&&!e.stun&&!e.reaction&&e.source==='gun'){
+      if(e.weapon===1)this.burst(pos,'ember',.86,0xff5e1b)
+      if(e.weapon===9&&finitePoint(pos)){
+        const side=finitePoint(e.direction)?NEW(e.direction).cross(up).normalize():a.set(1,0,0)
+        const x=NEW(pos).addScaledVector(side,-.87);x.y-=.31
+        const y=NEW(pos).addScaledVector(side,.87);y.y+=.31
+        this.ray(x,y,0x87ffd6,.1,.17,{weapon:9,mode:'blade-rain'})
+      }
+      if(e.weapon===6)this.fragments(pos,0x65e8ff,5,1,.2)
+    }
     // The first contacted layer is a small accent, not a second damage tier.
     if(e.layer==='shield'){
       this.hitRing(pos,0x5be4ff,e.broken?1.04:.61,e.broken?.27:.16,true)
@@ -270,8 +300,24 @@ export class Effects{
     if(e.type==='hit')this.hit(e)
     else if(e.type==='shot'){
       const g=guns[e.weapon??e.gun]
-      if(g&&e.to&&!e.projectile&&(e.by!==id||g.id>2||e.alt))this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,e.charge>.7?.16:.077,g.id)
+      if(g&&e.to&&!e.projectile){
+        const style={weapon:g.id,mode:e.mode??(e.alt?g.alt.mode:g.primary),owner:e.by,
+          local:e.by===id,charge:e.charge,heat:e.heat,vent:e.vent}
+        if(e.by!==id||g.id>2||e.alt){
+          const span=style.mode==='tether'?.23:style.mode==='charge'?.16+.13*clamp(e.charge||0,0,1):.077
+          this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,span,style)
+        }
+        if(g.primary==='scatter'&&!e.alt&&Array.isArray(e.pellets)){
+          for(const point of e.pellets.slice(0,5)){
+            this.ray(e.from,point,0xff7224,.046,.135,style)
+            if(finitePoint(point)&&finitePoint(e.from)&&NEW(point).distanceTo(e.from)<23)this.spark(point,0xff9524,2,.68)
+          }
+        }
+      }
       if(g&&e.to&&!e.hit&&!e.projectile)this.impactMiss(e.from,e.to,g,e.normal)
+    }else if(e.type==='confluence'&&finitePoint(e.pos)&&(e.label==='风影 · 留形'||e.label==='紧膛 · 回声')){
+      this.insert({type:'hitRing',p:NEW(e.pos),color:e.label==='风影 · 留形'?0x7ffff3:0xffbd72,
+        r:.46,time:0,span:.8,echo:true})
     }else if(e.type==='hunt'){
       this.shock(e.pos,GLOW,6,.68)
       this.spark(e.pos,GLOW,36,2.1)
@@ -291,7 +337,13 @@ export class Effects{
     }else if(e.type==='bolt'){
       const g=guns[e.weapon??e.gun],color=e.mode&&g?g.color:heroes[e.hero].color
       if(e.discipline==='ultimate')this.burst(e.to,'ultimate',1.8,color,e.normal)
-      if(e.mode&&g)this.ray(e.from,e.to,color,g.model===2?.048:.035,.19,g.id)
+      if(e.mode&&g){
+        const tether=e.mode==='tether'
+        this.ray(e.from,e.to,color,g.model===2?.048:.035,tether?.23:.19,
+          {weapon:g.id,mode:e.mode,owner:e.by,heat:e.heat,vent:e.vent,local:e.by===id&&tether})
+        if(tether&&Number.isFinite(e.heat))this.burst(e.to,'overload',.48+.4*clamp(e.heat||0,0,1),color)
+        if(e.mode==='blade-rain')this.fragments(e.to,color,4,1.33,.17)
+      }
       else if(e.discipline==='tactic'){
         this.ray(e.from,e.to,color,.044,.19)
         this.hitRing(e.to,color,.92,.43,true)
@@ -354,6 +406,10 @@ export class Effects{
       }
     }else if(e.type==='intercept'||e.type==='orb'){
       this.shock(e.pos,e.type==='intercept'?AQUA:FIRE,1.46)
+      if(e.mode==='return'){
+        this.hitRing(e.pos,0xc1ffde,1.34,.28,true)
+        this.fragments(e.pos,0x6affe1,10,1.43,.24)
+      }
     }else if(e.type==='brandBurst'){
       this.shock(e.pos,WARD,e.r,.28)
     }else if(e.type==='sunburst'){
@@ -387,6 +443,18 @@ export class Effects{
     }else if(e.type==='pulse'){
       this.spark(e.pos,GLOW,44,1.7)
     }else if(e.type==='blast'){
+      if(e.mode==='charge'){
+        this.burst(e.pos,'shatter',e.r,0x67baff,e.normal)
+        this.shock(e.pos,0xb6f2ff,e.r,.32)
+        this.hitRing(e.pos,0x438fff,e.r*.7,.26,true)
+        return
+      }
+      if(e.mode==='sigil'){
+        this.burst(e.pos,'shatter',e.r,0x65e8ff,e.normal)
+        this.hitRing(e.pos,0xbdfeff,e.r,.28,true)
+        this.fragments(e.pos,0x7bf8ff,14,2,.3)
+        return
+      }
       this.burst(e.pos,e.discipline==='ultimate'?'ultimate':'blast',e.r,FIRE,e.normal)
       this.shock(e.pos,FIRE,e.r,e.discipline==='ultimate'?.56:.4)
       if(e.discipline==='ultimate')this.hitRing(e.pos,GLOW,3.1,.33,true)
@@ -408,13 +476,16 @@ export class Effects{
   fire(weapon){
     const g=guns[weapon]
     if(!g)return
+    this.firingGun=g.id;this.handTrail.fire()
     this.fireTime=g.model===1?.092:.066;this.fireColor=g.color;this.composite.fire(g)
   }
   muzzle(dt,pos,ads=0){
     dt=Number.isFinite(dt)?clamp(dt,0,.14):0;ads=Number.isFinite(ads)?clamp(ads,0,1):0
     const k=clamp(this.fireTime/.07,0,1)
     this.fireTime=Math.max(0,this.fireTime-dt)
-    this.flash.visible=k>0&&finitePoint(pos)
+    if(this.ballistics.ready&&this.firingGun!==this.ballistics.gun)this.handTrail.clear()
+    else this.handTrail.draw(pos,dt,this.firingGun,this.fireColor,ads)
+    this.flash.visible=k>0&&finitePoint(pos)&&this.firingGun!==9&&this.firingGun!==6
     if(!finitePoint(pos)){this.lamp.intensity=0;this.composite.muzzle(dt,pos,ads);return}
     this.flash.position.copy(pos);this.lamp.position.copy(pos)
     this.lamp.color.set(this.fireColor||AQUA)
@@ -432,7 +503,8 @@ export class Effects{
     dir.setFromUnitVectors(up,a.normalize())
     batch.put(v.lerpVectors(start,end,.5),width,len,width,color,k,dir)
   }
-  drawRay(f,fade,cam){
+  drawRay(f,fade,cam,t,high){
+    if(this.ballistics.ray(f,fade,t,cam,high))return
     const batch=this.transientRays,width=f.size*(.33+.67*fade)
     if(!f.style){this.line(f.a,f.b,width,f.color,2.65*fade,batch);return}
     const {rayHead:head,rayTail:tail,rayDirection:d}=this
@@ -450,13 +522,25 @@ export class Effects{
   }
   drawTrace(d,cam,t,high,color){
     const f=this.traceHistory.sample(d,t)
+    const fade=clamp(cam.position.distanceTo(d)*.37,.14,1)
+    this.ballistics.projectile(d,f,color,t,fade,high)
+    if(d.mode==='lob')this.cores.put(d,.29*fade,.29*fade,.29*fade,0xffffff)
     if(!f||f.count<2)return
+    if(d.mode==='lob'){
+      const smoke=this.composite.layers.smoke
+      for(let i=0;i<f.count-1;i+=high?2:4){
+        const u=i/(f.count-1),r=.68-.32*u
+        v.copy(f.p[i]);v.y+=(1-u)*.21
+        smoke.put(v,r,r,r,0x9b7165,u*.31,1-u,i+d.id)
+      }
+      smoke.flush()
+    }
     // Low quality keeps every path and its true history, not fewer projectiles.
-    this.trailRibbons.put(f.p,f.count,cam,d.mode==='return'?.19:.085,color,high?.66:.42)
+    this.trailRibbons.put(f.p,f.count,cam,d.mode==='return'?.19:d.mode==='lob'?.29:.085,color,high?.66:.42)
   }
   draw(state,p,cam,dt,t,high){
     dt=Number.isFinite(dt)?clamp(dt,0,.14):0;t=Number.isFinite(t)?t:0
-    this.trailRibbons.begin();this.rayRibbons.begin()
+    this.ballistics.begin();this.trailRibbons.begin();this.rayRibbons.begin()
     this.traceHistory.begin(t,state.traces||[])
     this.composite.draw(dt,t,high)
     const map=maps[this.zone=state.zone],floor=(x,z,h=p.y)=>deck(map,x,z,h)
@@ -607,6 +691,7 @@ export class Effects{
     }
     for(const m of state.mobs){
       if(!m.hp)continue
+      this.ballistics.sigils(m,p,cam,t)
       const size=({guard:2.25,wing:1.9,ray:3.45,hound:2.35,hawk:2.68,titan:6.4})[m.kind]
       const base=m.base??floor(m.x,m.z)
       if(!m.cloaked)this.shade.put(v.set(m.x,base+.036,m.z),size,size,1,0,1,flat)
@@ -828,10 +913,10 @@ export class Effects{
         glow(v,d.r*1.12,color,.55*pulse)
         if(d.mode==='mine')this.stars.put(v,.20,.13,.20,color,2.2)
       }else{
-        const fade=clamp(cam.position.distanceTo(d)*.32,.13,1),size=(d.mode==='return'?.24:.13)*fade
+        const fade=clamp(cam.position.distanceTo(d)*.32,.13,1),size=(d.mode==='return'?.11:d.mode==='homing'?.061:.13)*fade
         rotation.setFromAxisAngle(spinAxis,t*(d.mode==='return'?19:7)+d.id)
         this.traceHeads.put(d,size,d.mode==='return'?size*.28:size,size,color,2.5,rotation)
-        glow(d,1.86*fade,color,1.7*fade)
+        glow(d,1.86*fade,color,(d.mode==='homing'||d.mode==='lob'?.75:1.7)*fade)
       }
     }
     for(const d of state.shots){
@@ -850,6 +935,7 @@ export class Effects{
       this.line(d,b.set(d.x-d.vx*.07,d.y-d.vy*.07,d.z-d.vz*.07),.098,FIRE,1.6)
     }
     for(const d of state.drops){
+      if(d.kind==='relic')continue
       if(d.kind==='spring'){
         const h=d.y+1.08+Math.sin(t*3)*.11
         v.set(d.x,h,d.z)
@@ -887,8 +973,26 @@ export class Effects{
       const u=f.time/f.span,fade=1-u
       if(fade<=0)return false
       f.time+=dt // New event traces still get a visible frame after a long hitch.
-      if(f.type==='ray')this.drawRay(f,fade,cam)
+      if(f.type==='ray')this.drawRay(f,fade,cam,t,high)
       if(f.type==='hitRing'){
+        if(f.echo){
+          // Illuminate the echo's actual firing point without occupying the
+          // crosshair of a player still standing at the reload origin.
+          const k=clamp((cam.position.distanceTo(f.p)-.7)*1.5,0,1)*Math.min(1,fade*4)
+          if(k>0){
+            const r=f.r*(.9+.1*Math.sin(t*18))
+            rotation.setFromAxisAngle(spinAxis,t*4)
+            this.stars.put(f.p,.12*k,.28*k,.12*k,f.color,1.6*k,rotation)
+            this.rings.put(f.p,r,r,1,f.color,1.5*k,cam.quaternion)
+            for(let i=0;i<3;i++){
+              const phi=i*2*pi/3+t*5
+              v.set(r*Math.cos(phi),r*Math.sin(phi),0).applyQuaternion(cam.quaternion).add(f.p)
+              this.stars.put(v,.06*k,.06*k,.06*k,f.color,2*k)
+            }
+            glow(f.p,1.2,f.color,k)
+          }
+          return true
+        }
         const r=f.r*(1-.6*fade*fade)
         this.rings.put(f.p,r,r,1,f.color,2.5*fade,cam.quaternion)
         if(f.double)this.rings.put(f.p,r*.74,r*.74,1,f.color,1.8*fade,cam.quaternion)
@@ -921,7 +1025,7 @@ export class Effects{
     })
     for(const type of Object.keys(this.entryCounts))this.entryCounts[type]=0
     for(const f of this.entries)this.entryCounts[f.type]++
-    this.trailRibbons.flush();this.rayRibbons.flush()
+    this.ballistics.flush();this.trailRibbons.flush();this.rayRibbons.flush()
     for(const batch of this.batches)batch.flush()
   }
 }

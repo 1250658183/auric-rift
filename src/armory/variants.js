@@ -1,3 +1,4 @@
+import {moonBlade,coldOrrery,frostRune} from './relics.js'
 import {m,Forge,node,half,side,vertical,pi,tau} from './forge.js'
 
 // Catalog geometry is independent of the three recoil/ejection families.
@@ -7,19 +8,19 @@ export const visuals=[
   {family:2,structure:'open-star-truss',action:'rail-shuttle',feed:'cassette',sight:.169,glass:.122,iris:.071,z:-.407,hip:[.286,-.31,-.53],support:-.507,muzzle:-1.105,mass:1.28,mag:-.166,count:10},
   {family:2,structure:'split-charge-cradle',action:'charge-jaws',feed:'top-cell',sight:.184,glass:.122,iris:.071,z:-.435,hip:[.283,-.323,-.526],support:-.442,muzzle:-.978,mass:1.56,mag:-.234,count:6},
   {family:0,structure:'copper-lattice',action:'lattice-slide',feed:'rod',sight:.139,glass:.051,iris:.046,z:-.388,hip:[.268,-.276,-.48],support:-.421,muzzle:-.816,mass:1.12,mag:-.205,count:14},
-  {family:1,structure:'hinged-mortar',action:'break-breech',feed:'breech-round',sight:.148,glass:.041,iris:.043,z:-.434,hip:[.286,-.291,-.508],support:-.473,muzzle:-.796,mass:1.62,mag:-.398,count:6},
-  {family:0,structure:'feather-pod',action:'pod-slide',feed:'pod',sight:.135,glass:.051,iris:.046,z:-.39,hip:[.269,-.267,-.49],support:-.409,muzzle:-.854,mass:1.05,mag:-.186,count:14},
+  {family:1,structure:'hinged-mortar',action:'break-breech',feed:'breech-round',sight:.148,glass:.041,iris:.043,z:-.434,hip:[.318,-.303,-.512],support:-.473,muzzle:-.796,mass:1.62,mag:-.398,count:6},
+  {family:0,structure:'cold-orrery',action:'orbit',feed:'rune',sight:.204,glass:.051,iris:.046,z:-.5,hip:[.277,-.221,-.54],support:-.203,muzzle:-.274,mass:1.05,mag:-.186,count:14},
   {family:2,structure:'diamond-reflector',action:'mirror-gate',feed:'prism',sight:.169,glass:.122,iris:.071,z:-.414,hip:[.28,-.307,-.51],support:-.451,muzzle:-.943,mass:1.31,mag:-.221,count:12},
   {family:0,structure:'stepped-triplex',action:'burst-slide',feed:'tandem',sight:.137,glass:.051,iris:.046,z:-.38,hip:[.273,-.273,-.49],support:-.479,muzzle:-.923,mass:1.18,mag:-.192,count:9},
-  {family:0,structure:'horizontal-disc-fork',action:'disc-gate',feed:'disc-stack',sight:.146,glass:.051,iris:.046,z:-.405,hip:[.276,-.281,-.501],support:-.444,muzzle:-.725,mass:1.23,mag:-.252,count:7},
+  {family:0,structure:'moon-blade',action:'crescent',feed:'disc-stack',sight:.146,glass:.051,iris:.046,z:-.47,hip:[.312,-.246,-.551],support:-.134,muzzle:-.922,mass:1.23,mag:-.252,count:7},
   {family:1,structure:'underslung-mine-cradle',action:'trap-door',feed:'under-tray',sight:.157,glass:.041,iris:.043,z:-.44,hip:[.281,-.301,-.521],support:-.464,muzzle:-.741,mass:1.52,mag:-.409,count:5},
-  {family:0,structure:'hooked-coil-yoke',action:'hook-gate',feed:'swing-spool',sight:.15,glass:.051,iris:.046,z:-.414,hip:[.27,-.286,-.51],support:-.436,muzzle:-.881,mass:1.21,mag:-.214,count:10}
+  {family:0,structure:'hooked-coil-yoke',action:'hook-gate',feed:'swing-spool',sight:.15,glass:.051,iris:.046,z:-.414,hip:[.278,-.26,-.539],support:-.436,muzzle:-.881,mass:1.21,mag:-.214,count:10}
 ].map((s,id)=>({...s,id,magY:-.097,magX:0,magGrip:[.01,.012,-.01],rotorAxis:'z',eject:s.family<2,ejection:[s.family===1?-.148:-.083,.061,-.178]}))
 Object.assign(visuals[3],{magY:.017,magGrip:[0,-.032,0],eject:false})
 Object.assign(visuals[4],{magY:-.119,eject:false})
 Object.assign(visuals[5],{magY:0,supportY:-.052,magGrip:[0,-.025,.014],ejection:[-.06,.016,-.327]})
-Object.assign(visuals[6],{eject:false})
-Object.assign(visuals[9],{magY:-.106,supportY:-.034,rotorAxis:'y',eject:false})
+Object.assign(visuals[6],{magY:0,magGrip:[-.018,.048,0],eject:false})
+Object.assign(visuals[9],{magY:-.069,supportY:-.022,rotorAxis:'y',eject:false})
 Object.assign(visuals[10],{magY:-.087,supportY:-.075,magGrip:[0,-.026,0],eject:false,ejection:[-.066,-.035,-.33]})
 Object.assign(visuals[11],{magX:-.109,magY:0,magGrip:[-.024,-.066,0],rotorAxis:'x',eject:false})
 
@@ -48,16 +49,14 @@ function chassis(b,s){
     3:[[-.368,.179,.136,0,-.014],[-.229,.191,.144,0,-.01],[-.086,.158,.117],[.084,.121,.124]],
     4:[[-.315,.149,.114],[-.189,.166,.133],[.061,.114,.121],[.1,.091,.096]],
     5:[[-.328,.136,.145,0,-.027],[-.202,.149,.119,0,-.01],[-.059,.141,.137],[.086,.103,.115]],
-    6:[[-.323,.136,.127,0,.013],[-.177,.121,.116,0,.017],[.077,.099,.098]],
     7:[[-.34,.112,.123],[-.194,.176,.128],[.018,.11,.093],[.095,.077,.079]],
     8:[[-.369,.115,.112],[-.298,.12,.132],[.08,.121,.096]],
-    9:[[-.364,.191,.073,0,-.017],[-.22,.232,.094,0,-.012],[-.047,.176,.097],[.092,.107,.105]],
     10:[[-.354,.188,.133,0,-.03],[-.256,.202,.156,0,-.019],[-.088,.161,.154,0,-.01],[.081,.12,.114]],
     11:[[-.363,.133,.096],[-.264,.176,.124],[-.132,.17,.121],[.089,.11,.103]]
   }
   b.profile(steel,profiles[id],id===7?1:2)
   for(const sign of signs){
-    const wide=(id===3||id===9||id===10)?1.29:1
+    const wide=(id===3||id===10)?1.29:1
     b.at([sign*.069*wide,0,-.132],[0,sign*half,0],()=>{
       b.fin(bronze,[[-.132,-.035],[-.106,-.049],[.112,-.035],[.139,.013],[.067,.044],[-.112,.044]],0,.011)
       b.fin(tint,[[-.124,-.031],[-.101,-.04],[.106,-.028],[.126,.012],[.063,.036],[-.106,.036]],.006,.003)
@@ -97,6 +96,12 @@ function charge(b,bar,bolt,hatch){
     b.block(ice,sign*.069,.064,-.626,.013,.006,.294,.2)
     bar.profile(indigo,[[-.973,.012,.028,sign*.038,0],[-.918,.024,.049,sign*.045,.004],[-.785,.034,.055,sign*.065,.005]],1)
     bolt.block(steel,sign*.088,.026,-.387,.029,.094,.14,.2)
+    // Paired bow limbs straddle the rails and close on the charging bolt.
+    bolt.profile(cobalt,[[-.815,.015,.027,.129*sign,.077],[-.757,.042,.059,.145*sign,.062],[-.67,.039,.067,.182*sign,.044],[-.567,.056,.061,.207*sign,.057],[-.478,.021,.028,.173*sign,.085]],1)
+    bolt.link(gold,[.129*sign,.093,-.815],[.18*sign,.079,-.67],.006,.009)
+    bolt.link(ice,[.177*sign,.079,-.655],[.2*sign,.087,-.56],.009,.003)
+    bolt.link(ice,[.173*sign,.092,-.479],[.043*sign,.081,-.304],.004,.002)
+    bolt.link(brass,[.083*sign,.007,-.62],[.202*sign,.045,-.579],.021,.034)
   }
   b.ring(bronze,0,-.006,-.344,.091,.068,.049,12)
   hatch.block(chalk,0,0,-.079,.172,.022,.162,.22)
@@ -129,18 +134,14 @@ function mortar(b,bar,bolt,hatch){
   for(const z of [-.443,-.36,-.089])bar.ring(gold,0,.035,z,.108,.085,.023,18)
   bar.ring(black,0,.035,-.47,.097,.078,.023,20)
   for(const sign of signs)bar.block(ceramic,sign*.097,.055,-.263,.031,.083,.247,.24)
+  // Segmented blast shield with luminous ceramic seams follows the breech.
+  for(let j=0;j<8;j++)bar.at([0,.035,-.283],[0,0,tau*j/8],()=>{
+    bar.arc(j%2?red:steel,0,0,0,.134,.11,.182,.05,.675,6)
+    bar.arc(hot,0,0,.092,.13,.12,.006,.09,.59,6)
+    bar.tube(edge,.109,.046,.095,.006,.014,6)
+  })
   bolt.block(brass,-.085,.021,-.291,.023,.034,.084,.21)
   hatch.block(steel,0,0,0,.1,.021,.1,.22)
-}
-function pod(b,bar,bolt){
-  for(const sign of signs){
-    b.profile(chalk,[[-.758,.039,.069,sign*.038,.007],[-.659,.069,.104,sign*.052,.022],[-.373,.063,.098,sign*.063,.008],[-.297,.039,.067,sign*.05,0]],2)
-    for(let j=0;j<3;j++)b.block(steel,sign*.075,.025,-.633+j*.097,.018,.066,.056,.2,[.18,sign*.23,0])
-    b.block(ice,sign*.063,.077,-.526,.006,.004,.231,.2)
-  }
-  bar.tube(ink,0,0,-.764,.041,.176,12)
-  bar.ring(gold,0,0,-.834,.059,.04,.033,12)
-  bolt.block(chalk,0,.042,-.275,.097,.035,.092,.2)
 }
 function mirror(b,bar,bolt,hatch){
   for(const sign of signs){
@@ -165,19 +166,6 @@ function triplex(b,bar,bolt){
   bar.tube(steel,0,0,-.813,.033,.216,14)
   for(let j=0;j<3;j++)bar.ring(j===1?sun:gold,0,0,-.835-j*.035,.049,.032,.016,14)
   bolt.block(ceramic,-.061,.034,-.227,.024,.052,.181,.2)
-}
-function disc(b,bar,bolt,hatch){
-  b.ring(bronze,0,-.032,-.367,.153,.098,.029,24,vertical)
-  b.ring(teal,0,-.02,-.367,.147,.119,.016,24,vertical)
-  b.block(steel,0,-.067,-.423,.196,.029,.248,.2)
-  for(const sign of signs){
-    b.profile(chalk,[[-.713,.023,.042,sign*.078,-.005],[-.581,.043,.053,sign*.111,-.007],[-.364,.039,.062,sign*.117,-.004]],1)
-    b.block(gold,sign*.108,.028,-.511,.012,.006,.244,.21)
-  }
-  bar.block(steel,0,-.007,-.696,.18,.063,.056,.25)
-  bar.block(black,0,0,-.726,.148,.017,.006,.13)
-  bolt.block(teal,-.113,-.014,-.323,.028,.057,.181,.25)
-  hatch.block(chalk,0,0,-.069,.014,.063,.148,.2)
 }
 function mine(b,bar,bolt,hatch){
   // An open deck: the low negative-X guide exposes the mine to the hip camera.
@@ -208,6 +196,12 @@ function hook(b,bar,bolt,hatch){
   for(const sign of signs){
     const builder=sign<0?bolt:bar
     builder.profile(ceramic,[[-.872,.018,.028,sign*.034,.001],[-.823,.035,.047,sign*.062,.005],[-.735,.043,.065,sign*.1,.008],[-.571,.049,.087,sign*.109,.007],[-.455,.05,.083,sign*.075,0]],2)
+    // Swept antennae leave an open bore, with opposing prongs and a bus
+    // that glows visibly even when the player is sighting along the barrel.
+    builder.profile(teal,[[-.8,.021,.036,sign*.093,.036],[-.711,.063,.077,sign*.147,.058],[-.544,.031,.062,sign*.17,.074],[-.466,.014,.025,sign*.134,.106]])
+    builder.link(mint,[sign*.095,.051,-.797],[sign*.15,.097,-.704],.002,.008)
+    builder.link(mint,[sign*.15,.097,-.704],[sign*.174,.104,-.535],.008,.005)
+    for(let k=0;k<4;k++)builder.link(k===3?mint:brass,[sign*.092,.013,-.59-k*.031],[sign*.174,.085,-.54-k*.031],.005)
     builder.link(gold,[sign*.106,.049,-.625],[sign*.053,.024,-.832],.005,.003)
     builder.link(mint,[sign*.102,.017,-.706],[sign*.053,.01,-.829],.004,.002)
   }
@@ -216,7 +210,9 @@ function hook(b,bar,bolt,hatch){
 }
 function payload(b,s){
   const id=s.id,c=tones[id],tint=shells[id]
-  if(s.feed==='top-cell'){
+  if(s.feed==='rune'){
+    frostRune(b)
+  }else if(s.feed==='top-cell'){
     b.tube(bronze,0,0,0,.043,.126,8)
     b.tube(ice,0,0,0,.033,.098,8)
     for(const z of [-.06,.06])b.ring(gold,0,0,z,.044,.031,.012,8)
@@ -232,7 +228,7 @@ function payload(b,s){
     b.block(gold,-.149,.0235,0,.009,.004,.1,.18)
     b.block(c,-.062,.023,0,.036,.003,.047,.2)
   }else if(s.feed==='disc-stack'){
-    const r=.081
+    const r=.052
     for(let j=0;j<3;j++){
       const y=-j*.022
       b.tube(steel,0,y,0,r,.018,18,vertical)
@@ -250,7 +246,7 @@ function payload(b,s){
       b.link(gold,[-.015,.057*Math.sin(a),.057*Math.cos(a)],[.015,.057*Math.sin(a),.057*Math.cos(a)],.003)
     }
   }else{
-    const lean=id===8?-.028:id===7?.022:0,w=id===4?.054:id===6?.104:.078,h=id===2?.104:id===4?.186:id===8?.153:.135
+    const lean=id===8?-.028:id===7?.022:0,w=id===4?.054:.078,h=id===2?.104:id===4?.186:id===8?.153:.135
     b.profile(steel,[[-.058,w,h,0,-.024],[-.037,w+.007,h+.025,lean,-.022],[.042,w+.005,h+.01,lean,-.019],[.056,w,h,0,-.015]],id===7?1:2)
     for(const sign of signs){
       b.block(tint,sign*(w*.5+.004),-.018,0,.011,h*.67,.075,.2)
@@ -272,8 +268,8 @@ function rotor(b,s){
 
 export function buildVariant(s,root,body){
   const bar=new Forge(),rack=new Forge(),cell=new Forge(),gate=new Forge(),core=new Forge()
-  chassis(body,s)
-  ;[null,null,star,charge,lattice,mortar,pod,mirror,triplex,disc,mine,hook][s.id](body,bar,rack,gate)
+  if(s.id!==6&&s.id!==9)chassis(body,s)
+  ;[null,null,star,charge,lattice,mortar,coldOrrery,mirror,triplex,moonBlade,mine,hook][s.id](body,bar,rack,gate)
   payload(cell,s);rotor(core,s)
   let barrel,bolt
   if(s.id===5){
@@ -290,9 +286,12 @@ export function buildVariant(s,root,body){
   }else bolt=rack.mesh('bolt',root)
   const mag=cell.mesh('mag',root),rotating=core.mesh('rotor',root)
   rotating.position.set(s.id===9?0:-.096,s.id===9?.006:0,s.id===9?-.367:-.176)
+  if(s.id===6)rotating.position.set(0,0,-.12)
+  if(s.id===9)rotating.position.set(0,.037,-.119)
   if(gate.xyz.length){
     const hatch=gate.mesh('hatch',root)
     if(s.id===2||s.id===7||s.id===9||s.id===11)hatch.position.set(-.083,0,-.175)
+    else if(s.id===6)hatch.position.set(0,0,-.166)
     else if(s.id===3)hatch.position.set(0,.063,-.143)
     else if(s.id===5)hatch.position.set(0,.042,-.309)
   }

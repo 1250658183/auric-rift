@@ -1,4 +1,4 @@
-import {DT,EYE,RADIUS,aim,clamp,line,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
+import {DT,EYE,RADIUS,beasts,shotTime,aim,clamp,line,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
 import {cast,target,weak} from '../shared/target.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {deck,ground} from '../shared/terrain.js'
@@ -109,7 +109,88 @@ function turnToward(d,v,turn){
   if(norm(side)<EPS)side=Math.abs(d.y)<.8?xyz(-d.z,0,d.x):xyz(0,d.z,-d.y)
   return tip(scale(d,Math.cos(turn)),side,Math.sin(turn)/norm(side))
 }
-function turnDisc(f){f.returning=true;f.hits.clear()}
+function turnDisc(f){f.returning=true;f.hits.clear();f.wings=0;f.core=0}
+
+// Use the same collision footprint as the AI. A field never moves a dormant
+// sentry, displaces an anchored boss or pulls across a low solid obstruction.
+export function impulse(room,e,source,amount){
+  if(!canHit(e)||e.kind==='titan'||e.ward||e.steadfast||e.phase==='spawn'||e.phase==='strike')return
+  const dx=e.x-source.x,dz=e.z-source.z,length=Math.hypot(dx,dz)
+  if(length<.05||!line(source,center(e),room.map))return
+  const distance=(e.elite?.35:1)*Math.max(-length,amount),steps=Math.ceil(Math.abs(distance)/.2)
+  const scale=distance/(steps*length),radius=beasts[e.kind].r
+  for(let i=0;i<steps;i++)slide(e,room.map,dx*scale,dz*scale,radius,e.base??e.y)
+}
+
+// Sigils belong to the shooter, not to the weapon currently in their hand.
+// Replacing/switching guns cannot transfer a stored detonation to a teammate.
+function inscribe(room,f,e){
+  const marks=e.inscriptions??=new Map(),prior=marks.get(f.p.id)
+  for(const [by,v] of marks)if(v.until<=room.time)marks.delete(by)
+  marks.set(f.p.id,{until:room.time+4,stacks:Math.min(3,1+(prior?.until>room.time?prior.stacks:0))})
+}
+export function sigils(e,now){
+  if(!e.hp||!e.inscriptions?.size)return
+  const result={}
+  for(const [by,v] of e.inscriptions)if(v.until>now)result[by]=v.stacks
+  return Object.keys(result).length?result:undefined
+}
+function detonateSigils(room,a,o){
+  for(const e of room.enemies){
+    const mark=e.inscriptions?.get(a.p.id)
+    if(!canHit(e)||!mark||mark.until<=room.time)continue
+    const pos=center(e)
+    if(distance(o,pos)>46||!line(o,pos,room.map))continue
+    e.inscriptions.delete(a.p.id)
+    event(room,a,'blast',{pos,mode:'sigil',r:.7+.4*mark.stacks})
+    damage(a,e,a.raw*.38*mark.stacks,false,false,undefined,true)
+  }
+}
+
+function bladeCharge(f){
+  const p=f.p
+  if(p.hp&&p.gun===f.slot&&(p.kit??0)===f.kit&&p.loadout?.[p.gun]===f.equipped)p.edge=Math.min(3,(p.edge||0)+1)
+}
+function bladeSweep(room,f,o,d,stop){
+  const {params:k,hits}=f
+  // Sweep the leading edge and two wing tips. Each lane cuts once per leg.
+  // A parry opens a second centre strike, rewarding an aggressive intercept.
+  const along=pos=>clamp(dot(delta(o,pos),d),0,stop)
+  const side=xyz(-d.z,0,d.x),span=norm(side)||1
+  const across=pos=>dot(delta(o,pos),side)/span
+  const lane=(pos,halfHeight)=>{
+    const point=tip(o,d,along(pos)),x=across(pos)
+    if(Math.abs(x)>k.arc)return
+    const axis=tip(point,side,x/span)
+    if(distance(pos,axis)>halfHeight||!line(point,pos,room.map))return
+    return x<-.62?1:x>.62?2:0
+  }
+  const orbs=room.projectiles??[]
+  for(let i=orbs.length-1;i>=0&&(f.parries||0)<4;i--){
+    const orb=orbs[i]
+    if(lane(orb,.62)===undefined)continue
+    orbs.splice(i,1);f.parries=(f.parries||0)+1;f.confirm?.();bladeCharge(f)
+    event(room,f,'intercept',{pos:point(orb)})
+  }
+  const returnMult=f.mechanism===8?1:k.returnMult
+  const raw=f.raw*(f.returning?returnMult:1)
+  if((f.core||0)<k.maxHitsPerLeg+(f.parries?1:0)){
+    const {e}=ray(room,o,d,stop,bodies(room,e=>canHit(e)&&!hits.has(e.id)))
+    if(e){
+      hits.add(e.id);f.core=(f.core||0)+1;damage(f,e,raw);bladeCharge(f)
+    }
+  }
+  if(f.wings===3)return
+  for(const e of room.enemies){
+    if(!canHit(e)||hits.has(e.id))continue
+    const wing=lane(center(e),.71)
+    if(!wing||f.wings&wing)continue
+    hits.add(e.id);f.wings|=wing
+    damage(f,e,raw*.68);bladeCharge(f)
+    if(f.wings===3)break
+  }
+}
+
 const armed=(f,time)=>f.armAt!==undefined&&time+EPS>=f.armAt&&time<f.expires-EPS
 
 // Cycle commits ammo, recovery and the next serial after acceptance. Retain
@@ -141,6 +222,7 @@ export function weaponAction(room,p,c,g,alt,ops){
   case 'lob':case 'homing':case 'return':case 'mine':case 'stagger-bolt':case 'flak':
     if(full())return false
     shot(o,false,projectile)
+    if(mode==='flak')detonateSigils(room,a,o)
     return add({pos:point(o),dir:d,vy:d.y*k.speed,left:k.range??Infinity,life:k.fuse??k.flightTTL??k.ttl??Infinity,
       lock:mode==='homing'?acquire(room,o,d,k):undefined,hits:mode==='return'?new Set():undefined})
 
@@ -157,6 +239,18 @@ export function weaponAction(room,p,c,g,alt,ops){
     return impact(pos,near(room,pos,k.radius,k.maxTargets),k.radius,o,projectile)
   }
   case 'recall':{
+    if(p.edge>=3){
+      const foes=near(room,o,22,5)
+      if(foes.length){
+        shot(foes[0].pos,true,projectile);p.edge=0
+        a.prepare?.(a.raw,foes.map(v=>v.e))
+        for(const {e,pos} of foes){
+          event(room,a,'bolt',{mode:'blade-rain',from:o,to:pos})
+          damage(a,e)
+        }
+        return true
+      }
+    }
     const f=owned('return').find(f=>!f.returning&&room.time-f.born+EPS>=k.minAge)
     if(!f)return false
     shot(point(f.pos),false,projectile)
@@ -213,13 +307,48 @@ export function weaponAction(room,p,c,g,alt,ops){
     const charge=mode==='charge'?clamp(p.weaponCharge??0,0,1):undefined
     const from=mode==='feedback'&&contact?center(e):null
     const relay=from?near(room,from,k.hopRadius,1,new Set([e.id]))[0]:null
-    const raw=from?(relay?a.raw:g.dmg*k.fallbackMult):charge===undefined?a.raw:a.raw*mix(k.minMult,k.maxMult,charge)
-    shot(h.to,contact,charge===undefined?undefined:{charge})
+    let raw=from?(relay?a.raw:g.dmg*k.fallbackMult):charge===undefined?a.raw:a.raw*mix(k.minMult,k.maxMult,charge)
+    if(charge>=1-EPS&&contact){
+      // All shots sample one rewind frame. Never wake a second outpost
+      // behind the reticle target or extend this ray through solid cover.
+      const hits=[h],seen=new Set([e.id])
+      let last=h
+      while(seen.size<boxes.length){
+        last=ray(room,o,d,k.range,boxes.filter(box=>!seen.has(box.id)),true)
+        if(!last.e||!canHit(last.e)||seen.has(last.e.id))break
+        hits.push(last);seen.add(last.e.id)
+      }
+      shot(hits.at(-1).to,true,{charge})
+      a.prepare?.(raw,hits.map(v=>v.e))
+      const critical=hits.find(v=>v.critical)
+      for(const [i,v] of hits.entries())damage(a,v.e,i?raw*.72:raw,v.critical,!i)
+      if(critical){
+        const pos=critical.to
+        event(room,a,'blast',{pos,r:3.4})
+        for(const {e} of near(room,pos,3.4,3,seen))damage(a,e,raw*.45,false,false,undefined,true)
+      }
+      return true
+    }
+    let visual=charge===undefined?undefined:{charge}
+    if(mode==='tether'){
+      // Only a completed, uninterrupted channel can prime the next lock.
+      const prev=p.beamLink
+      const streak=contact&&prev?.id===e.id&&prev.until>=room.time&&prev.kit===a.kit?Math.min(3,prev.streak+1):0
+      p.beamLink=null
+      a.streak=streak;a.heat=streak/3
+      raw*=1.12**streak*(p.vent>0?1.35:1)
+      a.raw=raw
+      // Accelerated beam builds must complete all four pulses before
+      // spending the next cell, or separate channels can overlap.
+      if(p.mods)a.params={...k,interval:shotTime(p)/k.pulses}
+      visual={heat:a.heat,vent:p.vent>0}
+    }
+    shot(h.to,contact,visual)
     const struck=damage(a,e,raw,h.critical,!alt)
     if(relay)bolt(room,a,from,relay.pos)
     if(mode==='chain'&&struck)hops(room,a,e)
     if(mode==='weak-mark'&&struck&&e.hp)e.weaponMark={until:room.time+k.markTime,bonus:k.markBonus,by:p.id}
-    if(mode==='burst'||mode==='tether'&&struck&&e.hp)return add({foe:e,next:room.time+k.interval,left:(k.rounds??k.pulses)-1})
+    if(mode==='burst'||mode==='tether'&&struck&&e.hp)return add({foe:e,next:room.time+a.params.interval,left:(k.rounds??k.pulses)-1})
     if(mode==='backstep-shot')return add({dir:aim(p.yaw),left:k.stepTime})
     return true
   }
@@ -237,7 +366,8 @@ function channel(room,f){
   f.next+=k.interval
   if(tether){
     const ramp=f.mechanism===11?1+.08*(k.pulses-f.left):1
-    bolt(room,f,o,to);damage(f,e,f.raw*ramp)
+    event(room,f,'bolt',{from:o,to,heat:f.heat});damage(f,e,f.raw*ramp)
+    if(f.left===1&&e.hp)p.beamLink={id:e.id,until:room.time+.5,streak:f.streak,kit:f.kit}
   }
   else{
     const h=ray(room,o,aim(p.yaw,p.pitch),k.range,bodies(room),true)
@@ -280,6 +410,11 @@ function flight(room,f){
   const {mode,params:k,p,pos:o}=f,map=room.map,dt=Math.min(f.life,DT)
   f.life-=dt
   const alive=f.life>EPS
+  // Aim low for a planted gravity well. A high airburst leaves the enemy
+  // formation untouched until impact and can clear distant cover.
+  if(f.rest&&f.life<=k.pullTime+EPS){
+    for(const {e} of near(room,o,k.pullRadius,6))impulse(room,e,o,-dt*10)
+  }
   if(f.rest)return alive||burstAt(room,f) // Only a lob rests before its fuse expires.
   if(f.lock){
     const pos=center(f.lock),v=delta(o,pos)
@@ -306,18 +441,15 @@ function flight(room,f){
     if(e){
       const stagger=k.stagger&&e.kind!=='titan'&&!e.elite&&!e.ward&&!e.steadfast&&
         !['spawn','stun','dead'].includes(e.phase)
-      if(damage(f,e,f.raw,false,false,stagger&&e.phase==='wind')&&stagger&&e.hp)change(e,'stun',k.stagger)
+      if(damage(f,e,f.raw,false,false,stagger&&e.phase==='wind')&&e.hp){
+        if(stagger)change(e,'stun',k.stagger)
+        if(mode==='homing')inscribe(room,f,e)
+      }
       return false
     }
   }
   if(mode==='return'){
-    const skip=f.hits
-    while(skip.size<k.maxHitsPerLeg){
-      const {e}=ray(room,o,d,stop,bodies(room,e=>canHit(e)&&!skip.has(e.id)))
-      if(!e)break
-      const returnMult=f.mechanism===8&&f.gun===9?1:k.returnMult
-      skip.add(e.id);damage(f,e,f.raw*(f.returning?returnMult:1))
-    }
+    bladeSweep(room,f,o,d,stop)
     if(f.returning){
       f.pos=tip(o,d,len)
       return alive&&!cover&&len<max-EPS
@@ -361,5 +493,5 @@ export function stepWeaponActions(room){
 }
 
 export function weaponTraces(room){
-  return (room.weaponEffects??[]).filter(f=>f.pos).map(({id,pos,mode,gun,r})=>({id,...point(pos),mode,gun,...(r?{r}:{})}))
+  return (room.weaponEffects??[]).filter(f=>f.pos).map(({id,pos,mode,gun,r,rest})=>({id,...point(pos),mode,gun,...(r?{r}:{}),...(rest?{well:true}:{})}))
 }

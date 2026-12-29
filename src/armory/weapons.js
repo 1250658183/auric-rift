@@ -81,11 +81,11 @@ function collimator(i,parent,spec=tracks[i]){
   if(!pupils.has(spec.iris))pupils.set(spec.iris,new T.CircleGeometry(spec.iris,64))
   const lens=new T.Mesh(pupils.get(spec.iris),new T.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{focus:{value:0},hue:{value:new T.Color([0x32faff,0xffb03c,0x7cffff][i])},dial:{value:i}},
+    uniforms:{focus:{value:0},tension:{value:0},projection:{value:spec.id===6||spec.id===9||spec.id===11?1:0},hue:{value:new T.Color(spec.id===11?0xbbff52:spec.id===9?0x8ef0b2:[0x32faff,0xffb03c,0x7cffff][i])},dial:{value:i}},
     vertexShader:`varying vec2 local;
       void main(){local=(uv-.5)*2.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 local;
-      uniform float focus,dial;
+      uniform float focus,dial,tension,projection;
       uniform vec3 hue;
       float line(float x,float r){float aa=max(.003,fwidth(x)*.56);return 1.-smoothstep(r-aa,r+aa,abs(x));}
       void main(){
@@ -117,6 +117,12 @@ function collimator(i,parent,spec=tracks[i]){
           mark+=line(p.y,.004)*step(.033,p.x)*step(p.x,.085);
           mark+=line(p.x,.004)*step(.033,p.y)*step(p.y,.085);
         }
+        if(tension>.0){
+          float aperture=.51-.35*tension;
+          float jaws=line(r-aperture,.011)*smoothstep(.41,.52,cos(atan(local.y,local.x)*4.+.79));
+          mark+=jaws+line(r-.76,.016)*step(atan(local.x,local.y),6.2831853*tension-3.14159265);
+        }
+        opacity*=1.-projection;
         float reticle=clamp(dots+mark,0.,1.)*smoothstep(.32,.97,focus);
         float halo=max(line(r,dial>1.5?.019:.032),smoothstep(.067,.41,mark)*.5)*focus;
         dye=mix(dye,vec3(.001,.003,.006),halo);
@@ -138,8 +144,9 @@ function collimator(i,parent,spec=tracks[i]){
     iris.position.copy(lens.position);iris.position.z-=.001
     iris.renderOrder=-6;iris.name='exit pupil';parent.add(iris)
   }
-  return a=>{
+  return (a,wind=0)=>{
     lens.material.uniforms.focus.value=a
+    lens.material.uniforms.tension.value=spec.id===3?wind:0
     if(iris){iris.visible=a>.66;iris.scale.setScalar(.986*smooth(.66,.94,a))}
   }
 }
@@ -320,6 +327,15 @@ function muzzle(b,i){
   }
 }
 function magazine(b,i){
+  if(i===1){
+    b.tube(red,0,0,0,.032,.133,16)
+    b.ring(brass,0,0,.054,.033,.019,.021,16)
+    b.tube(edge,0,0,.067,.035,.006,16)
+    b.tube(black,0,0,.071,.015,.004,12)
+    b.tube(hot,0,0,.074,.01,.003,12)
+    for(let j=0;j<3;j++)b.ring(j===1?hot:gold,0,0,-.052+j*.013,.033,.029,.006,16)
+    return
+  }
   const steelColor=i===1?bronze:steel
   b.profile(steelColor,[[-.061,.074,.133,0,-.018],[-.049,.085,.169,0,-.025],[.042,.085,.157,0,-.02],[.059,.076,.134,0,-.014]],2)
   for(const s of sides){
@@ -399,6 +415,48 @@ function chokeSight(b){
       b.tube(sun,s*.064,.007,.039,.006,.004,10)
       b.fin(gold,[[s*.054,.017],[s*.069,.032],[s*.083,.025],[s*.076,.008]],.003,.041)
       b.fin(ink,[[s*.057,.017],[s*.069,.027],[s*.078,.022],[s*.073,.011]],.024,.004)
+    })
+  }
+}
+// The launcher carries a graduated brass quadrant. Its interrupted rim
+// leaves a clear window for reading lob elevation above the target.
+function quadrant(b){
+  const y=tracks[1].sight
+  b.block(ink,0,y-.076,-.008,.178,.041,.096,.28)
+  b.arc(bronze,0,y,.009,.092,.066,.032,2.01,5.406,28)
+  b.arc(red,0,y,.024,.089,.068,.012,2.01,5.406,28)
+  b.arc(edge,0,y,.029,.091,.086,.006,2.01,5.406,28)
+  b.arc(black,0,y,.031,.083,.058,.006,2.01,5.406,28)
+  for(let j=-10;j<=10;j++){
+    const a=j*.26
+    b.at([0,y,.036],[0,0,a],()=>{
+      b.block(j%2?edge:hot,0,-.071,0,j%2?.003:.006,j%2?.009:.02,.004,.15)
+      if(j%5===0)b.block(gold,0,-.09,-.023,.018,.014,.042,.16)
+    })
+  }
+  for(const sign of sides){
+    b.tube(steel,sign*.094,y,-.005,.031,.054,16,side)
+    b.ring(red,sign*.109,y,-.005,.033,.021,.017,16,side)
+    b.block(gold,sign*.061,y+.042,.004,.037,.029,.047,.21,[0,0,-sign*.65])
+    b.tube(hot,sign*.061,y+.042,.031,.008,.006,8)
+  }
+}
+
+// The beam is aimed through a pair of open, prismatic tuning forks.
+function induction(b){
+  const y=tracks[0].sight,lime=lit(0xbbff52)
+  b.block(cobalt,0,y-.071,-.038,.165,.042,.154,.23)
+  for(const sign of sides){
+    b.at([0,y,.014],null,()=>{
+      const shell=[[.034,-.051],[.085,.024],[.096,.039],[.086,-.026],[.065,-.057]]
+      b.fin(teal,shell.map(([x,h])=>[x*sign,h]),0,.077)
+      b.link(gold,[sign*.084,.034,.04],[sign*.043,-.053,.04],.003,.013)
+      b.link(lime,[sign*.077,.029,.044],[sign*.036,-.047,.044],.002,.006)
+      b.link(lime,[sign*.085,.014,.044],[sign*.071,-.041,.044],.002,.004)
+      b.tube(ink,sign*.07,-.05,.005,.022,.093,8)
+      b.ring(gold,sign*.07,-.05,.054,.022,.016,.006,8)
+      b.tube(lime,sign*.07,-.05,.056,.012,.006,8)
+      b.tube(black,sign*.07,-.05,.059,.005,.004,6)
     })
   }
 }
@@ -560,8 +618,11 @@ export function weapon(id=0){
       bar.mesh('barrel',template);rack.mesh('bolt',template);cell.mesh('mag',template)
       capacitor(i,template,body)
     }else buildVariant(spec,template,body)
-    body.at([0,spec.sight-tracks[i].sight,0],null,()=>[reflex,chokeSight,sight][i](body))
-    append(body,panel.base);body.mesh('receiver',template)
+    if(id!==6&&id!==9){
+      body.at([0,spec.sight-tracks[i].sight,0],null,()=> (id===5?quadrant:id===11?induction:[reflex,chokeSight,sight][i])(body))
+      append(body,panel.base)
+    }
+    body.mesh('receiver',template)
     structures.set(id,template)
   }
   // Geometry and static metal are shared; counters, optic focus and glow are not.
@@ -571,6 +632,7 @@ export function weapon(id=0){
   const mag=root.getObjectByName('mag'),rotor=root.getObjectByName('rotor'),hatch=root.getObjectByName('hatch')??(id===2?bolt:undefined)
   const material=rotor.material
   rotor.material=material.clone();rotor.material.onBeforeCompile=material.onBeforeCompile
+  if(id===6||id===9)root.getObjectByName('charge').visible=false
   const focus=collimator(i,root,spec)
   const muzzleLocal=new T.Vector3(0,id===5?.035:0,spec.muzzle-(id===5?-.315:0))
   mag.position.set(spec.magX,spec.magY,spec.mag)
@@ -595,11 +657,16 @@ export function animateWeapon(g,r,recoil,since,wind,empty){
   g.mag.rotation.set(.09+.36*extract,extract*.24,-.17*extract)
   if(g.hatch)g.hatch.rotation.y=gate*1.1
   switch(s.action){
+    case 'pump':
+      // Each reload is one inserted shell. Only the pump cycles after firing.
+      g.mag.rotation.set(-.05+.74*extract,-.42*extract,-.21*extract)
+      g.mag.position.x-=.085*extract
+      break
     case 'rail-shuttle':
       g.bolt.position.z+=.093*gate;g.hatch.rotation.y=gate*1.22
       break
     case 'charge-jaws':
-      g.bolt.position.z+=.082*gate;g.bolt.scale.x=1+.22*wind+.37*gate
+      g.bolt.position.z+=.082*gate;g.bolt.scale.x=1-.34*wind+.37*gate
       g.hatch.rotation.set(gate*1.14,0,0)
       g.mag.position.set(-.075*extract,s.magY+.27*extract,s.mag+.05*extract)
       g.mag.rotation.set(.08*extract,0,.36*extract)
@@ -616,7 +683,13 @@ export function animateWeapon(g,r,recoil,since,wind,empty){
       g.bolt.position.x-=.028*gate;g.hatch.rotation.y=gate*.97
       g.mag.position.x-=.047*extract;g.mag.rotation.z-=.22*extract
       break
-    case 'disc-gate':
+    case 'orbit':
+      g.bolt.rotation.z=2.6*open+chamber
+      g.hatch.rotation.set(.2*chamber,open*3.7,0)
+      g.mag.position.set(-.193*extract,.042*extract,s.mag+.07*extract)
+      g.mag.rotation.set(.18*extract,-.34*extract,open*1.57)
+      break
+    case 'crescent':
       g.bolt.position.x-=.037*gate;g.hatch.rotation.y=gate*1.26
       g.mag.position.set(-.145*extract,s.magY-.16*extract,s.mag+.082*extract)
       g.mag.rotation.set(.12*extract,0,-.31*extract)

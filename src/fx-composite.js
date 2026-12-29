@@ -82,6 +82,20 @@ class LayerPool{
 const shell=()=>new T.SphereGeometry(.5,12,8)
 const flame=()=>new T.LatheGeometry([[0,0],[.22,.06],[.31,.23],[.24,.43],[.14,.69],[.035,.9],[0,1]].map(([x,y])=>new T.Vector2(x,y)),9)
 
+// Server hitscan ends at a collision slab. Accept only a front-facing
+// endpoint on the actual face, clipping residue to the nearest edge.
+export function blockContact(from,to,map){
+  if(!map?.blocks||!finitePoint(from)||!finitePoint(to))return
+  for(const b of map.blocks){
+    const dx=to.x-b.x,dz=to.z-b.z,w=b.w-Math.abs(dx),d=b.d-Math.abs(dz)
+    const top=(b.top??b.h)-to.y,bottom=to.y+2
+    if(w<-.003||d<-.003||top<-.003||bottom<0)continue
+    if(w<.003&&dx*(from.x-to.x)>0)return {normal:{x:Math.sign(dx),y:0,z:0},r:Math.min(d,top,bottom)}
+    if(d<.003&&dz*(from.z-to.z)>0)return {normal:{x:0,y:0,z:Math.sign(dz)},r:Math.min(w,top,bottom)}
+    if(top<.003&&from.y>to.y)return {normal:up,r:Math.min(w,d)}
+  }
+}
+
 // A missing normal is only inferred at the *contacted* terrain triangle/deck.
 // An airborne point is never projected down; blocks require an explicit normal.
 export function contactSurface(p,map,normal){

@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {ALT,DT,EYE,FIRE,IDLE,RADIUS,cap,cycle} from '../shared/rules.js'
+import {ALT,DT,EYE,FIRE,IDLE,RADIUS,RELOAD,RELOADED,cap,cycle} from '../shared/rules.js'
 import {target,weak} from '../shared/target.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {guns} from '../shared/weapons.js'
 import {gearDamage,lootTuning} from '../shared/loot.js'
 import {Run} from '../server/run.js'
-import {weaponAction,stepWeaponActions,weaponTraces} from '../server/weapon-actions.js'
+import {weaponAction,stepWeaponActions,weaponTraces,sigils} from '../server/weapon-actions.js'
 
 const close=(value,expected)=>assert.ok(Math.abs(value-expected)<1e-6,`${value} ≈ ${expected}`)
 const stone=(x,z,w=2,d=.02,h=4)=>({x,z,w,d,h})
@@ -515,4 +515,179 @@ test('a missed burst opener still follows live aim, but follow-ups cannot wake a
   assert.deepEqual(events('hit').map(e=>e.mob),[active.id]);assert.equal(sentry.post,2);assert.equal(sentry.hp,sentry.max)
   assert.deepEqual(events('bolt').map(e=>e.serial),[1,1])
   assert.equal(p.hits,1);assert.equal(p.shots,1);assert.equal(p.ammo[0],ammo-1)
+})
+
+test('full charge pierces an entire column, bursts just once and shields untouched posts and cover',()=>{
+  for(const charged of [false,true]){
+    const {mob,p,hits,fire,fx}=arena(3,{blocks:[stone(0,-17)]})
+    const front=mob(0,-8),middle=mob(0,-11),last=mob(0,-14),flank=mob(1.65,-8)
+    mob(0,-19);mob(-1.5,-8,{post:1})
+    p.weaponCharge=charged?1:.82
+    aimAt(p,weak(front));fire()
+    assert.equal(hits[0].crit,true)
+    assert.deepEqual(hits.map(h=>h.id),charged?[front.id,middle.id,last.id,flank.id]:[front.id])
+    assert.equal(fx('blast').length,Number(charged))
+  }
+})
+
+test('gravity works on a planted lob before detonation but never pulls bosses, posts or through cover',()=>{
+  const {p,mob,fire,step,arms,hits}=arena(5,{blocks:[stone(0,-5,6)]})
+  const e=mob(4,-3),post=mob(-4,-3,{post:1}),boss=mob(3,-3,{kind:'titan'}),covered=mob(0,-6)
+  p.pitch=-.46;fire();step(26)
+  assert.equal(arms()[0].well,true);assert.equal(e.x,4)
+  step(24);assert.ok(e.x<1.5);assert.equal(hits.length,0)
+  assert.deepEqual([boss.x,post.x,covered.z],[3,-4,-6])
+  step();assert.ok(hits.some(h=>h.id===e.id))
+  assert.ok(!hits.some(h=>h.id===covered.id||h.id===post.id))
+})
+
+test('homing seals stack per caster, expire and detonate once on visible targets only',()=>{
+  const {p,r,mob,fire,step,ally,fx}=arena(6),other=ally(),e=mob(0,-7)
+  for(const q of [p,p,p,p,other]){fire(false,q);step(28)}
+  assert.deepEqual(sigils(e,r.time),{[p.id]:3,[other.id]:1})
+  r.map.blocks.push(stone(0,-3))
+  fire(true);step(10)
+  assert.equal(fx('blast').length,0)
+  r.map.blocks=[];fire(true)
+  assert.deepEqual(sigils(e,r.time),{[other.id]:1})
+  fire(true)
+  assert.equal(fx('blast').filter(b=>b.mode==='sigil').length,1)
+  step(245);assert.equal(sigils(e,r.time),undefined)
+  fire(true,other)
+  assert.equal(fx('blast').filter(b=>b.mode==='sigil').length,1)
+})
+
+test('crescent cuts a firing lane, parries a seeker and spends three charges on visible foes',()=>{
+  const {p,r,mob,fire,step,hits,fx}=arena(9,{blocks:[stone(0,-12,5)]})
+  const foes=[mob(0,-5),mob(-1.35,-5),mob(1.35,-5),mob(0,-8)]
+  mob(0,-14);mob(1,-6,{post:1})
+  const orb={x:1.1,y:EYE,z:-2,seek:1},blocked={x:0,y:EYE,z:-12.35}
+  r.projectiles.push(orb,blocked)
+  fire();step(18)
+  assert.deepEqual(new Set(hits.map(h=>h.id)),new Set(foes.map(e=>e.id)))
+  assert.equal(p.edge,3);assert.equal(fx('intercept').length,1)
+  assert.equal(fire(true),true);assert.equal(p.edge,0)
+  assert.equal(fx('bolt').filter(b=>b.mode==='blade-rain').length,4)
+  step(60);assert.deepEqual(r.projectiles,[blocked])
+})
+
+test('secondary after a hit by a holstered blade cannot borrow sword charge',()=>{
+  const {p,mob,fire,step,hits}=arena(9)
+  mob(0,-5);fire();p.gun=0;step(24)
+  assert.equal(hits.length,1);assert.ok(!p.edge)
+})
+
+test('shell reload can fire with the first shell and only the full magazine grants reload credit',()=>{
+  const {p}=liveArmory(9)
+  p.gun=1;p.ammo[1]=0
+  assert.equal(cycle(p,IDLE),RELOAD)
+  let fired=false
+  for(let i=0;i<25;i++){
+    const flags=cycle(p,{fire:true})
+    assert.equal(flags&RELOADED,0)
+    if(flags&FIRE){fired=true;break}
+  }
+  assert.ok(fired);assert.equal(p.ammo[1],0);assert.equal(p.reload,0)
+  let credits=0
+  for(let i=0;i<220;i++)if(cycle(p,IDLE)&RELOADED)credits++
+  assert.equal(credits,1);assert.equal(p.ammo[1],cap(p))
+})
+
+test('point blank scatter returns actual pellet contacts and pushes a live target up to cover',()=>{
+  const {p,mob,map,events,command}=liveArmory(5)
+  p.gun=1
+  const e=mob(20,-3,{phase:'move',elite:false})
+  map.blocks.push(stone(20,-4.3))
+  command({fire:true})
+  assert.ok(e.z< -3.3&&e.z> -4.3)
+  const pellets=events('shot')[0].pellets
+  assert.equal(pellets.length,5);assert.equal(new Set(pellets.map(v=>v.x)).size,5)
+  for(const contact of pellets)assert.ok(contact.z>=-4.3)
+})
+
+test('beam locks heat up on completed repeated channels, reset on release and cool down passively',()=>{
+  const {p,mob,command,r,events}=liveArmory(11)
+  mob(20,-5)
+  function frames(n,input){
+    while(n--){r.time+=DT;r.t++;command(input);stepWeaponActions(r)}
+  }
+  frames(148,{fire:true,held:true})
+  const shots=events('shot')
+  assert.deepEqual(shots.map(s=>s.heat),[0,1/3,2/3,1,1])
+  const first=events('hit')
+  assert.ok(first[12].d>first[4].d)
+  const energy=p.ammo[0]
+  frames(64,{})
+  assert.ok(p.ammo[0]>energy)
+  frames(1,{fire:true})
+  assert.equal(events('shot').at(-1).heat,0)
+})
+
+test('a completed manual vent on one or two cells empowers fire, unlike overflow or early reload',()=>{
+  for(const cells of [0,1,2,3]){
+    const {p,mob,events,command,step}=liveArmory(11)
+    mob(20,-6);p.ammo[0]=cells
+    command({reload:true})
+    assert.equal(p.vent,0);assert.ok(p.reload)
+    step(100);assert.equal(p.ammo[0],cap(p))
+    command({fire:true})
+    const perfect=cells===1||cells===2
+    assert.equal(events('shot')[0].vent,perfect)
+    assert.equal(events('hit')[0].d,Math.round(guns[11].dmg*.97*(perfect?1.35:1)))
+    step(150);assert.equal(p.vent,0)
+  }
+})
+
+test('fast beams complete four pulses in one cell without overlapping the next channel',()=>{
+  const {p,mob,command,r,events}=liveArmory(11)
+  p.mods[2]=3
+  mob(20,-6)
+  for(let n=0;n<115;n++){
+    r.t++;r.time+=DT;command({fire:true,held:true});stepWeaponActions(r)
+    assert.ok(r.weaponEffects.length<=1)
+  }
+  const first=events('hit')[0].activation
+  assert.equal(events('hit').filter(e=>e.activation===first).length,4)
+  assert.equal(events('shot')[3].heat,1)
+})
+
+test('interrupted vent, automatic empty vent and off-hand reload never confer the active bonus',()=>{
+  for(const cause of ['empty','swap','supply']){
+    const {p,mob,step,command}=liveArmory(11)
+    mob(20,-6)
+    p.ammo[0]=cause==='empty'?0:2
+    command({reload:cause!=='empty'})
+    assert.equal(p.venting,cause!=='empty')
+    if(cause==='swap')command({gun:1})
+    if(cause==='supply')p.ammo[0]=cap(p)
+    if(cause==='empty')p.ammo[0]=1
+    step(140)
+    assert.equal(p.vent,0)
+  }
+})
+
+test('complete shell reload remembers an empty start exactly once for reload relics',()=>{
+  const {p,events,command,step,mob}=liveArmory(9)
+  p.gun=1;p.mods[26]=1;p.ammo[1]=0
+  mob(20,-6,{phase:'move'})
+  command({reload:true});step(28);assert.ok(p.ammo[1]>0)
+  assert.equal(events('confluence').length,0)
+  step(180)
+  assert.equal(events('confluence').filter(f=>f.label.includes('紧膛')).length,1)
+  assert.equal(events('hit').filter(f=>f.source==='confluence').length,2)
+})
+
+test('holstering a partial shell reload transfers the remaining shells instead of granting a free magazine',()=>{
+  const {p}=liveArmory(9)
+  p.gun=1;p.ammo[1]=0
+  for(const item of p.gear)item.rarity=2
+  p.resonance={mode:'reload',slots:[0,1]}
+  cycle(p,{reload:true})
+  const shell=p.reload
+  cycle(p,{gun:0})
+  assert.ok(p.backgroundReload[1]>shell*6)
+  for(let n=0;n<30;n++)cycle(p,IDLE)
+  assert.equal(p.ammo[1],0)
+  for(let n=0;n<130;n++)cycle(p,IDLE)
+  assert.equal(p.ammo[1],cap(p,1))
 })

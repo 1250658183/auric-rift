@@ -18,6 +18,14 @@ const archetypes={
   mine:[1500,90,.12,.28,.27,'triangle',650,.08],
   tether:[5100,1350,.1,1.26,.23,'sine',3900,.047]
 }
+// The existing decoded gun body adds texture beneath bespoke transients.
+// Non-firearms get a much lower body mix, leaving headroom for their tail.
+const signature={
+  // [body gain, body pitch, actuator gain, actuator delay, tail length]
+  scatter:[.82,.89,.59,.014,.39],charge:[.48,1.19,.59,.006,.32],
+  lob:[.47,.68,.78,0,.47],homing:[.081,1.53,.64,0,.29],
+  return:[.056,1.78,.79,0,.38],tether:[.086,.64,.44,0,.22]
+}
 const level=(value,fallback=1)=>Number.isFinite(value)?clamp(value,0,1):fallback
 const hidden=()=>!!globalThis.document?.hidden
 const hitKind=e=>e.kill?'kill':e.stun?'stun':['flashover','overload','shatter'].includes(e.reaction)?e.reaction:
@@ -57,11 +65,75 @@ export function hitProfile(e){
   }else if(e.layer==='armor')layers.push([e.broken?1360:780,220,e.broken?.13:.054,e.broken?.14:.067,true,.018,'bandpass'])
   return {kind,layers}
 }
+// Render once per archetype. The moving resonances are integrated chirps.
+// The time constant on the filtered noise keeps the air-swish rate stable
+// across AudioContext sample rates. Avoid allocating live nodes per partial.
+function synthesize(name,data,hz,grit,f){
+  const tau=Math.PI*2,time=data.length/hz,air=1-Math.exp(-tau*930/hz)
+  let band=0
+  for(let i=0;i<data.length;i++){
+    const t=i/hz,u=t/time,noise=grit?.[i%grit.length]??0
+    band+=(noise-band)*air
+    const a=tau*t
+    let y
+    switch(name){
+    case 'lob':{ // Heavy obturator, falling pressure, then the rear vent.
+      const phase=tau*(42*t+3.6*(1-Math.exp(-34*t)))
+      y=.66*Math.sin(phase)*Math.exp(-4*u)+.25*Math.sin(phase*2.06)*Math.exp(-9*u)
+        +.52*band*Math.exp(-((u-.26)**2)*48)
+      break
+    }
+    case 'scatter':{ // Powder crack and the two contacts of the pump.
+      const z=Math.max(0,t-.163),w=Math.max(0,t-.246)
+      y=(.52*noise+.41*Math.sin(a*(96-90*u)))*Math.exp(-14*u)
+        +(z>0?Math.exp(-69*z)*(.53*band+.29*Math.sin(z*tau*415)):0)
+        +(w>0?Math.exp(-92*w)*(.39*noise+.45*Math.sin(w*tau*224)):0)
+      break
+    }
+    case 'charge':{ // Resonant rail discharge, dual-coil beat and sonic crack.
+      const phase=tau*(348*t+26*(1-Math.exp(-29*t)))
+      y=(.38*Math.sin(phase)+.23*Math.sin(phase*1.021))*Math.exp(-4*u)
+        +.31*noise*Math.exp(-((u-.14)**2)*560)
+      break
+    }
+    case 'homing':{ // Three overlapping glass fins spin up in succession.
+      y=0
+      for(let j=0;j<3;j++){
+        const z=t-j*.039
+        if(z>=0)y+=.38*Math.sin(tau*z*(1860-j*192-3650*z))*Math.exp(-21*z)
+      }
+      y+=.16*(noise-band)*Math.sin(Math.PI*u)**2
+      break
+    }
+    case 'return':{ // Blade crossing the ear, followed by a steel ring.
+      const z=Math.max(0,t-.071)
+      y=(1.06*band+.22*noise+.2*Math.sin(a*(830-620*u)))*Math.exp(-((u-.16)**2)*49)
+        +(z>0?Math.exp(-9*z)*(.21*Math.sin(z*tau*2873)+.13*Math.sin(z*tau*1745)):0)
+      break
+    }
+    case 'tether':{ // Powered arc. Successive authoritative contacts overlap.
+      const phase=a*(151+54*u)+.64*Math.sin(a*73)
+      y=(.39*Math.sin(phase)+.16*Math.sin(phase*3)+.15*band)*Math.min(1,(1-u)*5)
+      break
+    }
+    default:
+      y=Math.exp(-u*7)*(.45*Math.sin(a*f)+.22*Math.sin(a*f*2.71)+.18*noise)
+    }
+    data[i]=Math.min(1,Math.max(-1,y))*Math.min(1,t/.0015,(1-u)*14)
+  }
+}
 const wallProfile=[[690,120,.046,.075,true,0,'highpass'],[235,62,.042,.055,false,.009,'square']]
 export function reloadProfile(metadata={}){
   const id=typeof metadata.weapon==='object'?metadata.weapon?.id:metadata.weapon
   const g=guns[Number.isInteger(id)?id:0],span=clamp(Number.isFinite(metadata.span)?metadata.span:g?.reload??1.42,.35,3)
   const empty=metadata.empty===true
+  if(['tether','return','homing','charge'].includes(g?.primary)){
+    const [start,end]=({tether:[7300,144],return:[410,2420],homing:[870,3130],charge:[130,1350]})[g.primary]
+    const layers=[[start,end,Math.min(.49,span*.53),.21,true,span*.07,'bandpass'],
+      [end,start,.11,.11,false,span*.74,'sine']]
+    if(empty)layers.push([end*.42,end,.081,.087,false,span*.86,'triangle'])
+    return {mechanical:g.primary,span,empty,layers}
+  }
   return {mechanical:g?.primary??'hitscan',span,empty,layers:empty?
     [[920,170,.08,.13,true,span*.72,'bandpass'],[2450,630,.11,.12,false,span*.86,'square']]:
     [[1460,810,.052,.08,true,span*.68,'bandpass']]}
@@ -248,14 +320,11 @@ export class Sound{
   mechanism(name){
     const key='mechanical:'+name
     if(this.buffers[key])return key
-    const a=archetypes[name],f=name==='low-ammo'?420:a?.[6],time=name==='low-ammo'?.105:a?.[7]
+    const a=archetypes[name],f=name==='low-ammo'?420:a?.[6],time=name==='low-ammo'?.105:signature[name]?.[4]??a?.[7]
     if(!this.ctx||!f)return null
     const c=this.ctx,buffer=c.createBuffer(1,Math.ceil(c.sampleRate*time),c.sampleRate),data=buffer.getChannelData(0)
     const grit=this.noise?.getChannelData(0)
-    for(let i=0;i<data.length;i++){
-      const t=i/c.sampleRate,envelope=Math.min(1,t/.0015)*Math.exp(-t*7/time)*(1-i/data.length)
-      data[i]=envelope*(Math.sin(t*f*Math.PI*2)*.45+Math.sin(t*f*2.71*Math.PI*2)*.22+(grit?.[i%grit.length]??0)*.18)
-    }
+    synthesize(name,data,c.sampleRate,grit,f)
     this.buffers[key]=buffer
     return key
   }
@@ -265,9 +334,12 @@ export class Sound{
     if(!other)this.cancel('reload')
     return this.scope({priority:other?0:2,remote:!!other,confirm:false,tag:'fire'},()=>{
       const amount=(other?.265:.9)*level(gain)
-      this.sample(profile.base,amount*(id>2?.7:1),(.964+Math.random()*.06)*(other?.91:1)*(alt?.81:1),pan)
-      this.profile(profile.layers,pan,amount)
-      this.sample(this.mechanism(profile.mechanical),amount*.19,alt?.83:1,pan,.032)
+      const sig=signature[profile.mechanical]
+      const body=sig?.[0]??(id>2?.7:1),pitch=sig?.[1]??1
+      const quiet=id===9||id===6||id===11
+      this.sample(profile.base,amount*body,pitch*(.964+Math.random()*.06)*(other?.91:1)*(alt?.81:1),pan)
+      this.profile(profile.layers,pan,amount*(quiet?.26:.79))
+      this.sample(this.mechanism(profile.mechanical),amount*(sig?.[2]??.19),alt?.83:1,pan,sig?.[3]??.032)
       // Remaining ammo is supplied by authoritative/predicted callers. Never
       // subtract rounds here: refills, alternates and loadouts change capacity.
       if(!other&&Number.isFinite(metadata?.ammo)&&Number.isFinite(metadata?.capacity)&&metadata.capacity>0&&
@@ -282,6 +354,22 @@ export class Sound{
     return this.scope({priority:2,remote:false,confirm:false,tag:name==='reload'?'reload':'action'},()=>this.performAction(name,metadata??{}))
   }
   performAction(name,metadata){
+    if(name==='hammer'&&this.claim('smith-hammer',.18)){
+      this.pulse(5540,870,.063,.24,true,0,0,'bandpass')
+      this.pulse(278,68,.109,.23,false,0,.006)
+      this.pulse(1410,1320,.44,.112,false,0,.014,'sine')
+      this.pulse(2280,2194,.26,.073,false,0,.021,'sine')
+    }
+    if(name==='encounter'&&this.claim('arrival',.42)){
+      // Use a single warning for the whole incoming pack.
+      this.pulse(240,2610,.53,.2,true,0,0,'bandpass')
+      this.pulse(153,62,.47,.19,false,0,.052,'sine')
+      this.pulse(469,407,.47,.097,false,0,.156,'triangle')
+    }
+    if(name==='charged'){
+      this.pulse(1240,3790,.078,.088,false,0,0,'sine')
+      this.pulse(3360,1970,.095,.076,true,0,.033,'bandpass')
+    }
     if(name==='click')this.pulse(1360,658,.069,.097)
     if(name==='dash'){this.pulse(2400,138,.41,.51,true);this.pulse(185,46,.31,.21)}
     if(name==='jump')this.pulse(954,206,.23,.22,true)
@@ -302,7 +390,7 @@ export class Sound{
       this.cancel('reload')
       const profile=reloadProfile(metadata),key=this.mechanism(profile.mechanical)
       const buffer=this.buffers.reload
-      this.sample('reload',.7,buffer?clamp(buffer.duration/profile.span,.5,2):1)
+      this.sample('reload',['return','homing','tether','charge'].includes(profile.mechanical)?.074:.7,buffer?clamp(buffer.duration/profile.span,.5,2):1)
       this.sample(key,.16,1,0,0)
       this.sample(key,.18,profile.empty?.78:1.12,0,profile.span*.55)
       this.profile(profile.layers)
@@ -362,7 +450,16 @@ export class Sound{
       this.pulse(722,706,.78,.21*gain,false,pan,.019)
       this.pulse(1152,1039,.45,.15*gain,false,pan,.012)
     }
+    if(e.type==='bolt'&&e.mode==='tether'){
+      const heat=level(e.heat,0)
+      this.sample(this.mechanism('tether'),(own?.49:.18*atten)*(1+.24*heat),.97+.31*heat,pan)
+    }
     if(e.type==='shot'){
+      if(e.vent&&e.mode==='tether'){
+        this.pulse(4310,390,.17,.21*(own?1:atten*.3),true,pan)
+        this.pulse(988,1740,.103,.126*(own?1:atten*.3),false,pan)
+      }
+      if(e.charge>=.99&&e.mode==='charge')this.pulse(130,32,.35,.32*(own?1:atten*.3),false,pan)
       if(!own)this.fire(e.weapon??e.gun,pan,true,atten,!!e.alt)
       // A no-hit report is a dry contact/miss cue, not a fabricated body hit.
       // Projectile launches have no impact yet. Own shots are fired by main.
@@ -452,7 +549,14 @@ export class Sound{
     }
     if(e.type==='ability'||e.type==='blast'){
       const gain=own?1:.5*atten
-      if(e.discipline==='tactic'){
+      if(e.mode==='sigil'||e.mode==='charge'){
+        this.pulse(6590,910,.2,.32*gain,true,pan,0,'highpass')
+        this.pulse(e.mode==='sigil'?1711:309,67,.31,.32*gain,false,pan)
+      }else if(e.mode==='lob'){
+        this.pulse(73,340,.17,.41*gain,false,pan)
+        this.pulse(2640,83,.56,.51*gain,true,pan,.058)
+        this.pulse(112,29,.55,.48*gain,false,pan,.076)
+      }else if(e.discipline==='tactic'){
         const key=[1080,466,614][e.hero]
         this.pulse(key,key*(e.hero===2?.54:1.48),.18,.27*gain,false,pan)
         this.pulse(key*1.5,key,.16,.13*gain,false,pan,.09)

@@ -1,5 +1,5 @@
-// model selects rifle (0), shotgun (1), or rail (2) geometry. Color tints the
-// barrel FX; recoil scales visual kick. Element is a tag, not a status proc.
+// Model selects a legacy grip and recoil family. ID selects the full rig;
+// element drives status and reactions, color tints the weapon effects.
 // Times are seconds, distances metres, angles radians. Flight uses m/s, gravity
 // m/s² and turnRate rad/s. Sweep each flight step against cover.
 // Primary spends one magazine unit per activation. dmg is per pellet/round/
@@ -23,7 +23,7 @@ export const guns=[
   {
     id:1,name:'熔脉',type:'裂焰霰弹',mag:7,period:.645,reload:1.84,dmg:22,crit:1.47,cone:.098,zoom:.85,pellets:11,color:'#ffb353',
     element:'ember',model:1,recoil:1,
-    info:'贴近让十一枚弹片命中；拉远后伤害递减。',tags:['近距散射','独头弹'],
+    info:'八米内击退轻敌。逐发装填，随时开火打断。',tags:['近距散射','独头弹'],
     // Unengraved baseline: min(1, falloffStart / distance) per pellet.
     primary:'scatter',primaryParams:{range:157,falloffStart:12},
     alt:{name:'凝壳',info:'不散射，改用一枚准直弹打远处单敌。',
@@ -42,7 +42,7 @@ export const guns=[
   {
     id:3,name:'凝曜',type:'蓄势轨道枪',mag:6,period:.3,reload:1.86,dmg:116,crit:2.04,cone:.006,zoom:.53,pellets:1,color:'#6cb7ff',
     element:'frost',model:2,recoil:1.08,
-    info:'按住主射蓄力、松手发射；点按抢时机，蓄满打爆发。',tags:['蓄力','标记弱点'],
+    info:'蓄满松手贯穿整列，首个弱点引发冰爆。',tags:['蓄力','标记弱点'],
     // Charge only when ready, lerp damage multiplier with hold time, recover on release.
     primary:'charge',primaryParams:{range:120,chargeTime:.55,minMult:.48,maxMult:1.65},
     // One mark per enemy. The next direct weak-point hit (self or ally) consumes
@@ -62,25 +62,25 @@ export const guns=[
       mode:'feedback',ammo:2,period:.65,mult:2.2,range:48,hopRadius:6,fallbackMult:1}
   },
   {
-    id:5,name:'沉烬',type:'抛射榴弹器',mag:6,period:.9,reload:1.92,dmg:138,crit:1,cone:0,zoom:.88,pellets:1,color:'#ff6545',
+    id:5,name:'沉烬',type:'引力榴弹器',mag:6,period:.9,reload:1.92,dmg:138,crit:1,cone:0,zoom:.88,pellets:1,color:'#ff6545',
     element:'ember',model:1,recoil:1.12,
-    info:'把榴弹抛过掩体，预判引信炸响时的敌群位置。',tags:['越障抛射','封路'],
+    info:'压低炮口落地吸聚再爆炸，或高抛越障空爆。',tags:['越障抛射','封路'],
     // Ignore mobs in flight; rest on first solid contact or airburst at fuse.
-    primary:'lob',primaryParams:{speed:25,gravity:22,fuse:.85,radius:3.15,maxTargets:3},
+    primary:'lob',primaryParams:{speed:25,gravity:22,fuse:.85,radius:3.15,maxTargets:4,pullRadius:5.8,pullTime:.35},
     // Stamp a visible walkable surface. First pulse after one interval; reject while active.
     alt:{name:'余烬封口',info:'瞄地面铺一片余烬，以三次脉冲封住去路。',
       mode:'ember-patch',ammo:2,period:.9,mult:.34,range:25,radius:2.5,pulses:3,interval:.35,maxTargets:3,maxActive:1}
   },
   {
-    id:6,name:'寒翎',type:'导引脉冲枪',mag:14,period:.4,reload:1.58,dmg:74,crit:1,cone:0,zoom:.77,pellets:1,color:'#d4f5ff',
+    id:6,name:'寒翎',type:'追魂符印',mag:14,period:.4,reload:1.58,dmg:74,crit:1,cone:0,zoom:.77,pellets:1,color:'#d4f5ff',
     element:'frost',model:0,recoil:.72,
-    info:'把移动敌人纳入准星附近再射，飞弹会转向追击。',tags:['锁定追踪','近炸拦截'],
+    info:'飞符追敌，命中叠三层霜印。副射引爆视野内的印记。',tags:['追踪叠印','连环引爆'],
     // Pick one visible target by aim angle on launch. Fly straight without a
     // lock or after losing it; never reacquire in flight. lockAngle is a half-angle.
     primary:'homing',primaryParams:{speed:32,range:46,lockRange:30,lockAngle:.17,turnRate:2.8},
     // Straight flight; first visible mob or hostile seeker orb within triggerRadius
     // sets off the blast. Remove only the triggering orb. Contact with cover fizzles.
-    alt:{name:'截星',info:'发射直飞近炸弹，拦截敌方追踪球，或近炸敌群。',
+    alt:{name:'截星',info:'发射近炸拦截弹，同时引爆 46 米内无遮蔽的霜印。',
       mode:'flak',ammo:2,period:.7,mult:1.65,speed:36,range:31,triggerRadius:1.15,radius:2.3,maxTargets:2}
   },
   {
@@ -106,15 +106,15 @@ export const guns=[
       mode:'backstep-shot',ammo:1,period:.7,mult:2,range:23,backstep:2.1,stepTime:.15}
   },
   {
-    id:9,name:'回霜',type:'回旋刃发射器',mag:7,period:.8,reload:1.7,dmg:122,crit:1,cone:0,zoom:.8,pellets:1,color:'#8ef0b2',
+    id:9,name:'回霜',type:'回旋月刃',mag:7,period:.8,reload:1.7,dmg:122,crit:1,cone:0,zoom:.8,pellets:1,color:'#8ef0b2',
     element:'frost',model:0,recoil:.91,
-    info:'出刃后走位改变回程线，争取让同一敌人吃到两段。',tags:['双程飞刃','主动召回'],
+    info:'弧刃扫过两翼、斩碎飞弹。命中或格挡积剑意，三层后副射降下剑雨。',tags:['双程格挡','剑雨'],
     // Turn at outbound range or solid contact. Home to the shooter's current
     // firing origin; stop on return obstruction, catch, or launch TTL. No ammo refund.
-    primary:'return',primaryParams:{speed:34,range:18,returnSpeed:36,ttl:1.6,catchRadius:.65,returnMult:.8,maxHitsPerLeg:1,maxActive:1},
-    // Only an outbound disc of at least minAge can be recalled. No new disc or
-    // TTL; this can act during primary recovery and only raises remaining recovery.
-    alt:{name:'折返令',info:'飞刃尚在去程时付一发弹，立刻改变回程时机。',
+    primary:'return',primaryParams:{speed:34,range:18,returnSpeed:36,ttl:1.6,catchRadius:.65,returnMult:.8,maxHitsPerLeg:1,maxActive:1,arc:1.55},
+    // Three edge charges prioritize blade rain. Otherwise recall an outbound
+    // disc of at least minAge. Neither rewinds the disc timer or recovery.
+    alt:{name:'折返令',info:'提前收刃，或消耗三层剑意向附近五名敌人齐射。',
       mode:'recall',ammo:1,period:.55,mult:1,minAge:.15}
   },
   {
@@ -130,9 +130,9 @@ export const guns=[
       mode:'detonate',ammo:1,period:.5,mult:.95,range:26,aimRadius:.55,radius:4.25}
   },
   {
-    id:11,name:'钩弧',type:'维系电束枪',mag:10,period:.7,reload:1.6,dmg:38,crit:1,cone:0,zoom:.82,pellets:1,color:'#aaef5e',
+    id:11,name:'钩弧',type:'聚焦电束',mag:10,period:.6,reload:1.6,dmg:38,crit:1,cone:0,zoom:.82,pellets:1,color:'#aaef5e',
     element:'shock',model:0,recoil:.68,
-    info:'锁住一名敌人后按住主射，保持通路才会打完四跳。',tags:['持续锁线','近身破围'],
+    info:'连续锁定升温增伤。松手冷却，剩 1–2 格时主动散热可超载。',tags:['聚焦升温','完美散热'],
     // First pulse on the initial cast; stay held and keep the same target
     // in range and line of sight. Break on release, obstruction, swap or reload.
     primary:'tether',primaryParams:{range:27,pulses:4,interval:.15},
