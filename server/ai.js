@@ -12,6 +12,7 @@ import {altitude,bank,feather} from './hawk.js'
 import {advanceFlap} from '../shared/flightpose.js'
 import {storm,fault,pulse,seeker} from './fields.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
+import {regionalWind,regionalMotion,openTide,tideOrder} from './regional.js'
 import {courierOrder,breachTime} from './director.js'
 import {threatBias,squadOrder,roleBeam,roleAttack,roleWind,eliteStep,pursuitRate} from './squad.js'
 export {stepThreats} from './fields.js'
@@ -70,6 +71,7 @@ export function prepare(e,p,action,room){
   }
   const reach=({pounce:7.68,slash:5.15,leap:moves.leap.range,rush:19.12})[action]||0
   e.lunge=clamp(dist(p,e)-(e.kind==='titan'?2.51:.86),0,reach)
+  regionalWind(room,e,p)
   roleWind(room,e)
   room.event('wind',{mob:e.id,action,x:e.x,z:e.z,to:p.id})
 }
@@ -84,6 +86,7 @@ function track(e,p,room){
 }
 function attack(e,p,room){
   const a=e.action,m=moves[a]
+  if(a==='tide'){openTide(room,e);return}
   if(roleAttack(room,e,p))return
   if(a==='strafe'){feather(room,e,p);return}
   if(a==='eclipse'){
@@ -142,12 +145,14 @@ function pursue(e,p,room){
     active++
     if(kind==='hawk'&&f.kind==='hawk')anotherHawk=true
   }
-  const order=e.bounty?courierOrder(room,e,p):squadOrder(room,e,p,los),goal=order?.position||p,tactical=goal!==p
+  const order=e.bounty?courierOrder(room,e,p):e.role==='conch'&&los?tideOrder(room,e,p):squadOrder(room,e,p,los)
+  const goal=order?.position||p,tactical=goal!==p
   const close=boss||d<b.range
-  const canHit=boss||los&&(!ranged||d>1.4)
+  const canHit=boss||los&&(!ranged||d>1.4||order?.shield)
   const aligned=Math.abs(diff(e.yaw,angle(e,p)))<(boss?.34:.4)
   if(e.cool<=0&&close&&canHit&&aligned&&active<(boss?10:4)&&!anotherHawk&&!p.hide&&order?.canAttack!==false){
-    prepare(e,p,chooseAttack(e,d,los,room),room);return
+    const action=e.role==='conch'&&!order?.shield?'shot':chooseAttack(e,d,los,room)
+    prepare(e,p,action,room);return
   }
   if(e.pathAt<=t||e.path&&dist(e,e.path)<.52||!!e.order!==tactical||tactical&&dist(e.order,goal)>1){
     e.order=tactical?goal:null
@@ -179,7 +184,7 @@ function pursue(e,p,room){
   }
   e.vx=mix(e.vx,vx,.155);e.vz=mix(e.vz,vz,.155)
 }
-const timings={...contacts,leap:[moves.leap.contact],rush:[.52],nova:[shock.release],storm:[.05,.34,.63,.92],seek:salvo,fissure:[.08,.84]}
+const timings={...contacts,burrow:[],tide:[.1],anvil:[],omen:[],leap:[moves.leap.contact],rush:[.52],nova:[shock.release],storm:[.05,.34,.63,.92],seek:salvo,fissure:[.08,.84]}
 export function stepEnemy(e,room){
   const t=room.time,form=guardian(e),b=form||beasts[e.kind],boss=!!form
   const speed=e.phase==='spawn'&&e.duration===breachTime?1:e.leapRate||moveRate(boss&&room.bossStage===3,room.hard)
@@ -207,7 +212,7 @@ export function stepEnemy(e,room){
     const a=e.action,m=moves[a]
     if(e.phase==='wind'){
       if(a==='leap')aimLeap(e,p,room,speed)
-      else if(e.progress<(a==='lance'?m.lock:boss?.54:.65)){
+      else if(!regionalMotion(room,e,level)&&e.progress<(a==='lance'?m.lock:boss?.54:.65)){
         const lead=a==='pounce'||a==='slash'?.183:a==='rush'?.195:0
         e.dest={x:p.x+p.vx*lead,y:p.y,z:p.z+p.vz*lead}
         const speed=boss?.049:.068

@@ -29,7 +29,7 @@ function signature(root){
 }
 
 test('private ground loot is capped at four, grounded exactly, decorative and non-raycastable',()=>{
-  const scene=new T.Scene(),view=new GroundLoot(scene),offers=freeze(Array.from({length:20},(_,i)=>offer(i+1,i%12)))
+  const scene=new T.Scene(),view=new GroundLoot(scene),offers=freeze(Array.from({length:20},(_,i)=>offer(i+1,i%guns.length)))
   const snapshot=JSON.stringify(offers)
   view.update(offers,10)
   assert.equal(scene.children.length,4)
@@ -52,7 +52,7 @@ test('private ground loot is capped at four, grounded exactly, decorative and no
 
 test('nested offer validation rejects malformed coordinates, catalog/affix mismatches and paid risk',()=>{
   const scene=new T.Scene(),view=new GroundLoot(scene)
-  const invalid=[null,{},offer(0),offer(1,12),offer(1,0,{gun:'0'}),offer(1,0,{level:6}),
+  const invalid=[null,{},offer(0),offer(1,guns.length),offer(1,0,{gun:'0'}),offer(1,0,{level:6}),
     offer(1,0,{rarity:4}),offer(1,0,{affix:8}),offer(1,0,{ground:null}),
     offer(1,0,{ground:{x:0,y:NaN,z:0}}),offer(1,0,{ground:{x:0,y:0,z:Infinity}}),
     offer(1,0,{ground:{x:'0',y:0,z:0}}),offer(1,0,{ground:[0,0,0]}),
@@ -97,6 +97,17 @@ test('all catalog silhouettes differ geometrically, with no optic, gauge, partic
     const root=scene.children[0],body=model(root),bounds=new T.Box3().setFromObject(body),size=bounds.getSize(new T.Vector3())
     if(gun.id===6){
       assert.ok(size.x>.48&&size.y>.45&&size.z<size.x*.7,'floating focus has a broad disc profile')
+    }else if(gun.id===12||gun.id===13){
+      assert.ok(size.z>.75&&size.z>size.x*2&&size.y>.27,'compact hive and lantern with broad outer mechanisms')
+    }else if(gun.id===14){
+      assert.ok(size.x>1.05&&size.z>.63&&size.y<.2,'tall bow limbs and a narrow arrow channel')
+    }else if(gun.id===15){
+      assert.ok(size.y>.53&&size.z>.4&&size.y>size.z,'open fan leaves extend wider than the bore')
+    }else if(gun.id===17){
+      assert.ok(size.z>.48&&size.z<.6&&size.y>.38,'two short pistols')
+      const right=new T.Box3().setFromObject(body.getObjectByName('receiver'))
+      const left=new T.Box3().setFromObject(body.getObjectByName('bolt'))
+      assert.equal(right.intersectsBox(left),false,'the pair is displayed with separated grips')
     }else assert.ok(size.z>.9&&size.z>size.x*2,'a recognizably long weapon, not a cube')
     signatures.add(signature(body))
     for(const name of ['charge','rotor','collimator','exit pupil'])assert.equal(root.getObjectByName(name),undefined)
@@ -104,7 +115,7 @@ test('all catalog silhouettes differ geometrically, with no optic, gauge, partic
     if(gun.id===10)assert.ok(root.getObjectByName('mine-tray'))
     for(const m of meshes(body))assert.ok([...m.geometry.attributes.position.array].every(Number.isFinite))
   }
-  assert.equal(signatures.size,12)
+  assert.equal(signatures.size,guns.length)
   view.dispose()
 })
 

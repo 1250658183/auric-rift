@@ -1,3 +1,4 @@
+import {articulateChronicle} from './chronicles.js'
 import * as T from 'three'
 import {m,Forge,lit,pi,tau,half,side,vertical,node,clamp,smooth,swing} from './forge.js'
 import {visuals,buildVariant} from './variants.js'
@@ -81,7 +82,7 @@ function collimator(i,parent,spec=tracks[i]){
   if(!pupils.has(spec.iris))pupils.set(spec.iris,new T.CircleGeometry(spec.iris,64))
   const lens=new T.Mesh(pupils.get(spec.iris),new T.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{focus:{value:0},tension:{value:0},projection:{value:spec.id===6||spec.id===9||spec.id===11?1:0},hue:{value:new T.Color(spec.id===11?0xbbff52:spec.id===9?0x8ef0b2:[0x32faff,0xffb03c,0x7cffff][i])},dial:{value:i}},
+    uniforms:{focus:{value:0},tension:{value:0},projection:{value:spec.id===6||spec.id===9||spec.id>=11?1:0},hue:{value:new T.Color(spec.tint??(spec.id===11?0xbbff52:spec.id===9?0x8ef0b2:[0x32faff,0xffb03c,0x7cffff][i]))},dial:{value:i}},
     vertexShader:`varying vec2 local;
       void main(){local=(uv-.5)*2.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 local;
@@ -139,14 +140,14 @@ function collimator(i,parent,spec=tracks[i]){
   // The rail scope relays the full field of its front element to the eye box.
   // Keep the world colour, while covering the tube's inner walls with depth.
   let iris
-  if(i===2){
+  if(i===2&&spec.id<12){
     iris=new T.Mesh(lens.geometry,new T.MeshBasicMaterial({colorWrite:false}))
     iris.position.copy(lens.position);iris.position.z-=.001
     iris.renderOrder=-6;iris.name='exit pupil';parent.add(iris)
   }
   return (a,wind=0)=>{
     lens.material.uniforms.focus.value=a
-    lens.material.uniforms.tension.value=spec.id===3?wind:0
+    lens.material.uniforms.tension.value=spec.id===3||spec.id===14?wind:0
     if(iris){iris.visible=a>.66;iris.scale.setScalar(.986*smooth(.66,.94,a))}
   }
 }
@@ -618,7 +619,7 @@ export function weapon(id=0){
       bar.mesh('barrel',template);rack.mesh('bolt',template);cell.mesh('mag',template)
       capacitor(i,template,body)
     }else buildVariant(spec,template,body)
-    if(id!==6&&id!==9){
+    if(id!==6&&id!==9&&id<12){
       body.at([0,spec.sight-tracks[i].sight,0],null,()=> (id===5?quadrant:id===11?induction:[reflex,chokeSight,sight][i])(body))
       append(body,panel.base)
     }
@@ -632,7 +633,7 @@ export function weapon(id=0){
   const mag=root.getObjectByName('mag'),rotor=root.getObjectByName('rotor'),hatch=root.getObjectByName('hatch')??(id===2?bolt:undefined)
   const material=rotor.material
   rotor.material=material.clone();rotor.material.onBeforeCompile=material.onBeforeCompile
-  if(id===6||id===9)root.getObjectByName('charge').visible=false
+  if(id===6||id===9||id>=12)root.getObjectByName('charge').visible=false
   const focus=collimator(i,root,spec)
   const muzzleLocal=new T.Vector3(0,id===5?.035:0,spec.muzzle-(id===5?-.315:0))
   mag.position.set(spec.magX,spec.magY,spec.mag)
@@ -712,4 +713,5 @@ export function animateWeapon(g,r,recoil,since,wind,empty){
   }
   // Tactical reload keeps a seated round; a dry reload exposes an empty chamber.
   g.mag.visible=!(empty&&r>.475&&r<.515)
+  if(s.id>=12)articulateChronicle(g,r,recoil,since,wind,empty)
 }

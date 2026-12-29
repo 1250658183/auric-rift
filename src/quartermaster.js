@@ -3,7 +3,7 @@ import {affixes,affixPool,rarities,lootTuning,validateLoadout,gearItem,gearMecha
   isSlot,validResonance,canResonate,smithActions,smithPrice,upgradeLimit} from '../shared/loot.js'
 import {canClaimGround} from '../shared/ground-loot.js'
 import {maps} from '../shared/maps.js'
-import {rescueTarget,boons,heroes,runes,engraved} from '../shared/rules.js'
+import {rescueTarget,boons,heroes,runes,imprints,schools,engraved} from '../shared/rules.js'
 import {starTree} from './star-tree.js'
 import {draftable,buildTag,buildLink} from '../shared/buildcraft.js'
 import {icon,boonIcons} from './icons.js'
@@ -76,7 +76,7 @@ function modal(menu,mode,title,view){
     dialogs.add(panel)
     panel.addEventListener('keydown',event=>{
       if(event.key!=='Tab'||!panel.querySelector('.qm-modal'))return
-      const nodes=[...panel.querySelectorAll('button:not(:disabled),select:not(:disabled)')]
+      const nodes=[...panel.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled)')]
         .filter(n=>!n.closest('[hidden]'))
       const first=nodes[0],last=nodes.at(-1)
       if((event.shiftKey&&document.activeElement===first)||(!event.shiftKey&&document.activeElement===last)){
@@ -114,28 +114,118 @@ function describeWeapon(node,id,item=null,brief=false,player=null,slot=0){
     el('p','qm-alt',`副射 · ${w.alt.name}（耗弹 ${ammo} 发）`),el('p','qm-quiet',w.alt.info))
 }
 
+// Challenge v1 has a fixed ordered roster. New weapons may join a future
+// version without changing codes that players have already exchanged.
+const styles=[
+  [0,8,11],  // follow a moving target
+  [2,3,14],  // align a penetrating shot
+  [1,9,15],  // close control
+  [5,10,13], // place an effect before the enemy arrives
+  [4,6,7],   // reroute shots
+  [12,16,17] // set a mark, then cash it in
+]
+const handling=styles.flatMap((row,index)=>row.map(id=>[id,index]))
+const style=new Map(handling)
+let combinations
+function arsenal(){
+  if(combinations)return combinations
+  const pool=[]
+  const roster=guns.slice(0,18)
+  for(const a of roster)for(const b of roster){
+    if(a.element===b.element||style.get(a.id)===style.get(b.id))continue
+    for(const c of roster){
+      if(c.element===a.element||c.element===b.element||Math.max(a.id,b.id,c.id)<12)continue
+      if(style.get(c.id)===style.get(a.id)||style.get(c.id)===style.get(b.id))continue
+      pool.push([a.id,b.id,c.id])
+    }
+  }
+  combinations=pool
+  return pool
+}
+export function replayArmory(code){
+  if(typeof code!=='string'||!/^\d{6}$/.test(code))return null
+  const pool=arsenal()
+  return pool[Number(code)%pool.length].slice()
+}
+export function rollArmory(previous,entropy=globalThis.crypto){
+  const pool=arsenal()
+  // A fresh challenge replaces all three weapons. Select a disjoint hand
+  // directly, then encode its public pool index so recipients never need to
+  // know the original player's loadout. Leading zeroes are significant.
+  const eligible=[]
+  for(let i=0;i<pool.length;i++)if(pool[i].every(id=>!previous.includes(id)))eligible.push(i)
+  const [draw,variant]=entropy.getRandomValues(new Uint32Array(2))
+  const index=eligible[draw%eligible.length]
+  const variants=1+Math.floor((999999-index)/pool.length)
+  const code=String((variant%variants)*pool.length+index).padStart(6,'0')
+  return {code,ids:pool[index].slice()}
+}
+const challengeKey='auric-armory-challenge-1'
+const examples=[
+  ['霜线',[15,14,17],'架风墙挡弹，弦月蓄满贯穿，切双汐贴近引爆。'],
+  ['蜂火',[13,12,16],'先布浮炮，寄针盯住主敌，切蚀刻把火引向邻敌。'],
+  ['截流',[11,9,6],'连续电束升温，月刃截弹，飞符叠印再引爆。'],
+  ['破阵',[1,3,5],'霰弹逼退前排，重炮聚敌，蓄满凝曜击穿整列。']
+]
+const filters=[
+  ['全部',()=>true],['新武器',w=>w.id>=12],['蓄力',w=>!!w.primaryParams.chargeTime],
+  ['电弧',w=>w.element==='shock'],['灼焰',w=>w.element==='ember'],['寒蚀',w=>w.element==='frost']
+]
+const sameDraft=(a,b)=>b?.length===3&&a.every((id,i)=>b[i]===id)
+const instructions=[
+  '追踪弱点','靠近击退','对齐后排','蓄满松手','电弧弹链','抛射聚敌',
+  '追踪叠印','借墙反弹','三连点射','挥刃格挡','埋雷封路','锁定升温',
+  '寄针收束','布炮遥爆','长按松弦','架盾扇射','引燃连锁','双持蓄霜'
+]
+
+function catalogPreview(node,id){
+  if(node.dataset.preview===String(id))return
+  node.dataset.preview=id
+  const w=guns[id],draw=w.primaryParams.chargeTime
+  node.dataset.quality={shock:1,ember:3,frost:2}[w.element]
+  const primary=draw?`长按 ${draw} 秒，松手发射`:instructions[id]
+  const damage=draw?number(w.dmg*w.primaryParams.maxMult):w.dmg
+  const rounds=w.primaryParams.rounds??w.primaryParams.pulses??w.pellets
+  const stat=(label,value)=>group('',el('small','',label),el('b','',value))
+  node.replaceChildren(group('qm-bar',el('strong','qm-name',w.name),el('small','',elements[w.element]+' · '+w.type)),
+    group('qm-illustration',emblem(id,true)),
+    group('qm-specs',stat(draw?'满蓄伤害':w.primary==='sentry'?'每轮伤害':'单次伤害',damage+(rounds>1?' ×'+rounds:'')),
+      stat('容量',w.mag),stat('换弹',w.reload+' s')),
+    group('qm-tech',el('b','',primary),el('p','',w.info)),
+    group('qm-tech qm-trigger',el('b','',`V 副射 · ${w.alt.name}　${w.alt.ammo} 发`),el('p','',w.alt.info)))
+}
+
 export function armory(menu){
   if(reopen(menu,'armory'))return
-  const g=menu.g,draft=validateLoadout(g.opts.loadout),root=el('div','qm qm-modal qm-workbench')
-  const grid=el('div','qm-library'),bar=el('div','qm-bar'),note=status()
+  const g=menu.g,draft=validateLoadout(g.opts.loadout),root=el('div','qm qm-modal qm-workbench qm-armory')
+  const grid=el('div','qm-library'),note=status()
   const reset=button('恢复初始武器'),save=button('保存配装','action warm')
-  let active=0,preview=draft[0]
-  const selector=el('div','qm-tabbar'),info=el('div','qm-card qm-weapon')
+  let active=0,preview=draft[0],filter=0
+  const selector=el('div','qm-tabbar qm-slots'),info=el('div','qm-card qm-weapon')
   const destinations=slots.map(i=>{
     const b=button('')
-    b.onclick=()=>{active=i;preview=draft[i];render()}
+    b.onclick=()=>{
+      active=i;preview=draft[i]
+      if(!filters[filter][1](guns[preview]))filter=0
+      render()
+    }
     selector.append(b);return b
   })
   const cards=guns.map(w=>{
     const b=button('','qm-slot'),badge=el('small')
     b.dataset.quality={shock:1,ember:3,frost:2}[w.element]
-    b.append(group('qm-bar',el('strong','',w.name),badge),emblem(w.id,true),el('small','',w.tags[0]))
-    b.onmouseenter=b.onfocus=()=>{preview=w.id;describeWeapon(info,w.id)}
+    b.dataset.gun=w.id
+    b.append(group('qm-bar',el('strong','',w.name),badge),emblem(w.id,true),el('small','',instructions[w.id]))
+    const inspect=()=>{preview=w.id;catalogPreview(info,w.id)}
+    b.onfocus=inspect
+    // Opening a panel under a stationary cursor must not replace the
+    // selected slot's preview. A touch scroll must not inspect every tile.
+    b.onpointermove=e=>{if(e.pointerType==='mouse'&&preview!==w.id)inspect()}
     b.onclick=()=>{
       const prior=draft.indexOf(w.id)
       if(prior!==-1)draft[prior]=draft[active]
       draft[active]=preview=w.id
-      text(note,'选定武器后，点击保存配装生效。')
+      text(note,`${active+1} 号位 · ${w.name}　按 V 或点副射使用「${w.alt.name}」。`)
       render()
     }
     grid.append(b);return {b,badge}
@@ -143,40 +233,86 @@ export function armory(menu){
   const lockReason=()=>g.state&&!profilePhases.includes(g.state.phase)?'仅可在大厅、队伍或结算界面更改。':
     g.state&&!g.online?'连接中断，重连后可保存到队伍。':''
   function render(){
-    destinations.forEach((b,i)=>{text(b,(i+1)+' · '+guns[draft[i]].name);setPressed(b,i===active)})
+    // At spawn the server selects the hero's slot, independent of which
+    // preview the player is currently editing.
+    const hero=g.me?.hero??g.opts.hero??0
+    destinations.forEach((b,i)=>{
+      text(b,(i+1)+' · '+guns[draft[i]].name)
+      setPressed(b,i===active)
+      b.toggleAttribute('data-start',i===hero)
+      b.title=i===hero?heroes[i].name+'的起手武器':'点击更换本栏武器'
+    })
     cards.forEach(({b,badge},id)=>{
-      const slot=draft.indexOf(id)
-      text(badge,slot<0?elements[guns[id].element]:(slot+1)+' 号位')
+      const slot=draft.indexOf(id),w=guns[id]
+      b.hidden=!filters[filter][1](w)
+      text(badge,slot<0?elements[w.element]:(slot+1)+' 号位')
       setPressed(b,id===draft[active])
       b.dataset.assigned=String(slot>=0)
     })
-    describeWeapon(info,preview)
+    presets.forEach((b,i)=>setPressed(b,sameDraft(draft,examples[i][1])))
+    filterControls.forEach((b,i)=>setPressed(b,i===filter))
+    catalogPreview(info,preview)
+    showCodeStatus()
     const lock=lockReason();available(save,!lock)
     if(lock)text(note,lock)
     else if(note.textContent.startsWith('连接中断'))text(note,'')
   }
-  reset.onclick=()=>{draft.splice(0,3,...slots);preview=draft[active];text(note,'已恢复风隼、熔脉和星轨；保存后生效。');render()}
+  function choose(ids,message){
+    draft.splice(0,3,...ids);preview=draft[active];filter=0
+    text(note,message);render()
+  }
+  reset.onclick=()=>choose(slots,'已恢复风隼、熔脉和星轨，保存后生效。')
   save.onclick=()=>{
-    const lock=lockReason()
-    if(lock||menu.mode!=='armory')return
+    if(lockReason()||menu.mode!=='armory')return
     const loadout=validateLoadout(draft)
     g.opts.loadout=loadout;g.save()
     if(g.state)g.send({type:'loadout',loadout})
-    text(note,g.state?'已保存起始配装，并发送给队伍。':'已保存起始配装。')
+    text(note,'已保存 · '+loadout.map(id=>guns[id].name).join(' / ')+'　下次出征生效。')
   }
-  const sets=group('qm-tabbar',reset)
-  for(const [name,ids] of [['截流 · 光束 / 弧刃 / 霜印',[11,9,6]],['破阵 · 霰弹 / 穿甲 / 重炮',[1,3,5]]]){
-    const preset=button(name)
-    preset.onclick=()=>{
-      draft.splice(0,3,...ids);preview=draft[active]
-      text(note,'预览中 · '+draft.map(id=>guns[id].name).join(' / ')+'　保存后生效')
+  const sets=group('qm-tabbar qm-presets')
+  const presets=examples.map(([name,ids,tip])=>{
+    const b=button(name)
+    b.title=tip;b.onclick=()=>choose(ids,tip)
+    sets.append(b);return b
+  })
+  const tabs=el('div','qm-tabbar qm-filters')
+  const filterControls=filters.map(([label,match],i)=>{
+    const b=button(label)
+    b.onclick=()=>{
+      filter=i
+      if(!match(guns[preview]))preview=guns.find(match).id
       render()
     }
-    sets.append(preset)
+    tabs.append(b);return b
+  })
+  const roll=button('随机武装挑战','qm-button qm-roll'),seed=el('input','qm-seed'),replay=button('复现')
+  seed.type='text';seed.inputMode='numeric';seed.maxLength=6;seed.placeholder='挑战码';seed.autocomplete='off'
+  seed.setAttribute('aria-label','六位武装挑战码')
+  let last=stateOf(menu).lastChallenge
+  if(!last)try{last=localStorage.getItem(challengeKey)}catch{}
+  if(replayArmory(last))seed.value=last
+  function apply(code){
+    const ids=replayArmory(code)
+    if(!ids){text(note,'请输入六位数字，只复现配装，不改变地图。');return}
+    stateOf(menu).lastChallenge=code
+    try{localStorage.setItem(challengeKey,code)}catch{}
+    seed.value=code
+    choose(ids,`挑战码 ${code} · 三种元素，三种打法。分享此码即可复现武器顺序。`)
   }
-  bar.append(sets,save)
-  root.append(group('qm-bar',selector,el('p','qm-quiet','先选槽位，再选武器。选择已装备的武器可交换槽位。')),
-    group('qm-catalog',grid,info),bar,note)
+  function showCodeStatus(){
+    const matched=sameDraft(draft,replayArmory(seed.value))
+    seed.toggleAttribute('data-matched',matched)
+    seed.title=matched?'挑战码与当前配装一致。分享此码可复现武器顺序。':'输入六位数字，复现起始武器和顺序。挑战码不影响地图。'
+  }
+  seed.oninput=showCodeStatus
+  seed.onfocus=()=>seed.select()
+  seed.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();apply(seed.value)}}
+  replay.onclick=()=>apply(seed.value)
+  roll.onclick=()=>apply(rollArmory(draft).code)
+  const actions=group('qm-bar qm-save',reset,note,save)
+  text(note,'◆ 起手武器。先选槽位再选枪，点已装备的枪换位。')
+  root.append(group('qm-bar qm-draw',selector,group('qm-tabbar qm-seedbar',roll,seed,replay)),
+    group('qm-bar qm-choicebar',tabs,sets),group('qm-catalog',grid,info),actions)
   modal(menu,'armory','起始配装',{root,render})
 }
 
@@ -434,7 +570,7 @@ function buildGrid(menu){
         glyph:boonIcons[i]??'gem',info:b.info,label:buildTag(i)||b.category})
     })
     runes.forEach((r,i)=>{
-      if(engraved(p,i))entries.push({kind:'rune',id:'r'+i,name:r.name,glyph:'pen',info:r.info,label:'铭刻'})
+      if(engraved(p,i))entries.push({kind:'rune',id:'r'+i,name:r.name,glyph:'pen',info:guns[i>>1].name+' · '+r.info+' 同系其余武器 · '+imprints[i],label:schools[i>>1]+'铭刻'})
     })
     for(const entry of entries){
       const b=button('','qm-sigil')
@@ -454,7 +590,7 @@ function packView(menu){
   const sheet=button('构筑总览'),near=button('地面装备'),nav=group('qm-tabbar',sheet,near)
   const hero=el('div','qm-hero'),stats=el('div','qm-stats-list')
   const statsPanel=group('qm-stat-panel',hero,stats,
-    el('p','qm-foot','DPS 按无甲单体持续主射估算，蓄力武器按满蓄计算，不计换弹、弱点与条件触发。'))
+    el('p','qm-foot','DPS 按无甲单体持续主射估算，弓与轨道枪按满蓄，浮炮按单座，不计换弹、弱点和条件触发。'))
   const ammo=el('p','qm-link'),badge=buildGrid(menu),weapon=el('p','qm-quiet')
   let showingLoot=false,review='',confirm='',scope='',heroId=null
   const picker=loadoutPicker(menu,()=>{confirm=''})
@@ -487,7 +623,7 @@ function packView(menu){
       hero.replaceChildren(el('i',`portrait h${p.hero??0}`),group('',el('b','qm-name',h.name),el('p','qm-quiet',h.role)))
     }
     const rows=[['生命',`${Math.ceil(p.hp??0)} / ${a.life}`],['护盾',`${Math.ceil(p.sh??0)} / ${a.shield}`],
-      [gun.name+' · DPS',String(Math.round(a.dps))],['直击倍率','×'+number(a.scale)],
+      [gun.name+(gun.primary==='sentry'?' · 单座 DPS':' · DPS'),String(Math.round(a.dps))],['直击倍率','×'+number(a.scale)],
       ['弱点暴击',a.weak?'命中 ×'+number(a.weak):'不触发'],['本局暴击',a.crits+' 次'],
       ['幸运一击',number(a.lucky*100)+'%'],[elements[gun.element]+'印记',`命中 ${number(a.mark)} 秒`],
       ['基础移速',number(a.speed)+' m/s'],['冲刺冷却',number(a.dash)+' 秒'],

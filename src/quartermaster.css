@@ -187,16 +187,130 @@
   .qm-stats-list .qm-bar{gap:2px}
   .qm-workbench .qm-button{padding:6px 9px}
 }
-.qm-catalog{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(230px,1fr);gap:12px}
-.qm-library{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.qm-library .qm-slot{align-content:center}
+/* Armory. Keep each tile and the technique readout stable across hover,
+   filters and keyboard focus. The narrow layout gets a scrollable tray. */
+#panel.wide:has(.qm-armory){width:min(1150px,96vw);padding:20px 24px}
+.qm-armory{--tile:clamp(104px,14dvh,134px);gap:11px}
+.qm-armory .qm-draw{border-bottom:1px solid var(--qm-rim);padding-bottom:10px}
+.qm-armory .qm-slots button{min-width:112px;font-size:15px;position:relative}
+.qm-slots button[data-start]:before{content:'◆';position:absolute;left:5px;top:2px;color:var(--sand);font-size:10px}
+.qm-armory .qm-button.qm-roll{
+  background:linear-gradient(103deg,#9f68222e,#b5672a52);font-weight:700;
+  border-color:#ebc479bf;color:#ffdd9b
+}
+.qm-roll:before{content:'✦';font-size:19px}
+.qm-armory input.qm-seed{
+  width:112px;text-align:center;font:600 16px ui-monospace,monospace;
+  color:var(--paper);letter-spacing:.11em;text-indent:.11em;margin:0;
+  min-height:44px;padding:4px;border:1px solid var(--qm-rim);background:#071624
+}
+.qm-armory .qm-seed[data-matched]{border-color:var(--blue);color:var(--blue)}
+.qm-armory .qm-seed:focus-visible{outline:1px solid var(--sand);outline-offset:2px}
+.qm-armory .qm-seed::placeholder{font-size:13px;color:#b6c5cc;letter-spacing:.08em}
+.qm-presets:before{content:'武装预设';color:#b4cbd3;font-size:13px;letter-spacing:.04em;margin-right:7px}
+.qm-presets .qm-button{background:#142b3c}
+.qm-filters .qm-button{padding:6px 10px;border-color:transparent;background:none}
+.qm-filters .qm-button[aria-pressed=true]{color:var(--blue);border-color:transparent;box-shadow:inset 0 -2px var(--blue);background:#64e3e212}
+.qm-catalog{display:grid;grid-template-columns:minmax(0,2.55fr) minmax(255px,1fr);gap:12px;min-width:0}
+.qm-library{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:var(--tile);align-content:start;
+  min-height:calc(3 * var(--tile) + 12px);gap:6px;min-width:0
+}
+.qm-library .qm-slot{align-items:center;padding:9px;gap:0;align-content:stretch;grid-template-rows:auto 1fr auto}
+.qm-library .qm-slot .qm-bar{display:flex;gap:2px}
+.qm-library .qm-slot strong{font-size:17px}
+.qm-library .qm-slot .qm-bar small{font:600 11px system-ui,sans-serif;color:var(--qm-ink);letter-spacing:0}
+.qm-library .qm-slot small:last-child{font-size:12px}
 .qm-library .qm-slot[aria-pressed=true] .qm-bar:first-child:before{display:none}
-.qm-library .qm-slot[data-assigned=true] .qm-bar small{color:var(--sand)}
-.qm-library .qm-slot .qm-silhouette{height:48px}
-.qm-catalog .qm-weapon{padding:16px;gap:10px}
-.qm-catalog .qm-weapon .qm-name{font-size:26px}
-@media(max-width:920px){.qm-library{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:720px){.qm-catalog{grid-template-columns:minmax(0,1fr)}}
+.qm-library .qm-slot[data-assigned=true] .qm-bar small{
+  color:#261907;background:#ffcf88;padding:1px 4px;
+  border-radius:1px;letter-spacing:0;font-size:11px
+}
+.qm-library .qm-slot .qm-silhouette{height:clamp(34px,6.5dvh,57px)}
+.qm-library .qm-slot:is(:hover,:focus-visible){border-color:var(--qm-ink);color:var(--paper)}
+.qm-catalog .qm-weapon{
+  padding:14px 16px;gap:12px;border-top:2px solid var(--qm-ink);min-width:0;
+  background:radial-gradient(ellipse 180px 125px at 50% 25%,color-mix(in srgb,var(--qm-ink) 17%,transparent),transparent),#071620e6
+}
+.qm-catalog .qm-weapon .qm-name{font-size:25px;line-height:1.3}
+.qm-catalog .qm-weapon small{color:var(--qm-ink);font-size:12px}
+.qm-illustration{display:grid;place-items:center;position:relative;isolation:isolate;height:clamp(62px,10.2dvh,105px)}
+.qm-illustration:before{
+  content:'';position:absolute;inset:0;z-index:-1;
+  background:repeating-radial-gradient(circle at center,transparent 0 22px,var(--qm-ink) 23px,transparent 24px 35px);opacity:.17
+}
+.qm-illustration .qm-emblem{height:100%;width:94%}
+.qm-illustration .qm-silhouette{height:100%}
+.qm-specs{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:7px;padding:9px 0;border-block:1px solid var(--qm-rim)}
+.qm-specs>div{display:grid;gap:3px}
+.qm-specs b{font:600 14px ui-monospace,monospace}
+.qm-tech b{display:block;font-size:13px;letter-spacing:.025em;margin-bottom:3px;color:var(--qm-ink)}
+.qm-tech p{color:#dae4e6}
+.qm-trigger b{color:#ffd497}
+.qm-save .qm-status{flex:1}
+@media(prefers-reduced-motion:no-preference){
+  .qm-illustration svg{animation:qm-mount .2s ease-out}
+  @keyframes qm-mount{from{opacity:.35;transform:translateX(-8px) rotate(-13deg)}}
+}
+@media(max-width:1000px),(max-height:710px){
+  .qm-catalog .qm-weapon{padding:12px;gap:8px}
+  .qm-catalog .qm-weapon .qm-name{font-size:21px}
+  .qm-armory{gap:8px;--tile:102px}
+  .qm-armory .qm-draw{padding-bottom:7px}
+  .qm-library .qm-slot{padding:6px}
+  .qm-library .qm-slot strong{font-size:16px}
+  .qm-specs{padding:5px 0}
+  .qm-illustration{height:56px}
+  .qm-catalog .qm-weapon p{font-size:12px}
+  .qm-armory .qm-tabbar button{padding-inline:9px}
+}
+@media(max-width:930px){
+  #panel.wide:has(.qm-armory){padding:16px}
+  .qm-library{
+    grid-template-columns:repeat(4,minmax(0,1fr));max-height:calc(3 * var(--tile) + 12px);
+    overflow-y:auto;scroll-snap-type:y proximity;scrollbar-color:#6a929e #122330;scrollbar-width:thin;
+    touch-action:pan-y;overscroll-behavior:contain
+  }
+  .qm-library .qm-slot{scroll-snap-align:start;scroll-margin:2px}
+  .qm-library .qm-slot:focus-visible{outline-offset:-3px}
+  .qm-armory .qm-slots button{min-width:96px}
+  .qm-presets:before{display:none}
+}
+@media(max-width:740px){
+  .qm-armory{--tile:92px}
+  .qm-catalog{grid-template-columns:minmax(0,1fr);gap:8px}
+  .qm-library{grid-template-columns:repeat(4,minmax(0,1fr));min-height:209px;max-height:209px}
+  .qm-catalog .qm-weapon{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px;min-height:169px}
+  .qm-catalog .qm-weapon .qm-bar{grid-column:1/-1}
+  .qm-illustration{display:none}
+  .qm-specs{grid-column:1/-1;grid-template-columns:1.35fr 1fr 1.15fr}
+  .qm-specs>div{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .qm-specs b{font-size:12px}
+  .qm-armory .qm-seedbar,.qm-armory .qm-slots,.qm-armory .qm-presets,.qm-armory .qm-filters{display:grid;width:100%;gap:4px}
+  .qm-armory .qm-seedbar{grid-template-columns:1.35fr 1fr .64fr}
+  .qm-armory input.qm-seed{width:100%;min-width:0}
+  .qm-armory .qm-slots{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .qm-armory .qm-slots button{min-width:0;font-size:13px}
+  .qm-armory .qm-filters{grid-template-columns:1fr 1.34fr 1fr 1fr 1fr 1fr}
+  .qm-armory .qm-presets{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .qm-armory .qm-tabbar button{padding:5px 2px;font-size:12px;letter-spacing:0}
+  .qm-armory .qm-draw,.qm-choicebar{gap:4px}
+  .qm-roll:before{font-size:15px}
+  .qm-armory .qm-save{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .qm-save .qm-status{grid-column:1/-1;grid-row:1;font-size:12px}
+  .qm-tech b{font-size:12px}
+}
+@media(max-width:490px){
+  #panel.wide:has(.qm-armory){padding:16px 10px}
+  .qm-library{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .qm-library .qm-slot .qm-silhouette{height:35px}
+}
+@media(max-width:365px){
+  .qm-roll:before{display:none}
+  .qm-armory input.qm-seed{letter-spacing:.01em;text-indent:.01em}
+  .qm-catalog .qm-weapon{padding:9px}
+  .qm-specs>div{display:grid}
+}
 /* The four paths share a graph grammar. A dim connector marks an unmet
    prerequisite, filled nodes show spent points and the diamond is a keystone. */
 .qm-constellation [data-branch="0"]{--path:#67e5e9}

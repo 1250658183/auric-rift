@@ -7,8 +7,8 @@ import {channeling,eclipseLimit} from '../shared/eclipse.js'
 import {forging,wheelLimit} from '../shared/wheel.js'
 import {advanceFlap} from '../shared/flightpose.js'
 import {activeAwakening,build,buildThemes,draftable,omens,tierOf,draftCost,skipCoins} from '../shared/buildcraft.js'
-import {DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,RELOADED,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
-import {equippedGun,weaponId} from '../shared/weapons.js'
+import {school,DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,RELOADED,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
+import {equippedGun} from '../shared/weapons.js'
 import {target,between,cast,weak} from '../shared/target.js'
 import {EYE,aim,tip} from '../shared/rules.js'
 import {stepEnemy,stepThreats} from './ai.js'
@@ -29,6 +29,8 @@ import {initEnemy,substituteWave,waveElite,roleSnapshot} from './squad.js'
 import {expeditionCollectibles,expeditionEnding,expeditionRegions} from '../shared/expedition.js'
 import {openExpedition,useExpedition,stepExpedition,expeditionEvent,expeditionState} from './expedition.js'
 
+import {startStory,election,storyWave,storySpawn,rescue,checkClock,storyKill} from './chronicle.js'
+
 const boss='titan'
 const canDraft=(p,i)=>Number.isInteger(i)&&i>=0&&!!boons[i]&&
   (p.mods[i]??0)<boons[i].max&&draftable(p,i)
@@ -39,6 +41,7 @@ export class Run{
   constructor(code,solo=false,seed=Date.now()){
     this.code=code;this.solo=solo;this.rand=rng(seed);this.hitRand=rng(seed^0x9e3779b9);this.players=[];this.journal=[]
     this.host=0;this.phase='lobby';this.run=0;this.t=0;this.time=0;this.tier=0;this.hard=false
+    this.firstStory=Math.floor(rng(seed^0x96b30d75)()*3)
     this.marketRand=rng(seed^0x4d4b5431)
     this.directorRand=rng(seed^0xc24e720b)
     this.omenRand=rng(seed^0x8fac3e91);this.lootRand=rng(seed^0x2c1b3c6d);this.worldRand=rng(seed^0x5bc16a13)
@@ -52,7 +55,7 @@ export class Run{
   event(type,body={}){
     const event={type,...body}
     this.events.push(event)
-    if(type==='hit'&&event.kill)expeditionEvent(this,event)
+    if(type==='hit'&&event.kill){expeditionEvent(this,event);storyKill(this,event)}
     if(type==='expedition'&&Object.hasOwn(expeditionCollectibles,event.collect)&&!this.journal.includes(event.collect))
       this.journal.push(event.collect)
   }
@@ -69,7 +72,7 @@ export class Run{
     resetTrades(p)
     Object.assign(p,{hp:0,sh:0,rank:0,gun:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
       casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
-      runes:0,blueprints:[],etch:null,rerolls:2,offerRev:0,bursts:0,series:0,focusId:0,focusUntil:0})
+      runes:0,blueprints:[],etch:null,rerolls:2,offerRev:0,bursts:0,arcHits:0,series:0,focusId:0,focusUntil:0})
     initKit(p,p.startingKit)
     p.tuning=p.startingTuning;resetDisciplines(p)
     place(p,this.map,p.slot)
@@ -126,6 +129,7 @@ export class Run{
     this.omen=this.tier===2?keys[Math.floor(this.omenRand()*keys.length)]:undefined
     this.time=0;this.run++;this.rerollFloor=2;this.act=0;this.zones=[0,1,2,3]
     this.journal=[];this.fork=0;this.ending=undefined;this.ecologyPattern=Math.floor(this.worldRand()*7)
+    this.story=startStory(this.firstStory,this.run)
     this.zone=0;this.events=[];this.revives=Math.ceil(this.online.length*.66)+(this.hard?0:1)
     for(const p of this.players){
       this.player(p)
@@ -137,6 +141,7 @@ export class Run{
   begin(){
     this.resetScene()
     this.zone=this.zones[this.act];this.phase='play'
+    this.aided=new Set()
     openExpedition(this)
     const b=this.map.bridge
     this.drops.push({kind:'spring',x:b.x,z:(b.lo+b.hi)/2,y:b.y,id:this.uid(),life:3600})
@@ -149,6 +154,8 @@ export class Run{
   }
   wave(site=0,by,opening){
     this.site=site;this.group++;this.travel=[]
+    this.storyAmbush=2
+    storyWave(this)
     this.response=null
     const n=Math.max(1,this.online.length)
     const count=6+2*this.group+this.act*2+Math.ceil((n-1)*(3+this.group*.69))
@@ -298,8 +305,10 @@ export class Run{
           &&this.enemies.every(q=>dist(q,s)>2)&&this.alive.every(p=>dist(p,s)>4)){spot=s;break}
       }
       const e=this.spawn(kind,false,spot)
-      e.link=true;e.max=e.hp=Math.ceil(e.max*1.86);this.total++
+      const sabotage=this.act===3&&this.story?.choices[2]===2
+      e.link=true;e.max=e.hp=Math.ceil(e.max*(sabotage?.93:1.86));this.total++
     }
+    if(this.act===3&&this.story?.choices[2]===2)this.event('aid',{effect:'sabotage'})
     king.ward=this.enemies.filter(e=>e.link&&e.hp).length
   }
   targets(at){
@@ -361,6 +370,7 @@ export class Run{
     p.healWait=4.18;p.inv=.19
     this.event('hurt',{id:p.id,heading:angle(p,source),amount:dmg,layer:shield?'shield':'flesh',broken:shield&&!p.sh||undefined,
       hazard:source.type==='wheel'||source.type==='expedition'?source.type:undefined})
+    if(shield&&!p.sh)rescue(this,p)
     if(!p.hp){
       p.down=12;p.revive=0;p.reload=0;p.ads=false;cancelTrigger(p)
       if(!p.flight)p.vx=p.vz=0
@@ -535,7 +545,7 @@ export class Run{
   validRune(p,wanted){
     if(!this.cleared)return null
     if(Number.isInteger(wanted)&&wanted>=0&&p.blueprints.includes(wanted))return wanted
-    const weapon=weaponId(p)
+    const weapon=school(equippedGun(p))
     if(p.blueprints[weapon]>=0)return p.blueprints[weapon]
     return p.blueprints.find(i=>i>=0)??null
   }
@@ -553,10 +563,9 @@ export class Run{
       p.inv=2;p.hp=Math.min(lifeMax(p),p.hp+22);p.skill=0
     }
     if(this.cleared){
+      const decision=election(this)
       if(!this.act){
-        const votes=this.online.reduce((a,p)=>a+(p.vote===2?1:-1),0)
-        const leader=this.online.find(p=>p.id===this.host)
-        this.fork=votes>0||!votes&&leader?.vote===2?2:1
+        this.fork=decision
         if(this.fork===2){
           this.zones=[0,2,1,3]
           for(const p of this.players)p.rank++
@@ -577,6 +586,7 @@ export class Run{
     }
     if(this.phase!=='play')return
     this.t++;this.time+=DT
+    checkClock(this)
     // Resolve the chase before a shot or burn can claim an expired courier.
     if(this.courierSent)for(const e of this.enemies)expireCourier(this,e)
     for(const p of this.players){p.saved=false;expireOffers(this,p)}
@@ -672,6 +682,7 @@ export class Run{
       }
       const relief=surge*clamp((alive.length-2.2*seats)/seats,0,1)
       this.nextSpawn=this.time+arriveWave(this,enemy,pressure,relief)
+      storySpawn(this,enemy)
     }
     if(this.site!==4&&!this.queue.length&&!this.enemies.some(e=>e.hp&&!e.post)){
       if(!this.next)this.next=this.time+1.08
@@ -690,6 +701,7 @@ export class Run{
     return {type:'state',code:this.code,solo:this.solo,host:this.host,phase:this.phase,t:this.t,time:this.time,
       run:this.run,zone:this.zone,act:this.act,group:this.group,total:this.total,fallen:this.fallen,
       site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
+      story:!compact&&this.story?{...this.story,choices:[...this.story.choices]}:undefined,
       expedition:{markers,anomaly},journal:[...this.journal],fork:this.fork,ending:this.ending,
       left:Math.ceil(this.left),lootLeft:Math.ceil(Math.max(0,this.finalLootUntil-this.time)),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,
       players:this.players.map(p=>publicPlayer(p,compact)),

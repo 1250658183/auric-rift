@@ -7,6 +7,9 @@ import {enemyRoles,enemyAffixes} from '../shared/enemy-roles.js'
 import {expeditionCollectibles,expeditionRegions,expeditionEndings} from '../shared/expedition.js'
 import {$,txt,click,clock} from './dom.js'
 import {touch} from './controls.js'
+export {expeditionEndings}
+import {storyArchive} from './chronicle.js'
+export {dispatch,cleanArchive,ballot,tally,epilogue} from './chronicle.js'
 export {hud} from './hud.js'
 export {armory,spoils,peddler,smithy,talents,refreshQuartermaster} from './quartermaster.js'
 const action=(id,label,light=true)=>'<button id="'+id+'" class="action '+(light?'warm':'')+'">'+label+'</button>'
@@ -93,7 +96,7 @@ export function archive(menu){
       ids.map(id=>archive.includes(id)?'<article><b>'+expeditionCollectibles[id].title+'</b><p>'+expeditionCollectibles[id].text+'</p></article>':
         '<article class="emptyLeaf">'+(id.endsWith(':lore')?'尚未完成区域求记':id.endsWith(':finale')?'尚未记录守关者终章':'沿途尚有残页')+'</article>').join('')+'</details>'
   })
-  menu.open('archive','裂境档案','<div class="archiveLead">风标 · 潮谱 · 炉火 · 星砂 <b>'+archive.length+' / '+Object.keys(expeditionCollectibles).length+'</b></div>'+
+  menu.open('archive','裂境档案',storyArchive(menu.g.opts.letters)+'<div class="archiveLead">风标 · 潮谱 · 炉火 · 星砂 <b>'+archive.length+' / '+Object.keys(expeditionCollectibles).length+'</b></div>'+
     '<p>前人留了几条回家的路。肃清支路、探查异象或击败守关者，就能补全地图。档案与结局记录保存在本机。</p>'+entries.join('')+
     '<div class="subhead">归路终章　'+endings.length+' / '+Object.keys(expeditionEndings).length+'</div>'+Object.entries(expeditionEndings).map(([id,e])=>
       endings.includes(id)?'<article class="endingNote"><b>'+e.name+'</b><p>'+e.text+'</p></article>':'<div class="emptyLeaf">未记录终章</div>').join(''),'settings')

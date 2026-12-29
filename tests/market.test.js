@@ -270,3 +270,82 @@ test('a seat cannot spend from a reserved, dead or foreign shop, and a new run r
   reject(room,p,buy)
   assert.equal(act('buy',{id:shop().items[3].id,slot:0}),true)
 })
+
+test('all six discovery weapons can be bought and recast in both shop tiers without repetition',()=>{
+  const tiers=[new Set(),new Set()]
+  for(let seed=0;seed<32;seed++){
+    const {p,shop,act}=create(1,seed)
+    grantCoins(p,999)
+    const owned=new Set()
+    for(let i=0;i<6;i++){
+      if(i)assert.equal(act('refresh',{rev:shop().rev}),true)
+      const offer=shop().items.find(o=>o.kind==='gun'&&o.gun>=12)
+      assert.equal(offer.rarity,2+i%2)
+      assert.equal(owned.has(offer.gun),false)
+      owned.add(offer.gun);tiers[i%2].add(offer.gun)
+      assert.equal(act('buy',{id:offer.id,slot:0}),true)
+      assert.equal(p.loadout[0],offer.gun)
+      assert.equal(act('recast',{slot:0}),true)
+      const next=shop().recast
+      assert.notEqual(next.affix,offer.affix)
+      assert.ok(affixPool(offer.gun,offer.rarity).includes(next.affix))
+      assert.equal(act('accept',{id:next.id}),true)
+      assert.equal(p.gear[0].affix,next.affix)
+    }
+  }
+  for(const eligible of tiers)assert.deepEqual([...eligible].sort(),[12,13,14,15,16,17])
+})
+
+test('a shelf can fund an elemental pair and a blood contract excludes already displayed models',()=>{
+  const {room,p,shop,act}=create(1)
+  const [a,b]=shop().items.filter(i=>i.kind==='gun')
+  const ground=giveOffers(room,p,'encounter',marker(room))
+  assert.ok(smith(room,p,'risk'))
+  const contract=p.offers.at(-1)
+  assert.equal([a,b,...ground].some(item=>item.gun===contract.gun),false)
+  assert.ok(act('buy',{id:a.id,slot:0}))
+  assert.ok(act('buy',{id:b.id,slot:1}))
+  assert.equal(smith(room,p,'element',0,1),true)
+  assert.deepEqual(p.resonance,{mode:'element',slots:[0,1]})
+  assert.ok(p.offers.some(o=>o.id===contract.id))
+})
+
+test('mixed starter squads can keep changing weapons across four areas without stranding a discovery',()=>{
+  const kits=[[0,1,2],[13,12,16],[15,14,17],[3,11,9]]
+  for(let seed=0;seed<16;seed++){
+    const room=new Run('ROTATION',false,seed)
+    for(const [i,kit] of kits.entries())room.join('slot'+i,i%3,kit)
+    room.start()
+    const seen=kits.map(()=>new Set())
+    let swaps=0
+    for(let act=0;act<4;act++){
+      if(act){room.act=act;room.begin()}
+      for(const [i,p] of room.players.entries()){
+        const shelf=()=>lootState(p).market.items.filter(item=>item.kind==='gun')
+        const inspect=o=>{
+          assert.ok(affixPool(o.gun,o.rarity).includes(o.affix))
+          if(o.gun>=12)seen[i].add(o.gun)
+        }
+        shelf().forEach(inspect)
+        for(const source of ['elite','encounter','hunt','encounter','guardian']){
+          const offers=giveOffers(room,p,source,marker(room))
+          assert.equal(offers.length,source==='elite'?1:2)
+          offers.forEach(inspect)
+          const drop=offers.at(-1)
+          assert.ok(!p.loadout.includes(drop.gun))
+          at(p,drop)
+          assert.ok(claimOffer(room,p,drop.id,(i+act+swaps)%3))
+          swaps++
+        }
+        room.phase='forge';grantCoins(p,200)
+        assert.ok(marketAction(room,p,{action:'refresh',rev:lootState(p).market.rev}))
+        const stock=shelf()
+        stock.forEach(inspect)
+        assert.ok(stock.every(o=>!p.loadout.includes(o.gun)))
+        assert.ok(marketAction(room,p,{action:'buy',slot:i%3,id:stock[1].id}))
+        room.phase='play'
+      }
+    }
+    for(const discoveries of seen)assert.equal(discoveries.size,6)
+  }
+})

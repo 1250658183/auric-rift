@@ -1,6 +1,6 @@
 import {dist,angle,clamp,guns} from '../shared/rules.js'
 const shots=['rifle','shell','rail']
-const tones=[151,102,151,482,711,127,370,651,185,775,95,583]
+const tones=[151,102,151,482,711,127,370,651,185,775,95,583,938,74,285,218,527,340]
 export const voiceLimits=Object.freeze({total:24,remote:6,reserve:8})
 // Attack sweep, body decay/waveform, then a short receiver mechanism. These
 // follow catalog primaries, not loadout slots or three shared WAV geometries.
@@ -16,12 +16,21 @@ const archetypes={
   burst:[6800,380,.058,.42,.12,'square',1400,.03],
   return:[3800,920,.14,1.4,.24,'sawtooth',3100,.072],
   mine:[1500,90,.12,.28,.27,'triangle',650,.08],
-  tether:[5100,1350,.1,1.26,.23,'sine',3900,.047]
+  tether:[5100,1350,.1,1.26,.23,'sine',3900,.047],
+  sting:[9200,1300,.05,.64,.081,'triangle',3140,.065],
+  sentry:[2300,120,.18,2.24,.28,'sine',294,.21],
+  longbow:[2700,800,.27,.72,.29,'triangle',1173,.33],
+  fan:[6400,236,.21,.33,.2,'sawtooth',618,.074],
+  brand:[3900,140,.15,.24,.24,'square',2230,.12],
+  twin:[7900,1360,.042,.39,.091,'sine',915,.036]
 }
 // The existing decoded gun body adds texture beneath bespoke transients.
 // Non-firearms get a much lower body mix, leaving headroom for their tail.
 const signature={
   // [body gain, body pitch, actuator gain, actuator delay, tail length]
+  longbow:[.05,1.4,.74,0,.33],sting:[.37,1.5,.63,.015,.071],
+  sentry:[.52,.76,.46,0,.27],fan:[.4,1.28,.35,.02,.084],
+  brand:[.36,1.21,.3,.02,.14],twin:[.61,1.32,.27,0,.053],
   scatter:[.82,.89,.59,.014,.39],charge:[.48,1.19,.59,.006,.32],
   lob:[.47,.68,.78,0,.47],homing:[.081,1.53,.64,0,.29],
   return:[.056,1.78,.79,0,.38],tether:[.086,.64,.44,0,.22]
@@ -77,6 +86,7 @@ function synthesize(name,data,hz,grit,f){
     const a=tau*t
     let y
     switch(name){
+    case 'sentry':
     case 'lob':{ // Heavy obturator, falling pressure, then the rear vent.
       const phase=tau*(42*t+3.6*(1-Math.exp(-34*t)))
       y=.66*Math.sin(phase)*Math.exp(-4*u)+.25*Math.sin(phase*2.06)*Math.exp(-9*u)
@@ -103,6 +113,12 @@ function synthesize(name,data,hz,grit,f){
         if(z>=0)y+=.38*Math.sin(tau*z*(1860-j*192-3650*z))*Math.exp(-21*z)
       }
       y+=.16*(noise-band)*Math.sin(Math.PI*u)**2
+      break
+    }
+    case 'longbow':{
+      // Tap of the nock, decaying string harmonics and displaced air.
+      y=(.43*Math.sin(a*207)+.21*Math.sin(a*412)+.18*Math.sin(a*f))*Math.exp(-5*u)
+        +.41*band*Math.sin(Math.PI*u)**2
       break
     }
     case 'return':{ // Blade crossing the ear, followed by a steel ring.
@@ -336,7 +352,8 @@ export class Sound{
       const amount=(other?.265:.9)*level(gain)
       const sig=signature[profile.mechanical]
       const body=sig?.[0]??(id>2?.7:1),pitch=sig?.[1]??1
-      const quiet=id===9||id===6||id===11
+      if(id===17&&!other)pan=metadata?.hand===-1?-.36:.36
+      const quiet=id===9||id===6||id===11||id===14
       this.sample(profile.base,amount*body,pitch*(.964+Math.random()*.06)*(other?.91:1)*(alt?.81:1),pan)
       this.profile(profile.layers,pan,amount*(quiet?.26:.79))
       this.sample(this.mechanism(profile.mechanical),amount*(sig?.[2]??.19),alt?.83:1,pan,sig?.[3]??.032)
@@ -450,6 +467,10 @@ export class Sound{
       this.pulse(722,706,.78,.21*gain,false,pan,.019)
       this.pulse(1152,1039,.45,.15*gain,false,pan,.012)
     }
+    if(e.type==='bolt'&&e.gun>=12&&this.claim('aux'+e.by,.06)){
+      const f=e.mode==='sentry'?212:e.mode==='swarm'?3280:1690
+      this.pulse(f,f*.31,.14,.17*atten,false,pan)
+    }
     if(e.type==='bolt'&&e.mode==='tether'){
       const heat=level(e.heat,0)
       this.sample(this.mechanism('tether'),(own?.49:.18*atten)*(1+.24*heat),.97+.31*heat,pan)
@@ -549,7 +570,7 @@ export class Sound{
     }
     if(e.type==='ability'||e.type==='blast'){
       const gain=own?1:.5*atten
-      if(e.mode==='sigil'||e.mode==='charge'){
+      if(e.mode==='sigil'||e.mode==='charge'||e.mode==='whiteout'){
         this.pulse(6590,910,.2,.32*gain,true,pan,0,'highpass')
         this.pulse(e.mode==='sigil'?1711:309,67,.31,.32*gain,false,pan)
       }else if(e.mode==='lob'){

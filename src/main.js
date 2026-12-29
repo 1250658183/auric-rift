@@ -5,7 +5,6 @@ import {maps} from '../shared/maps.js'
 import {activeAwakening,awakeningRank,build,omens,tierOf} from '../shared/buildcraft.js'
 import {guardians} from '../shared/guardians.js'
 import {advanceDisciplineTimers,localTuning} from '../shared/disciplines.js'
-import {expeditionCollectibles,expeditionEndings,expeditionForks,storyLine} from '../shared/expedition.js'
 import {Controls,touch} from './controls.js'
 import {ArrivalMeter} from './motion.js'
 import {Delivery} from './delivery.js'
@@ -37,14 +36,14 @@ function configuration(){
     cameraMotion:Number.isFinite(p.cameraMotion)?clamp(p.cameraMotion,0,1):.72,
     vol:clamp(p.vol??.75,0,1),music:clamp(p.music??.32,0,1),mute:!!p.mute,stats:!!p.stats,tier:tierOf(p.tier??p.hard),map:false,
     tree:trees[treePage],trees,treePage,loadout:validateLoadout(p.loadout),tuning:localTuning(p.tuning,p.records?.runs),
-    archive:Object.keys(expeditionCollectibles).filter(id=>Array.isArray(p.archive)&&p.archive.includes(id)),
-    endings:Object.keys(expeditionEndings).filter(id=>Array.isArray(p.endings)&&p.endings.includes(id)),records:{runs:0,wins:0,best:0,kills:0,saves:0,...p.records}}
+    archive:Array.isArray(p.archive)?p.archive.slice(0,32):[],endings:Array.isArray(p.endings)?p.endings.slice(0,8):[],
+    letters:Number.isInteger(p.letters)?p.letters&511:0,records:{runs:0,wins:0,best:0,kills:0,saves:0,...p.records}}
 }
 const parseRoom=()=>new URL(location.href).searchParams.get('room')?.slice(0,6).toUpperCase().replace(/[^A-Z0-9]/g,'')||''
 const clone=p=>({...p,ammo:[...p.ammo],ammoRescue:[...(p.ammoRescue??[0,0,0])],
   backgroundReload:[...(p.backgroundReload??[0,0,0])],backgroundSpan:[...(p.backgroundSpan??[0,0,0])]})
-const contextAlt=new Set(['recall','detonate','ember-patch','surface-burst','backstep-shot'])
-const contextPrimary=new Set(['return','mine','tether'])
+const contextAlt=new Set(['recall','detonate','ember-patch','surface-burst','backstep-shot','swarm','scuttle','bulwark','kindle'])
+const contextPrimary=new Set(['return','mine','tether','sentry'])
 
 class Game{
   constructor(){
@@ -271,34 +270,6 @@ class Game{
     }
     this.save();store('auric-result',{k},false)
   }
-  dispatch(s,old,rider){
-    const {archive,endings}=this.opts
-    const learned=s.journal.filter(id=>Object.hasOwn(expeditionCollectibles,id)&&!archive.includes(id))
-    const ending=s.phase==='won'&&Object.hasOwn(expeditionEndings,s.ending)&&!endings.includes(s.ending)
-    if(learned.length||ending){
-      archive.push(...learned)
-      if(ending)endings.push(s.ending)
-      this.save()
-    }
-    const key=`${s.code}:${s.run}:${s.zone}`
-    if(this.dispatchKey!==key){
-      this.dispatchKey=key;this.dispatchSeen=new Set();this.dispatchNext=null;this.dispatchUntil=0
-    }
-    if(s.phase!=='play'||s.wait||s.paused){show('dispatch',false);return}
-    const entering=s.epoch!==old?.epoch||old?.wait
-    const fork=s.act===1&&expeditionForks[s.fork]
-    const events=entering?[{type:'zone'},...s.events]:s.events
-    const lines=events.map(e=>storyLine(e,s,rider)).filter(Boolean)
-    if(entering&&fork)lines.push({id:key+':fork',speaker:'路线回电',text:fork.line})
-    for(const line of lines)if(!this.dispatchSeen.has(line.id)){
-      this.dispatchSeen.add(line.id);this.dispatchNext=line
-    }
-    if(s.time<this.dispatchUntil)return
-    const next=this.dispatchNext
-    if(!next){show('dispatch',false);return}
-    this.dispatchNext=null;this.dispatchUntil=s.time+3.6
-    txt('speaker',next.speaker);txt('dispatchLine',next.text);show('dispatch')
-  }
   update(s){
     const rider=s.players.find(q=>q.id===this.id)
     if(!rider)return
@@ -312,7 +283,7 @@ class Game{
     const old=this.state,previous=this.me,view=this.view
     this.state=s;this.me=incoming;this.inventory=matching?inv:null
     if(view)view.lootOffers=matching?inv.offers:[]
-    this.dispatch(s,old,incoming)
+    this.menu.panels?.dispatch(this,s,old,incoming)
     if(s.phase!=='play'||s.wait||s.paused||document.hidden)this.arrivals.clear()
     else this.arrivals.push(performance.now())
     if(s.phase==='lobby'){
@@ -337,6 +308,10 @@ class Game{
     }else if(s.phase!=='play'){
       this.pending=[];this.unsent=[];this.audio.sync(false)
       if(old?.phase==='play')show('toast',false)
+      if(!this.menu.panels){
+        this.menu.loadPanels().then(()=>{if(this.state===s)this.update(s)}).catch(()=>this.menu.loadFailed())
+        return
+      }
       this.record();this.menu.result()
       return
     }
@@ -391,7 +366,7 @@ class Game{
         // The shot counter follows the actual rounds fired through replay.
         const shot=this.predicted.get(e.serial),id=e.weapon??e.gun
         if(shot?.weapon!==id||shot.alt!==!!e.alt||Math.abs(shot.n-e.n)>12){
-          this.audio.fire(id,0,false,1,!!e.alt,{ammo:incoming.ammo[e.gun],capacity:cap(incoming,e.gun)})
+          this.audio.fire(id,0,false,1,!!e.alt,{hand:e.hand,ammo:incoming.ammo[e.gun],capacity:cap(incoming,e.gun)})
           view.confirmShot(guns[id],!!e.alt)
           if(this.active()&&incoming.gun===e.gun&&equippedGun(incoming).id===id)this.controls.kick.fire(incoming,guns[id],!!e.alt)
         }
@@ -478,10 +453,10 @@ class Game{
     const flags=cycle(p,healing?IDLE:c,DT,(w,alt)=>!(alt?contextAlt.has(w.alt.mode):contextPrimary.has(w.primary)))
     if(replay)return
     if(p.wallKick===12&&c.jump)this.audio.action('jump')
-    if(!wasCharged&&p.weaponCharge>=1&&equippedGun(p).id===3)this.audio.action('charged')
+    if(!wasCharged&&p.weaponCharge>=1&&[3,14].includes(equippedGun(p).id))this.audio.action('charged')
     const prior=this.predicted.get(p.shots),w=equippedGun(p),alt=!!(flags&ALT)
     if(flags&FIRE&&(prior?.weapon!==w.id||prior.alt!==alt||c.n-prior.n>12)){
-      this.view.predict(p,w,alt);this.audio.fire(w.id,0,false,1,alt,{ammo:p.ammo[p.gun],capacity:cap(p)})
+      this.view.predict(p,w,alt);this.audio.fire(w.id,0,false,1,alt,{hand:p.shots%2?1:-1,ammo:p.ammo[p.gun],capacity:cap(p)})
       this.controls.kick.fire(p,w,alt)
       this.predicted.set(p.shots,{n:c.n,weapon:w.id,alt})
       if(this.predicted.size>35)this.predicted.delete(this.predicted.keys().next().value)

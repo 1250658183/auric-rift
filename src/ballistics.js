@@ -54,8 +54,8 @@ class Strips{
 }
 
 export class Ballistics extends Strips{
-  constructor(world){
-    super(world,12288)
+  constructor(world,capacity=12288){
+    super(world,capacity)
     this.d=new T.Vector3();this.x=new T.Vector3();this.y=new T.Vector3()
     this.a=new T.Vector3();this.b=new T.Vector3();this.c=new T.Vector3()
     this.radial=new T.Vector3();this.cross=new T.Vector3()
@@ -94,7 +94,7 @@ export class Ballistics extends Strips{
   // player's muzzle segment, never the impact or a reflected leg.
   ray(f,fade,t,cam,high){
     const {weapon,mode,color}=f
-    if(mode!=='scatter'&&mode!=='blade-rain'&&mode!=='charge'&&mode!=='tether')return false
+    if(!(weapon>=12)&&mode!=='scatter'&&mode!=='blade-rain'&&mode!=='charge'&&mode!=='tether')return false
     const local=f.local&&this.ready
     if(local&&(this.ads>=.86&&!this.adsTracers||this.gun!==weapon))return true
     if(local&&(mode==='tether'||!f.reprojected)){
@@ -103,6 +103,13 @@ export class Ballistics extends Strips{
       const depth=cam.position.distanceTo(this.barrel)
       const ratio=Math.min(1,.68*cam.position.distanceTo(f.b)/Math.max(.001,depth))
       f.a.lerpVectors(cam.position,this.barrel,ratio);f.reprojected=true
+      // Two authoritative pistol shots can arrive in one snapshot. Mirror
+      // only the earlier one if its hand differs from the current pose.
+      if(mode==='twin'&&(f.hand===-1||f.hand===1)){
+        const right=this.cross.copy(east).applyQuaternion(cam.quaternion)
+        const lateral=this.c.subVectors(f.a,cam.position).dot(right)
+        if(lateral*f.hand<0)f.a.addScaledVector(right,-2*lateral)
+      }
     }
     const origin=f.a,end=f.b
     const length=this.axis(origin,end)
@@ -110,6 +117,10 @@ export class Ballistics extends Strips{
     const visibility=local?1-.62*this.ads:1
     const {a,b,c,d,x,y}=this
     const u=1-fade
+    if(weapon>=12){
+      this.skirmish(f,cam,length,u,fade*visibility,high)
+      return true
+    }
     if(mode==='charge'||mode==='tether'){
       const beam=mode==='tether',level=unit(beam?f.heat:f.charge)
       const k=visibility*(beam?Math.min(1,fade*4):fade)
@@ -172,6 +183,66 @@ export class Ballistics extends Strips{
       return true
     }
     return false
+  }
+  skirmish(f,cam,length,u,k,high){
+    const {a,b,c,d,cross,x,y}=this
+    const {mode,weapon,color}=f
+    const recall=mode==='swarm',arrow=weapon===14,barrage=weapon===15,split=weapon===17
+    const hue=split&&f.hand===-1?0x5cfaff:color
+    const ember=weapon===16
+    const width=Math.min(.065*length,ember?.093:barrage?.11:arrow?.084:split?.045:.055)
+    // Whorls and feather barbs stay on the confirmed segment. Only the
+    // retrieval trail bows away between two actual swarm endpoints.
+    cross.subVectors(cam.position,f.a).cross(d)
+    if(cross.lengthSq()<1e-6)cross.copy(x)
+    cross.normalize()
+    const travel=recall?Math.min(1,u*1.7+.14):1
+    const n=high?16:10
+    const side=split&&f.hand===-1?-1:1
+    const bend=recall?Math.min(.69,length*.17):0
+    for(let j=0;j<2;j++){
+      if(!this.start(n,j?0xffffff:hue))return
+      for(let i=0;i<=n;i++){
+        const s=i/n,phase=s*31-u*18,alpha=1-s
+        const z=travel*length*(1-s)
+        c.copy(f.a).addScaledVector(d,z)
+        if(bend)c.addScaledVector(y,Math.sin(Math.PI*z/length)*bend)
+        if(ember)c.addScaledVector(x,width*.86*Math.sin(phase)*Math.sin(s*Math.PI))
+        if(split)c.addScaledVector(x,side*width*1.45*Math.sin(s*2*tau)*Math.sin(s*Math.PI))
+        const shape=barrage?Math.sin(s*Math.PI):ember?.4+.6*Math.abs(Math.sin(phase)):.87
+        const w=width*shape*(j?.28:1)
+        a.copy(c).addScaledVector(cross,w);b.copy(c).addScaledVector(cross,-w)
+        const power=k*(j?.65:.92)*(.36+.64*alpha)
+        this.edge(a,b,power,j?power:.04)
+      }
+    }
+    if(arrow){
+      // Split diamond fletching and a faceted frost head. Only a fully
+      // drawn longbow leaves the game-state wire rendered in WeaponFields.
+      const thick=width*(1.5+unit(f.charge))
+      for(let j=0;j<3;j++){
+        if(!this.start(2,hue))return
+        const radial=this.polar(tau*j/3+u*2)
+        this.edge(f.b,f.b,k)
+        const r=Math.min(.52,length*.13)
+        c.copy(f.b).addScaledVector(d,-r)
+        a.copy(c).addScaledVector(radial,thick)
+        this.edge(a,c,k,k*.38)
+        c.addScaledVector(d,-r);this.edge(c,c,k)
+      }
+      this.ring(f.b,thick*(1+u*2),thick*.48,hue,k,Math.PI/4,tau,4)
+    }else if(weapon===12||weapon===13||ember){
+      c.lerpVectors(f.a,f.b,travel)
+      const r=width*(2.4+u*3)
+      this.ring(c,r,width*1.7,hue,k,u*4,tau,weapon===12?6:ember?4:12)
+    }else if(barrage){
+      // The edge sends a second crescent along the same line.
+      c.lerpVectors(f.a,f.b,.38+.62*u)
+      this.ring(c,width*1.53,width*.81,hue,k,.38,2.32,8)
+    }else if(split){
+      c.lerpVectors(f.a,f.b,.32+.68*u)
+      this.ring(c,width*2.2,width*.93,hue,k,u*tau*side,4.9,8)
+    }
   }
   projectile(trace,history,color,t,fade,high){
     const {mode}=trace

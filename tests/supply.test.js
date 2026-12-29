@@ -17,14 +17,15 @@ function linked(){
   return p
 }
 
-test('quality ledger is additive, bounded, and has twelve effective legendary pools',()=>{
+test('quality ledger is additive, bounded, and has eighteen effective legendary pools',()=>{
   const p=player(),expected=[0,.15,.30,.45]
   for(let rarity=0;rarity<4;rarity++)for(let level=0;level<=5;level++){
     p.gear[0]={gun:0,level,rarity,affix:0}
     near(gearDamage(p)/guns[0].dmg,1+level*.06+expected[rarity])
   }
   const pools=[[6,9,10],[7,10],[9,10],[9,10],[6,9,10],[7,10],
-    [7,10],[9,10],[6,10],[8,10],[7,10],[11,10]]
+    [7,10],[9,10],[6,10],[8,10],[7,10],[11,10],
+    [6,9,10],[7,10],[9,10],[6,10],[7,9,10],[6,7,10]]
   for(const g of guns){
     assert.deepEqual(affixPool(g.id,3),pools[g.id])
     assert.ok(Object.isFrozen(affixPool(g.id,3)))
@@ -179,7 +180,7 @@ function runner(hero=0){
 }
 
 test('third-batch build IDs preserve the legacy ledger and classify every added entry explicitly',()=>{
-  assert.equal(PROTOCOL,23);assert.equal(RELOADED,16);assert.equal(boons.length,36)
+  assert.equal(PROTOCOL,24);assert.equal(RELOADED,16);assert.equal(boons.length,36)
   assert.deepEqual(boons.slice(0,25).map(b=>b.name),[
     '雷池','炽心','烈风','飞羽','星火','护心镜','日冕','逆流','拔刃','共振','破甲','丰饶',
     '吉兆','元素导体','同调','崩甲','碎镜过载','震膛','轻骨','贯天雷','联弧供弹','守誓壁垒','炉心挑战','断命','暗渡'

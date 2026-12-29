@@ -1,6 +1,7 @@
 import {stationNames} from '../shared/camp.js'
 import * as T from 'three'
 import {reticleFade} from './aiming.js'
+import {drawFieldSight,hasFieldSight} from './field-sights.js'
 import {maps} from '../shared/maps.js'
 import {clamp,angle,diff,dist,beasts,heroes,point,line,EYE,moves,loadTime,lifeMax} from '../shared/rules.js'
 import {weak,clearLens,target} from '../shared/target.js'
@@ -327,8 +328,10 @@ export class Overlay{
         bearing(angle(p,e),'#ff9939',.21*h,2.5)
       if(e.link&&!front)bearing(angle(p,e),violet,.235*h,3.4)
       const courier=e.bounty?'鎏金信使 · '+clamp(Math.ceil(e.bounty-state.time),0,10)+'s':''
+      const letter=state.story?.mark===e.id
+      if(letter&&!front)ping(e,'金标使者',amber)
       if(courier&&!front)ping(e,courier,amber)
-      if(!courier&&!isBoss&&state.site!==4&&!state.travel?.length&&state.total-state.fallen<=2&&dist(p,e)>22){
+      if(!courier&&!letter&&!isBoss&&state.site!==4&&!state.travel?.length&&state.total-state.fallen<=2&&dist(p,e)>22){
         const label='◆ '+Math.round(dist(p,e))+' m'
         if(front)text(c,label,front[0],Math.max(31,front[1]-32),'#ff9b71')
         else ping(e,label,'#ff9b71')
@@ -370,10 +373,10 @@ export class Overlay{
       if(j<20||Math.hypot(u-x,j-y)<33||tags.some(overlap))continue
       tags.push([u,j])
       const width=clamp(831/(dist(e,p)+1),34,74)
-      if(courier||wind||e.elite||e.link||e.phase==='stun'||role&&d<21){
-        const desc=courier?courier:e.link?'灵链守卫':wind?roleTelegraph[e.role]??moves[e.action].name:e.phase==='stun'?'破招':
+      if(letter||courier||wind||e.elite||e.link||e.phase==='stun'||role&&d<21){
+        const desc=courier?courier:e.link?'灵链守卫':letter&&!wind?'金标使者':wind?roleTelegraph[e.role]??moves[e.action].name:e.phase==='stun'?'破招':
           (state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+(role?.name??beasts[e.kind].name)
-        text(c,desc,u,j-6,e.link?violet:courier||wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
+        text(c,desc,u,j-6,e.link?violet:letter||courier||wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
       }
       c.fillStyle='#110e15db';c.fillRect(u-width*.5-1,j-1,width+2,5)
       c.fillStyle=courier||e.elite?'#ffb747':'#ff6349';c.fillRect(u-width*.5,j,width*e.hp/e.max,3)
@@ -472,8 +475,11 @@ export class Overlay{
     if(p.hp){
       c.save();c.translate(x,y)
       const g=equippedGun(p),spreadShot=g.primary==='scatter',charge=p.charging?p.weaponCharge:p.focus
+      const field=hasFieldSight(g)&&state.phase==='play'&&!state.wait&&!state.paused&&!opt.map
       if(p.reload){
         arc(c,0,0,22,-PI/2,-PI/2+TAU*(1-p.reload/(p.reloadSpan||loadTime(p))));c.lineWidth=2;c.strokeStyle=amber;c.stroke()
+      }else if(field){
+        drawFieldSight(c,g,p,state,map,cam,project,x,y,ads,opt,this.warning,small)
       }else if(charge>0){
         c.strokeStyle=charge>=.99?aqua:violet;c.lineWidth=p.charging?3:2
         arc(c,0,0,28,-PI/2,TAU*charge-PI/2);c.stroke()
@@ -484,7 +490,7 @@ export class Overlay{
         c.globalAlpha=reticleFade(ads)*(1-clamp(p.swap/.15,0,1))
         for(let j=0;j<2;j++){
           c.lineWidth=j?1.75:3.6;c.strokeStyle=j?color:'#111924cc'
-          if(style==='cross'){
+          if(style==='cross'&&(!field||p.reload)){
             c.beginPath()
             for(let i=0;i<4;i++){c.rotate(PI/2);c.moveTo(0,spread);c.lineTo(0,spread+6)}
             c.stroke()
@@ -680,6 +686,10 @@ export class Overlay{
       const u=far?p.x*k+(r-3)*Math.sin(alpha):e.x*k,j=far?p.z*k-(r-3)*Math.cos(alpha):e.z*k
       arc(c,u,j,e.kind==='titan'?5:full?4:2.65)
       c.fillStyle=e.link?violet:e.elite?amber:'#ff7659';c.fill()
+      if(state.story?.mark===e.id){
+        c.save();c.translate(u,j);c.rotate(PI*.25)
+        c.strokeStyle=amber;c.lineWidth=2;c.strokeRect(-5,-5,10,10);c.restore()
+      }
     }
     if(this.shelters){
       c.lineWidth=1.6;c.strokeStyle=aqua

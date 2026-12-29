@@ -115,3 +115,17 @@ test('ally rigs share geometry, keep independent cloth poses and kneel on the gr
     verifyGeometry(a.root,19,25000)
   }
 })
+
+test('expansion rigs are lazy and fit the existing visible arm geometry budget',()=>{
+  const a=createArms()
+  const loaded=()=>a.root.children.filter(part=>part.name.startsWith('gun'))
+  assert.equal(loaded().length,3)
+  for(let catalog=12;catalog<=17;catalog++){
+    for(const ads of [0,1]){
+      a.update({catalog,ads,hero:1,ammo:2,aspect:16/9},1/60,1)
+      assert.equal(loaded().filter(part=>part.visible).length,1)
+      verifyGeometry(a.root,12,45000)
+    }
+    assert.equal(loaded().length,catalog-8)
+  }
+})

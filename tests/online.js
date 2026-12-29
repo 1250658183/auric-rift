@@ -12,6 +12,11 @@ import {withPass,withHunt,chooseTrail} from './trail-pilot.js'
 const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt)),watch=hunt==='watch'
 const market=process.env.MARKET==='1'
 const volley=process.env.VOLLEY==='1'?await import('./volley-party.js'):null
+const chronicles=process.env.CHRONICLES==='1'
+const campaign=chronicles||process.env.FULL?await import('./chronicles-party.js'):null
+const firstCamp=market||chronicles&&!process.env.FULL
+if(chronicles&&(volley||market||hunt||pass))throw Error('Run CHRONICLES=1 alone or with FULL=1')
+const armaments=chronicles?campaign.armaments:volley?.armaments
 if(volley&&(market||hunt||pass||process.env.FULL))throw Error('Run VOLLEY=1 as a standalone weapon scenario')
 if(market&&(hunt||pass||process.env.FULL))throw Error('Run MARKET=1 as a standalone first-camp scenario')
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
@@ -40,6 +45,7 @@ async function client(m){
       const previous=a.state
       a.state=p;a.me=p.players.find(q=>q.id===a.id)
       if(volley&&p.phase==='play')volley.recordVolley(a,p)
+      if(campaign&&p.phase!=='lobby')campaign.record(a,p,chronicles)
       for(const q of p.players){
         const to=a.inAir.get(q.id)
         if(q.flight&&!to){
@@ -142,10 +148,10 @@ try{
   assert.equal(r.id,a.id)
   const group=[r,b,c,d],host=group.find(q=>q.id===b.state.host)
   assert.notEqual(host.id,a.id)
-  if(volley){
+  if(armaments){
     // A pong on the same socket acknowledges all prior loadout requests.
     group.forEach((q,i)=>{
-      q.send({type:'loadout',loadout:volley.armaments[i]})
+      q.send({type:'loadout',loadout:armaments[i]})
       q.send({type:'ping',t:1})
     })
     await until(()=>group.every(q=>q.loadoutAck))
@@ -163,7 +169,7 @@ try{
   let next=performance.now(),key='',saved=0
   const began=next
   for(const q of group)Object.assign(q,{measure:true,rtts:[],gaps:[],lastPing:0,frameCount:0,json:0,rx:q.ws._socket.bytesRead})
-  const max=next+(process.env.FULL?14*60000:market?120000:volley?16000:hunt?90000:1000*Number(process.env.SECONDS_TO_TEST||5.5))
+  const max=next+(process.env.FULL?14*60000:firstCamp?120000:volley?16000:hunt?90000:1000*Number(process.env.SECONDS_TO_TEST||5.5))
   const epochs=new Set()
   const guardians=new Set(),visits=new Set(),mechanics=new Set()
   const scouts=new Set(),aiming=new Set(),locked=new Set(),bridges=new Set()
@@ -173,7 +179,7 @@ try{
       console.log(name,'t',+s.time.toFixed(1),'revives',s.revives,hunt?JSON.stringify(b.hunts.at(-1)||''):'')
       key=name
     }
-    if(market&&s.phase==='forge'||volley?.demonstrated(group))break
+    if(firstCamp&&s.phase==='forge'||volley?.demonstrated(group))break
     if(hunt&&!process.env.FULL&&group.every(q=>q.state.group>=2))break
     epochs.add(s.epoch)
     if(s.phase==='play'&&!s.wait&&!s.travel.length)visits.add(s.zone+'/'+s.site)
@@ -195,9 +201,9 @@ try{
       if(performance.now()-q.lastPing>1130){q.lastPing=performance.now();q.send({type:'ping',t:q.lastPing})}
       if(state.wait)continue
       if(state.phase==='forge'){
-        if(market)continue
+        if(firstCamp)continue
         if(me.choice===null)q.send({type:'choice',run:state.run,epoch:state.epoch,rev:me.offerRev,
-          n:preferred(me)??-1,route:2})
+          n:preferred(me)??-1,route:chronicles?campaign.ballot(state.act):2})
         continue
       }
       if(!me.hp||state.phase!=='play')continue
@@ -220,6 +226,7 @@ try{
         }
         if(c.jump)c.pad=padAt(me,maps[state.zone])?.site??0
         if(volley)volley.volleyInput(c,state,me)
+        if(chronicles)campaign.fight(c,q)
         cmd.push(c)
       }
       q.send({type:'commands',epoch:state.epoch,kit:me.kit,cmd})
@@ -236,6 +243,11 @@ try{
     gap95:percentile(q.gaps,.95),gap99:percentile(q.gaps,.99),worst:percentile(q.gaps,.999999),
     rtt:percentile(q.rtts,.5),rtt95:percentile(q.rtts,.95)}))))
   if(volley)await volley.verifyVolley(group,until)
+  if(campaign){
+    const finish=process.env.FULL?'won':'forge'
+    await until(()=>group.every(q=>q.state.phase===finish),3500)
+    campaign.verify(group,chronicles)
+  }
   if(market){
     assert.equal(b.state.phase,'forge','four players must reach first camp in time')
     const {verifyCamp}=await import('./camp-party.js')
@@ -258,7 +270,6 @@ try{
     assert.ok(b.state.group>=2)
   }
   if(process.env.FULL){
-    await until(()=>group.every(q=>q.state.phase==='won'),3500)
     assert.equal(epochs.size,4)
     assert.equal(b.state.zone,3)
     for(const q of group){
@@ -320,8 +331,10 @@ try{
       assert.ok(group.every(q=>q.sun&&q.peak>=0&&q.peak<=1))
       assert.ok(group.every(q=>q.resolution===b.resolution))
     }
+    const nextStory=(b.state.story.id+1)%3
     host.send({type:'start',tier:1})
     await until(()=>group.every(q=>q.state.phase==='play'&&q.state.hard&&q.state.zone===0))
+    for(const q of group)assert.deepEqual(q.state.story,{id:nextStory,choices:[],won:0,done:0,mark:0,until:0,progress:0})
     console.log('Synchronized win, seven blessings, three weapon upgrades, restart on hard passed')
   }else assert.ok(b.state.players.every(p=>p.shots>0&&p.damage>0))
 }finally{

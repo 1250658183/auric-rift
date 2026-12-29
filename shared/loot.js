@@ -27,7 +27,8 @@ export const affixes=Object.freeze([
 export const affixPools=Object.freeze([[0],[1,2,3],[1,2,3,4,5],[6,7,8,9,10,11]].map(Object.freeze))
 const legendaryPools=Object.freeze([
   [6,9,10],[7,10],[9,10],[9,10],[6,9,10],[7,10],
-  [7,10],[9,10],[6,10],[8,10],[7,10],[11,10]
+  [7,10],[9,10],[6,10],[8,10],[7,10],[11,10],
+  [6,9,10],[7,10],[9,10],[6,10],[7,9,10],[6,7,10]
 ].map(Object.freeze))
 export function affixPool(gun,rarity){
   return rarity===3?legendaryPools[gun]??affixPools[0]:affixPools[rarity]??affixPools[0]

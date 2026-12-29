@@ -42,7 +42,7 @@ function centerHits(arms){
   return hits
 }
 
-test('12 catalog receivers and mechanisms differ by positions/indices, not just dye',()=>{
+test('18 catalog receivers and mechanisms differ by positions/indices, not just dye',()=>{
   const receivers=new Set(),assemblies=new Set()
   for(const s of visuals){
     const g=weapon(s.id)
@@ -60,9 +60,10 @@ test('12 catalog receivers and mechanisms differ by positions/indices, not just 
       assert.ok(o.geometry.boundingSphere.radius>0)
     })
   }
-  assert.equal(visuals.length,12)
-  assert.equal(receivers.size,12)
-  assert.equal(assemblies.size,12)
+  assert.equal(visuals.length,18)
+  assert.equal(guns.length,visuals.length)
+  assert.equal(receivers.size,visuals.length)
+  assert.equal(assemblies.size,visuals.length)
   const priority=[2,3,5,9,10,11]
   assert.equal(new Set(priority.map(i=>visuals[i].structure)).size,6)
   assert.equal(new Set(priority.map(i=>visuals[i].action)).size,6)
@@ -243,7 +244,7 @@ test('extra catalogs are lazy, preserve same-family swaps, and support legacy gu
   arms.reset();arms.update(pose(11),1/60,.7);assert.equal(visibleGun(arms).name,'gun11')
 })
 
-test('all 12 ADS lenses center exactly and muzzle follows the real barrel, including its hinge',()=>{
+test('all 18 ADS lenses center exactly and muzzle follows the real barrel, including its hinge',()=>{
   for(const s of visuals){
     const arms=createArms()
     for(const aspect of [.35,.45,.5625,.75,1,1.78,2.4]){
@@ -291,13 +292,27 @@ test('every support hand grasps the fore-end and follows its catalog payload dur
     arms.update(pose(s.id),1/60,0)
     const gun=visibleGun(arms),support=arms.root.getObjectByName('support'),trigger=arms.root.getObjectByName('trigger')
     arms.root.updateMatrixWorld(true)
+    if(s.id===17){
+      const offhand=gun.getObjectByName('bolt')
+      for(const reload of [0,.4,.78]){
+        arms.update(pose(s.id,{reload}),1/60,reload)
+        arms.root.updateMatrixWorld(true)
+        assert.ok(support.position.distanceTo(offhand.localToWorld(new T.Vector3(0,.001,.004)))<1e-6)
+        assert.ok(trigger.position.distanceTo(gun.localToWorld(new T.Vector3(0,.001,.004)))<1e-6)
+      }
+      continue
+    }
     const hold=new T.Vector3(s.action==='pump'?-.028:0,s.supportY??(s.action==='pump'?-.01:0),s.support)
     assert.ok(support.position.distanceTo(gun.localToWorld(hold))<1e-6)
-    assert.ok(trigger.position.distanceTo(gun.localToWorld(new T.Vector3(0,.001,.004)))<1e-6)
+    const firingGrip=s.id===14?new T.Vector3(.039,.098,s.mag+.046):new T.Vector3(0,.001,.004)
+    assert.ok(trigger.position.distanceTo(gun.localToWorld(firingGrip))<1e-6)
     arms.update(pose(s.id,{reload:.4}),1/60,.1)
     arms.root.updateMatrixWorld(true)
     const mag=gun.getObjectByName('mag')
-    assert.ok(support.position.distanceTo(mag.localToWorld(new T.Vector3(...s.magGrip)))<1e-6)
+    if(s.id===14){
+      assert.ok(support.position.distanceTo(gun.localToWorld(new T.Vector3(0,s.supportY,s.support)))<1e-6,'left hand stays on the bow')
+      assert.ok(trigger.position.distanceTo(mag.localToWorld(new T.Vector3(.039,.058,.046)))<1e-6,'right hand nocks the next arrow')
+    }else assert.ok(support.position.distanceTo(mag.localToWorld(new T.Vector3(...s.magGrip)))<1e-6)
   }
 })
 
@@ -325,6 +340,18 @@ test('wind/zero-ammo/gauge updates remain finite and reuse materials and geometr
     if(s.id===3){
       const g=weapon(3);animateWeapon(g,0,0,10,0,false);const closed=state(g)
       animateWeapon(g,0,0,10,1,false);assert.notDeepEqual(state(g),closed)
+    }
+  }
+})
+
+test('open sights on the six expansion rigs retain a clear central ray even at full draw',()=>{
+  const arms=createArms()
+  for(const id of [12,13,14,15,16,17]){
+    for(const aspect of [.35,1.78]){
+      for(const wind of [0,.5,1]){
+        arms.update(pose(id,{ads:1,wind,aspect}),1/60,0)
+        assert.equal(centerHits(arms).length,0,'clear bore for catalog '+id)
+      }
     }
   }
 })

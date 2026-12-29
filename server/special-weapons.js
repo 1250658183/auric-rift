@@ -1,0 +1,214 @@
+// Persistent objects share the room's existing effect budget. Their original
+// activation owns delayed impacts. No callback or live actor goes on the wire.
+import {aim,angle,clamp,line,mix,point,tip,wall} from '../shared/rules.js'
+import {center,delta,dot,distance,canHit,event,bolt,damage,ray,near} from './weapon-geometry.js'
+import {change} from './ai.js'
+import {deployDistance,volleyStep} from '../shared/reticle.js'
+
+const EPS=1e-8,projectile={projectile:true}
+const active=(room,f)=>!f.spent&&f.p.hp>0&&f.p.online!==false&&
+  (!room.players||room.players.includes(f.p))&&f.p.loadout?.[f.slot]===f.equipped&&f.p.gear?.[f.slot]===f.item&&
+  (!f.foe||canHit(f.foe)&&room.enemies.includes(f.foe))
+const expires=(room,f)=>room.time+EPS>=f.until
+const position=f=>f.foe?center(f.foe):f.pos
+const visible=(room,o,f,range)=>distance(o,position(f))<=range&&line(o,position(f),room.map)
+const retire=f=>{f.spent=true}
+
+function freeze(e,time){
+  if(!canHit(e)||e.kind==='titan'||e.elite||e.ward||e.steadfast||!['wind','move','recover'].includes(e.phase))return
+  e.vx=e.vz=0
+  change(e,'stun',time)
+}
+
+function detonate(room,f,radius,mult){
+  const pos=position(f),targets=near(room,pos,radius,4)
+  retire(f)
+  event(room,f,'blast',{pos,r:radius})
+  for(const {e} of targets)damage(f,e,f.raw*mult,false,false,undefined,true)
+  return targets.length
+}
+
+// Restrict a returning needle to an exposed route. A hornet circling its host
+// must also have room for its short takeoff, or the needle stays attached.
+function swarm(room,a,o,d,pins,shot){
+  const targets=near(room,o,45,room.enemies.length)
+    .map(t=>({...t,score:dot(delta(o,t.pos),d)/Math.max(t.d,.001)}))
+    .filter(t=>t.score>=.95).sort((a,b)=>b.score-a.score).slice(0,3)
+  if(!targets.length)return false
+  const flights=[]
+  for(const f of pins){
+    const from=position(f)
+    if(!visible(room,o,f,55))continue
+    while(f.r&&flights.length<6){
+      const n=flights.length,first=n%targets.length
+      const target=targets.slice(first).concat(targets.slice(0,first)).find(t=>line(from,t.pos,room.map))
+      if(!target)break
+      const start=target.e===f.foe?tip(from,aim(n*2.4,.62),.84):from
+      if(!line(start,target.pos,room.map))break
+      flights.push({from:start,...target});f.r--
+    }
+    if(!f.r)retire(f)
+  }
+  if(!flights.length)return false
+  shot(flights[0].pos,true,projectile)
+  a.prepare?.(a.raw*flights.length,flights.map(t=>t.e))
+  for(const {from,e,pos} of flights){bolt(room,a,from,pos);damage(a,e)}
+  return true
+}
+
+function fan(a,aimed,shot){
+  const {p,mode}=a,arrows=mode==='volley',step=volleyStep(arrows,p.ads)
+  const hits=new Map(),pellets=[]
+  let to
+  for(const i of [0,-1,1,-2,2]){
+    const h=aimed(aim(p.yaw+i*step,p.pitch))
+    if(i)pellets.push(h.to)
+    else to=h.to
+    if(canHit(h.e,!arrows&&!i))hits.set(h.e,arrows?1:1+(hits.get(h.e)||0))
+  }
+  shot(to,!!hits.size,{pellets})
+  a.prepare?.(a.raw,[...hits.keys()])
+  for(const [e,count] of hits)damage(a,e,a.raw*count,false,!!e.post)
+  return true
+}
+
+function bow(room,a,o,d,boxes,shot,place){
+  const k=a.params,charge=clamp(a.p.weaponCharge||0,0,1),drawn=charge>=1-EPS
+  const raw=a.raw*mix(k.minMult,k.maxMult,charge),hits=[],seen=new Set()
+  const end=Math.min(k.range,wall(o,d,room.map,0,k.range))
+  let to=tip(o,d,end)
+  for(let i=0;i<(drawn?3:1);i++){
+    const h=ray(room,o,d,k.range,boxes.filter(b=>!seen.has(b.id)),true)
+    if(!canHit(h.e,!i))break
+    hits.push(h);seen.add(h.e.id)
+    if(!drawn)to=h.to
+  }
+  shot(to,!!hits.length,{charge})
+  a.prepare?.(raw,hits.map(h=>h.e))
+  for(const [i,h] of hits.entries())damage(a,h.e,i?raw*.74:raw,h.critical,!i)
+  const length=Math.min(34,end-.08)
+  if(drawn&&length>1.5){
+    // Traversal tests use this fixed segment, never the archer's later aim.
+    place('frost-wire',2.2,2,{pos:point(o),to:tip(o,d,length),dir:d,length,hits:new Set()})
+  }
+  return true
+}
+
+export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
+  const {p,mode}=a
+  const current=type=>owned(type).filter(f=>active(room,f)&&!expires(room,f))
+  const place=(type,span,limit,fields)=>{
+    if(full())return false
+    const effects=current(type)
+    if(effects.length>=limit)retire(effects[0])
+    return add({special:true,item:p.gear?.[a.slot],mode:type,span,until:room.time+span,...fields})
+  }
+  switch(mode){
+  case 'swarm':return swarm(room,a,o,d,current('sting'),shot)
+  case 'sentry':case 'bulwark':{
+    const shield=mode==='bulwark',limit=shield?1:2
+    if(full()||current(mode).length>=limit)return false
+    const dir=shield?aim(p.yaw):d,length=deployDistance(room.map,o,dir,shield)
+    if(length<1)return false
+    const pos=tip(o,dir,length)
+    shot(pos,false,projectile)
+    return place(mode,shield?3:3.6,limit,{pos,yaw:p.yaw,r:shield?2.6:undefined,next:room.time+.18,left:6})
+  }
+  case 'scuttle':case 'kindle':{
+    const burn=mode==='kindle',targets=current(burn?'brand':'sentry').filter(f=>visible(room,o,f,burn?65:48))
+    if(!targets.length)return false
+    shot(position(targets[0]),burn,projectile)
+    const skip=new Set(targets.map(t=>t.foe?.id))
+    for(const f of targets){
+      const pos=position(f)
+      if(detonate(room,f,burn?2.8:5,burn?.72:a.params.mult))a.confirm?.()
+      if(!burn)continue
+      const [link]=near(room,pos,7,1,skip)
+      if(link){skip.add(link.e.id);bolt(room,a,pos,link.pos);damage(a,link.e)}
+    }
+    return true
+  }
+  case 'longbow':return bow(room,a,o,d,boxes(),shot,place)
+  case 'volley':case 'fan':return fan(a,aimed,shot)
+  case 'whiteout':{
+    const targets=near(room,o,a.params.radius,5),[mark]=current('twin')
+    shot(o,!!targets.length,projectile)
+    event(room,a,'blast',{pos:o,r:a.params.radius})
+    a.prepare?.(a.raw,targets.map(v=>v.e))
+    for(const {e} of targets){
+      const stacks=mark?.foe===e?mark.r:0
+      if(stacks)retire(mark)
+      damage(a,e,a.raw*(1+.32*stacks));freeze(e,.18+.1*stacks)
+    }
+    return true
+  }
+  case 'sting':case 'brand':case 'twin':{
+    const h=aimed(d,true),e=h.e,twin=mode==='twin',hand=a.serial%2?1:-1
+    const marks=current(mode),prior=marks.find(f=>f.foe===e)
+    shot(h.to,canHit(e,true),twin?{hand}:undefined)
+    if(twin&&marks.length&&!prior)retire(marks[0])
+    if(!damage(a,e,a.raw,h.critical,true)||!canHit(e))return true
+    if(mode==='brand')place(mode,1.6,4,{foe:e})
+    else if(prior){
+      const link=!twin||prior.serial===a.serial-1&&prior.hand!==hand
+      prior.r=link?Math.min(6,prior.r+1):1
+      prior.hand=hand;prior.serial=a.serial;prior.until=room.time+prior.span
+    }else place(mode,twin?1.15:4,twin?1:3,{foe:e,r:1,hand})
+    return true
+  }
+  default:return false
+  }
+}
+
+function wire(room,f){
+  for(const e of room.enemies){
+    if(f.hits.size>=5)break
+    if(!canHit(e)||f.hits.has(e.id))continue
+    const to=center(e),t=dot(delta(f.pos,to),f.dir)
+    if(t<0||t>f.length)continue
+    const from=tip(f.pos,f.dir,t)
+    if(distance(from,to)>1.12||!line(from,to,room.map))continue
+    f.hits.add(e.id);bolt(room,f,from,to)
+    damage(f,e,f.raw*.25,false,false,undefined,true);freeze(e,.43)
+  }
+}
+
+export function stepSpecial(room,f){
+  if(!active(room,f))return false
+  if(expires(room,f)){
+    if(f.mode==='brand')detonate(room,f,2.8,.72)
+    return false
+  }
+  if(f.mode==='sentry'&&f.left>0&&room.time+EPS>=f.next){
+    f.next+=.5
+    const [target]=near(room,f.pos,16,1)
+    if(target){
+      f.yaw=angle(f.pos,target.pos);f.left--
+      bolt(room,f,f.pos,target.pos);damage(f,target.e)
+    }
+  }
+  if(f.mode==='frost-wire'&&room.time>f.born)wire(room,f)
+  return true
+}
+
+export function specialTrace(room,f){
+  if(!active(room,f)||expires(room,f))return
+  const {id,mode,gun,r,yaw,to,left}=f
+  return {id,mode,gun,by:f.p.id,...point(position(f)),life:clamp((f.until-room.time)/f.span,0,1),
+    ...(r?{r}:{}),...(left!==undefined?{left}:{}),...(yaw!==undefined?{yaw}:{}),...(to?{to:point(to)}:{})}
+}
+
+// Test the actual swept segment after seeker steering and terrain collision.
+export function interceptBarrier(room,b,next){
+  for(const f of room.weaponEffects??[]){
+    if(f.mode!=='bulwark'||!active(room,f)||expires(room,f))continue
+    const n=aim(f.yaw),start=dot(delta(f.pos,b),n),end=dot(delta(f.pos,next),n)
+    if(start*end>0||Math.abs(start-end)<EPS)continue
+    const hit=tip(b,delta(b,next),start/(start-end))
+    if(Math.abs(hit.y-f.pos.y)>1.65||distance({...hit,y:f.pos.y},f.pos)>f.r||!line(f.pos,hit,room.map))continue
+    event(room,f,'intercept',{pos:hit});f.confirm?.()
+    if(!--f.left)retire(f)
+    return true
+  }
+  return false
+}

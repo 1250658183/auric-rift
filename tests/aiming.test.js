@@ -43,7 +43,7 @@ test('every catalog has a finite, bounded and repeatable accumulated rhythm',()=
     }
     signatures.add(JSON.stringify(trace))
   }
-  assert.equal(signatures.size,12)
+  assert.equal(signatures.size,guns.length)
 })
 test('default fire resolves equipped catalog, and ADS/alternate gains are real aim',()=>{
   const p={gun:0,loadout:[7,1,2],pitch:0},a=new Kick(),b=new Kick(),ads=new Kick(),alt=new Kick()
@@ -153,7 +153,7 @@ test('reset clears all recoil credit, holds and rhythm; invalid timesteps do not
   k.reset();assert.deepEqual(k,new Kick())
   k.fire({gun:0},guns[5]);near(k.y,before.y)
 })
-test('all 12 zooms match shake-free renderer projection, including narrow aspect',()=>{
+test('all catalog zooms match shake-free renderer projection, including narrow aspect',()=>{
   for(const fov of [58,74,95])for(const aspect of [.45,.75,1.35,16/9])for(const g of guns){
     const hip=fov+Math.max(0,1.35-aspect)*12
     near(hipFov(fov,aspect),hip)

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {WeaponFields,turretBody} from './weapon-fields.js'
 import {Ballistics,HandTrail} from './ballistics.js'
 import {moves,clamp,dist,angle,point,guns,heroes,line,arcPoint} from '../shared/rules.js'
 import {weak} from '../shared/target.js'
@@ -120,6 +121,8 @@ export class Effects{
     this.entryCounts=Object.fromEntries(Object.keys(TRANSIENT_CAPS).map(k=>[k,0]))
     this.composite=new CompositeFX(world,hands)
     this.ballistics=new Ballistics(world)
+    this.fields=new WeaponFields(world)
+    this.turrets=new Batch(world,turretBody(),new T.MeshBasicMaterial({vertexColors:true}),8)
     this.handTrail=new HandTrail(hands)
     this.cores=new Batch(world,new T.SphereGeometry(1,14,10),new T.MeshBasicMaterial({color:0x16091f}),96)
     this.trailRibbons=new RibbonPool(world)
@@ -139,7 +142,7 @@ export class Effects{
     this.rings=new Batch(world,new T.RingGeometry(.966,1,64),new T.MeshBasicMaterial({...additive,side:T.DoubleSide}),110)
     this.shade=new Batch(world,new T.PlaneGeometry(),new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false,opacity:.66}),50)
     this.shade.mesh.renderOrder=-2
-    this.batches=[this.rays,this.stars,this.halos,this.rings,this.shade,this.transientRays,this.traceHeads,this.cores]
+    this.batches=[this.rays,this.stars,this.halos,this.rings,this.shade,this.transientRays,this.traceHeads,this.cores,this.turrets]
     this.flash=new T.Sprite(new T.SpriteMaterial({...additive,map:flare,color:AQUA,depthTest:false}))
     this.flash.renderOrder=5
     this.lamp=new T.PointLight(AQUA,0,1.46,1.6)
@@ -150,7 +153,7 @@ export class Effects{
     this.ballistics.setBarrel(pos,ads,adsTracers,gun)
   }
   clear(){
-    this.ballistics.clear();this.handTrail.clear();this.firingGun=null
+    this.fields.clear();this.ballistics.clear();this.handTrail.clear();this.firingGun=null
     this.entries.length=0;this.fireTime=0;this.fireColor=null
     for(const type of Object.keys(this.entryCounts))this.entryCounts[type]=0
     this.composite.clear();this.traceHistory.clear();this.trailRibbons.clear();this.rayRibbons.clear()
@@ -191,7 +194,7 @@ export class Effects{
         live.heat=opts.heat;live.vent=opts.vent??live.vent;return true
       }
     }
-    return this.insert({type:'ray',weapon:g?.id,mode,owner:opts.owner,local:!!opts.local,heat:opts.heat,charge:opts.charge,vent:opts.vent,a:NEW(from),b:NEW(to),color,size:Math.min(.6,size),time:0,span:Math.min(.65,span),
+    return this.insert({type:'ray',weapon:g?.id,mode,hand:opts.hand,owner:opts.owner,local:!!opts.local,heat:opts.heat,charge:opts.charge,vent:opts.vent,a:NEW(from),b:NEW(to),color,size:Math.min(.6,size),time:0,span:Math.min(.65,span),
       style:opts.style??(g?(g.model===2||g.primary==='tether'?'ribbon':'core-head'):null)})
   }
   // Integration helper for main's optional opts.adsTracers. Uses the caller's
@@ -302,10 +305,13 @@ export class Effects{
       const g=guns[e.weapon??e.gun]
       if(g&&e.to&&!e.projectile){
         const style={weapon:g.id,mode:e.mode??(e.alt?g.alt.mode:g.primary),owner:e.by,
-          local:e.by===id,charge:e.charge,heat:e.heat,vent:e.vent}
+          local:e.by===id,hand:e.hand,charge:e.charge,heat:e.heat,vent:e.vent}
         if(e.by!==id||g.id>2||e.alt){
-          const span=style.mode==='tether'?.23:style.mode==='charge'?.16+.13*clamp(e.charge||0,0,1):.077
+          const span=g.id===14?.23:g.id>=12?.142:style.mode==='tether'?.23:style.mode==='charge'?.16+.13*clamp(e.charge||0,0,1):.077
           this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,span,style)
+        }
+        if((style.mode==='fan'||style.mode==='volley')&&Array.isArray(e.pellets)){
+          for(const pellet of e.pellets.slice(0,4))this.ray(e.from,pellet,g.color,.05,g.id===14?.21:.154,style)
         }
         if(g.primary==='scatter'&&!e.alt&&Array.isArray(e.pellets)){
           for(const point of e.pellets.slice(0,5)){
@@ -342,6 +348,12 @@ export class Effects{
         this.ray(e.from,e.to,color,g.model===2?.048:.035,tether?.23:.19,
           {weapon:g.id,mode:e.mode,owner:e.by,heat:e.heat,vent:e.vent,local:e.by===id&&tether})
         if(tether&&Number.isFinite(e.heat))this.burst(e.to,'overload',.48+.4*clamp(e.heat||0,0,1),color)
+        if(e.mode==='sentry'){
+          this.spark(e.from,0xffb955,4,.51)
+          this.burst(e.to,'ember',.62,color)
+        }
+        if(e.mode==='swarm')this.hitRing(e.to,color,.66,.26,true)
+        if(e.mode==='frost-wire')this.fragments(e.to,0x8bffff,4,.61,.23)
         if(e.mode==='blade-rain')this.fragments(e.to,color,4,1.33,.17)
       }
       else if(e.discipline==='tactic'){
@@ -406,6 +418,10 @@ export class Effects{
       }
     }else if(e.type==='intercept'||e.type==='orb'){
       this.shock(e.pos,e.type==='intercept'?AQUA:FIRE,1.46)
+      if(e.mode==='bulwark'){
+        this.burst(e.pos,'overload',1.14,0x6effd6)
+        this.hitRing(e.pos,0x64ffe1,1.1,.3,true)
+      }
       if(e.mode==='return'){
         this.hitRing(e.pos,0xc1ffde,1.34,.28,true)
         this.fragments(e.pos,0x6affe1,10,1.43,.24)
@@ -443,6 +459,17 @@ export class Effects{
     }else if(e.type==='pulse'){
       this.spark(e.pos,GLOW,44,1.7)
     }else if(e.type==='blast'){
+      if(e.mode==='whiteout'){
+        const frost=point(e.pos,-1.2)
+        this.burst(frost,'shatter',2.2,0x74ccff)
+        this.shock(frost,0x8cefff,e.r,.42)
+        return
+      }
+      if(e.mode==='brand'){
+        this.burst(e.pos,'flashover',e.r,0xff4977)
+        this.shock(e.pos,0xff5580,e.r,.29)
+        return
+      }
       if(e.mode==='charge'){
         this.burst(e.pos,'shatter',e.r,0x67baff,e.normal)
         this.shock(e.pos,0xb6f2ff,e.r,.32)
@@ -485,7 +512,7 @@ export class Effects{
     this.fireTime=Math.max(0,this.fireTime-dt)
     if(this.ballistics.ready&&this.firingGun!==this.ballistics.gun)this.handTrail.clear()
     else this.handTrail.draw(pos,dt,this.firingGun,this.fireColor,ads)
-    this.flash.visible=k>0&&finitePoint(pos)&&this.firingGun!==9&&this.firingGun!==6
+    this.flash.visible=k>0&&finitePoint(pos)&&this.firingGun!==9&&this.firingGun!==6&&this.firingGun!==14
     if(!finitePoint(pos)){this.lamp.intensity=0;this.composite.muzzle(dt,pos,ads);return}
     this.flash.position.copy(pos);this.lamp.position.copy(pos)
     this.lamp.color.set(this.fireColor||AQUA)
@@ -540,7 +567,7 @@ export class Effects{
   }
   draw(state,p,cam,dt,t,high){
     dt=Number.isFinite(dt)?clamp(dt,0,.14):0;t=Number.isFinite(t)?t:0
-    this.ballistics.begin();this.trailRibbons.begin();this.rayRibbons.begin()
+    this.fields.begin();this.ballistics.begin();this.trailRibbons.begin();this.rayRibbons.begin()
     this.traceHistory.begin(t,state.traces||[])
     this.composite.draw(dt,t,high)
     const map=maps[this.zone=state.zone],floor=(x,z,h=p.y)=>deck(map,x,z,h)
@@ -904,6 +931,10 @@ export class Effects{
     for(const d of state.traces||[]){
       if(dist(d,p)>76)continue
       if(!finitePoint(d)||!guns[d.gun])continue
+      if(d.gun>=12){
+        this.fields.field(d,p,cam,t,high,this.turrets)
+        continue
+      }
       const color=guns[d.gun].color,field=d.mode==='ember-patch'||d.mode==='mine'&&d.r
       if(!field)this.drawTrace(d,cam,t,high,color)
       if(field){
@@ -1025,7 +1056,7 @@ export class Effects{
     })
     for(const type of Object.keys(this.entryCounts))this.entryCounts[type]=0
     for(const f of this.entries)this.entryCounts[f.type]++
-    this.ballistics.flush();this.trailRibbons.flush();this.rayRibbons.flush()
+    this.fields.flush();this.ballistics.flush();this.trailRibbons.flush();this.rayRibbons.flush()
     for(const batch of this.batches)batch.flush()
   }
 }

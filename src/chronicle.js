@@ -1,0 +1,127 @@
+import {tales} from './tales.js'
+import {mission,resolution,reward} from '../shared/chronicle.js'
+import {expeditionCollectibles,expeditionEndings,expeditionForks,storyLine} from '../shared/expedition.js'
+import {dist} from '../shared/rules.js'
+import {maps} from '../shared/maps.js'
+import {show,txt} from './dom.js'
+
+const title=s=>tales[s.story?.id]
+const count=bits=>[1,2,4,8].filter(bit=>bits&bit).length
+const decision=(s,index)=>title(s).decisions[index]
+const effect=[
+  [maps[1].name+' · 复起 +1',maps[2].name+' · 增伤 +9.5%'],
+  ['下一区每人首次破盾回满盾，免伤 1.2 秒','下一区每场前两名增援损失 40% 生命，首领战除外'],
+  ['赫曜开战时全队补满盾与终式','赫曜的灵链护卫生命减半']
+]
+const aid={
+  shield:'救援抵达 · 护盾已修复',ambush:'伏兵得手 · 先遣敌军负伤',
+  lastStand:'援军抵达 · 护盾与终式已满',sabotage:'灵链受损 · 护卫生命减半'
+}
+export function cleanArchive(opts){
+  for(const [key,table] of [['archive',expeditionCollectibles],['endings',expeditionEndings]]){
+    const old=opts[key]
+    opts[key]=Object.keys(table).filter(id=>Array.isArray(old)&&old.includes(id))
+  }
+}
+function collect(game,s){
+  const opts=game.opts,{archive,endings}=opts
+  const learned=s.journal.filter(id=>Object.hasOwn(expeditionCollectibles,id)&&!archive.includes(id))
+  const won=s.phase==='won'
+  const ending=won&&Object.hasOwn(expeditionEndings,s.ending)&&!endings.includes(s.ending)
+  const bit=won&&title(s)?1<<(s.story.id*3+resolution(s.story)):0
+  if(!learned.length&&!ending&&!(bit&~opts.letters))return
+  archive.push(...learned)
+  if(ending)endings.push(s.ending)
+  opts.letters|=bit
+  game.save()
+}
+export function objective(s,p){
+  const t=title(s),l=s.story
+  if(!t||s.phase!=='play'||s.site===4)return ''
+  const goal=mission(l.id,s.zone),tag=t.name+' · '
+  if(l.done&1<<s.zone)return s.group===2?tag+(l.won&1<<s.zone?'线索取回　+'+reward+' 铸币':'线索遗失，继续推进'):''
+  const mob=l.mark&&s.mobs.find(e=>e.id===l.mark)
+  const range=mob?Math.floor(dist(p,mob))+'m / ':''
+  const seconds=l.until?Math.max(0,Math.ceil(l.until-s.time)):goal.seconds
+  const intent=goal.seconds?seconds+' 秒内击杀金标':goal.guards?'留金标，先杀旁敌 '+l.progress+'/'+goal.guards:
+    '远杀金标 '+range+goal.range+'m'
+  return tag+(mob?'':'下个据点　')+intent
+}
+export function dispatch(game,s,old,rider){
+  if(s.phase!=='lobby')collect(game,s)
+  const key=[s.code,s.run,s.zone].join('/')
+  if(game.dispatchKey!==key){
+    game.dispatchKey=key;game.dispatchSeen=new Set();game.lines=[];game.dispatchUntil=0
+  }
+  if(s.phase!=='play'||s.wait||s.paused){show('dispatch',false);return}
+  const t=title(s)
+  function enqueue(line,main=false){
+    if(!line||game.dispatchSeen.has(line.id))return
+    game.dispatchSeen.add(line.id)
+    // Keep the conversation across bursts of combat chatter. Time-sensitive
+    // boss callouts replace pending ambient dialogue.
+    if(!main)game.lines=game.lines.filter(item=>item.main)
+    game.lines.push({...line,main})
+  }
+  const say=(id,text)=>enqueue({id,speaker:t.speaker+'　·　'+t.name,text},true)
+  if(s.epoch!==old?.epoch||old?.wait||old?.phase!=='play'){
+    if(t){
+      const vote=s.story.choices[s.act-1]
+      if(vote)say('reply',decision(s,s.act-1).responses[vote-1])
+      say('open',t.open[s.zone])
+    }else if(s.act===1&&expeditionForks[s.fork])enqueue({id:'fork',speaker:'路线回电',text:expeditionForks[s.fork].line})
+    enqueue(storyLine({type:'zone'},s,rider))
+  }
+  if(t&&s.story.done&1<<s.zone&&s.group===2){
+    const won=!!(s.story.won&1<<s.zone)
+    say('outcome',(won?t.success:t.failure)[s.zone])
+  }
+  for(const e of s.events){
+    if(e.type==='aid'&&aid[e.effect]&&(!e.by||e.by===rider.id)){
+      enqueue({id:e.effect+s.group,speaker:'战地回电',text:aid[e.effect]},true)
+    }else enqueue(storyLine(e,s,rider))
+  }
+  if(s.time<game.dispatchUntil)return
+  const next=game.lines.shift()
+  if(!next){show('dispatch',false);return}
+  game.dispatchUntil=s.time+(next.main?4.4:3.6)
+  txt('speaker',next.speaker);txt('dispatchLine',next.text);show('dispatch')
+}
+
+export function tally(s){
+  if(!title(s)||!s.cleared||s.act>=3)return
+  const names=decision(s,s.act).options
+  const totals=names.map((name,i)=>name+' '+s.players.filter(p=>p.online&&p.vote===i+1).length+' 票')
+  txt('ballotCount',totals.join('　·　')+'　平票听从队长')
+}
+export function ballot(s,vote){
+  if(!s.cleared||s.act>=3||!title(s))return ''
+  const d=decision(s,s.act)
+  return '<div class="ballot"><b>'+title(s).speaker+'　·　'+d.question+'</b><div class="routes">'+
+    d.options.map((label,i)=>'<button type="button" data-route="'+(i+1)+'" aria-pressed="'+(vote===i+1)+'" class="'+(vote===i+1?'chosen':'')+'">'+label+
+      '<small>'+effect[s.act][i]+'</small></button>').join('')+'</div>'+
+    (s.solo?'':'<small id="ballotCount"></small>')+'</div>'
+}
+export function epilogue(s){
+  const t=title(s)
+  if(!t)return ''
+  const end=s.phase==='won'&&t.endings[resolution(s.story)]
+  const path=s.story.choices.map((v,i)=>decision(s,i).options[v-1]).join('　→　')
+  return '<article class="endingNote"><b>'+t.name+'　·　'+(end?end.name:'未完')+'　｜　线索 '+count(s.story.won)+' / 4</b>'+
+    (path?'<p>'+path+'</p>':'')+(end?'<p>'+end.text+'</p>':'')+'</article>'
+}
+export function storyArchive(bits){
+  let n=0
+  const chapters=tales.map((t,i)=>{
+    const leaves=t.endings.map((e,j)=>{
+      if(bits&1<<(3*i+j)){
+        n++
+        return '<article><b>'+e.name+'</b><p>'+e.text+'</p></article>'
+      }
+      return '<div class="emptyLeaf">'+['更多选择左侧路线','更多选择右侧路线','四区线索齐全'][j]+' · 未记录</div>'
+    })
+    return '<details class="archiveLeaf"><summary>'+t.name+'　·　'+t.speaker+' <small>'+count((bits>>(i*3))&7)+' / 3</small></summary>'+
+      '<p>'+t.open[0]+'</p>'+leaves.join('')+'</details>'
+  })
+  return '<div class="archiveLead">众生来信　·　续行远征轮换故事 <b>'+n+' / 9</b></div>'+chapters.join('')
+}

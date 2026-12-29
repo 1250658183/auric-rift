@@ -138,6 +138,48 @@ export const guns=[
     primary:'tether',primaryParams:{range:27,pulses:4,interval:.15},
     alt:{name:'破围环',info:'朝四周释放近身冲击；被包围时不用维持锁线。',
       mode:'pulse-ring',ammo:2,period:.8,mult:2.6,radius:6.2,maxTargets:3}
+  },
+  {
+    id:12,name:'蜂巢',type:'寄生针匣',mag:24,period:.14,reload:1.52,dmg:27,crit:1.65,cone:.01,zoom:.74,pellets:1,color:'#ffd85a',
+    element:'shock',model:0,recoil:.76,
+    info:'命中寄针四秒，每名敌人可寄六针。',tags:['寄生','蜂群'],
+    primary:'sting',primaryParams:{range:55},
+    alt:{name:'归巢',info:'召回至多六针，扑向准星附近的可见敌人。',mode:'swarm',ammo:2,period:.54,mult:1.35}
+  },
+  {
+    id:13,name:'烽灯',type:'浮游烽炮',mag:5,period:1.02,reload:1.84,dmg:42,crit:1,cone:0,zoom:.84,pellets:1,color:'#ff844b',
+    element:'ember',model:1,recoil:1.2,
+    info:'前方放置浮炮，索敌射击六轮。至多两座。',tags:['浮炮','遥爆'],
+    primary:'sentry',primaryParams:{range:9},
+    alt:{name:'燎原',info:'引爆视线可及的浮炮，波及周围五米。',mode:'scuttle',ammo:1,period:.6,mult:2.75}
+  },
+  {
+    id:14,name:'弦月',type:'霜弦战弓',mag:8,period:.31,reload:1.64,dmg:119,crit:2.1,cone:0,zoom:.6,pellets:1,color:'#90eaff',
+    element:'frost',model:2,recoil:1.18,
+    info:'蓄满松弦贯穿三敌，沿途留下冻结敌人的冰线。',tags:['蓄力','冰线'],
+    primary:'longbow',primaryParams:{range:86,chargeTime:.68,minMult:.46,maxMult:1.88},
+    alt:{name:'弯月',info:'横向齐发五箭，每名敌人只受一击。',mode:'volley',ammo:2,period:.73,mult:.88,range:42}
+  },
+  {
+    id:15,name:'风墙',type:'裂风扇炮',mag:12,period:.54,reload:1.7,dmg:39,crit:1,cone:.26,zoom:.8,pellets:5,color:'#5dffd7',
+    element:'shock',model:1,recoil:1.04,
+    info:'扇形五连弹，开镜收束。',tags:['扇射','拦截'],
+    primary:'fan',primaryParams:{range:35},
+    alt:{name:'屏风',info:'前方架盾三秒，拦截至多六枚飞弹。',mode:'bulwark',ammo:2,period:.55,mult:1}
+  },
+  {
+    id:16,name:'蚀刻',type:'烙火刻枪',mag:10,period:.52,reload:1.67,dmg:78,crit:1.9,cone:0,zoom:.57,pellets:1,color:'#ff5986',
+    element:'ember',model:2,recoil:1.09,
+    info:'在敌人身上烙印，1.6 秒后引发二次爆炸。',tags:['迟爆','连锁'],
+    primary:'brand',primaryParams:{range:65},
+    alt:{name:'燧网',info:'提前引爆可见烙印，向邻敌传火。',mode:'kindle',ammo:1,period:.4,mult:.55}
+  },
+  {
+    id:17,name:'双汐',type:'双持潮铳',mag:36,period:.09,reload:1.62,dmg:21,crit:1.6,cone:.018,zoom:.8,pellets:1,color:'#91a6ff',
+    element:'frost',model:0,recoil:.64,
+    info:'左右交替追击同一敌人，积攒至多六层霜潮。',tags:['双持','冻结'],
+    primary:'twin',primaryParams:{range:45},
+    alt:{name:'退潮',info:'近身冰爆，消耗霜潮增伤并延长冻结。',mode:'whiteout',ammo:3,period:.57,mult:2.7,radius:9}
   }
 ]
 

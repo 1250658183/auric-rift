@@ -1,5 +1,6 @@
 // Local-only first-person contact sheet. No room, downloads or visible browser.
 // CHROME=/path/to/chrome node tests/armory-sheet.js
+// Set CHRONICLES=1 to preview the six expansion weapons in proof/arms.
 // Set FFMPEG to a local ffmpeg with libvpx for a deterministic silent pose reel.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -8,7 +9,8 @@ import {build} from 'esbuild'
 import {mkdirSync,readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 
-const dir='proof/weapon-art'
+const extra=process.env.CHRONICLES==='1'
+const dir=extra?'proof/arms':'proof/weapon-art'
 mkdirSync(dir,{recursive:true})
 const code=await build({stdin:{
   contents:`import * as T from 'three'
@@ -33,7 +35,8 @@ try{
     return route.fulfill({status:204})
   })
   await page.goto('http://127.0.0.1/',{waitUntil:'domcontentloaded'})
-  await page.evaluate(async()=>{
+  await page.evaluate(async extra=>{
+    const group=extra?[12,13,14,15,16,17]:[1,3,5,6,9,11]
     const {T,createArms,guns,finishTextures}=window.rig
     const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true})
     const w=720,h=405
@@ -46,13 +49,13 @@ try{
     await finishTextures()
     renderer.setScissorTest(true)
     const fx=new window.rig.Effects(new T.Scene(),scene)
-    window.show=(ads,reload,tick)=>{
-      for(const [i,catalog] of [1,3,5,6,9,11].entries()){
+    window.show=(ads,reload,tick,alt=false)=>{
+      for(const [i,catalog] of group.entries()){
         const gun=guns[catalog]
-        const pose={catalog,hero:0,gun:gun.model,aspect:w/h,fire:0,ads,reload,wind:catalog===3?.82:0,ammo:gun.mag,capacity:gun.mag,color:gun.color}
+        const pose={catalog,alt,hero:0,gun:gun.model,aspect:w/h,fire:0,ads,reload,wind:(catalog===3||catalog===14)&&!tick?.82:0,ammo:gun.mag,capacity:gun.mag,color:gun.color}
         fx.clear();hands.reset()
         hands.update(pose,1/60,0)
-        pose.fire=1
+        pose.fire=alt&&catalog===17?2:1
         if(tick)fx.fire(catalog)
         for(let j=0;j<tick;j++){
           hands.update(pose,1/60,j/60)
@@ -77,17 +80,17 @@ try{
       const clamp=t=>Math.max(0,Math.min(1,t))
       let pose
       window.frame=frame=>{
-        const index=Math.floor(frame/108),tick=frame%108,catalog=[1,3,5,6,9,11][index],g=guns[catalog]
+        const index=Math.floor(frame/108),tick=frame%108,catalog=group[index],g=guns[catalog]
         if(!tick){
           fx.clear();hands.reset()
           pose={gun:g.model,catalog,hero:index%3,fire:0,aspect:w/h,recoil:g.recoil,capacity:g.mag,ammo:catalog===11?4:g.mag,color:g.color}
         }
-        const shots=catalog===3?[45]:catalog===6?[11,21,31,41]:catalog===11?[12,27]:[11,42]
+        const shots=catalog===3||catalog===14?[45]:catalog===17?[10,13,16,19,22,25,28,31,34,37,40,43]:catalog===12?[10,14,18,22,26,30,34,38,42]:catalog===6?[11,21,31,41]:catalog===11?[12,27]:[11,42]
         if(shots.includes(tick)){
           fx.fire(catalog);pose.fire++;pose.ammo--
         }
         pose.ads=clamp((tick-24)/9)*clamp((56-tick)/8)
-        pose.wind=catalog===3&&tick<45?clamp((tick-26)/14):0
+        pose.wind=(catalog===3||catalog===14)&&tick<45?clamp((tick-26)/14):0
         const progress=clamp((tick-58)/(24*g.reload))
         if(catalog===1){
           const shells=Math.max(0,tick-58)/(24*g.reload*1.2/g.mag)
@@ -120,8 +123,8 @@ try{
         return layer.toDataURL('image/jpeg',.94).split(',')[1]
       }
     }
-  })
-  for(const [name,pose] of [['ready',[0,0,0]],['ads',[1,0,0]],['fire',[0,0,5]],['reload',[0,.38,0]]]){
+  },extra)
+  for(const [name,pose] of [['ready',[0,0,0]],['ads',[1,0,0]],['fire',[0,0,5]],['special',[0,0,8,true]],['reload',[0,.38,0]]]){
     await page.evaluate(p=>window.show(...p),pose)
     await page.screenshot({path:dir+'/'+name+'.jpg',quality:95})
   }

@@ -2,7 +2,7 @@ import {guns} from '../shared/weapons.js'
 import {cancelTrigger,rescueTarget,lifeMax,shieldMax} from '../shared/rules.js'
 import {salvagePrice} from '../shared/market.js'
 import {acceptBoon} from './confluence.js'
-import {stock,copyMarket,ticket} from './stock.js'
+import {stock,copyMarket,ticket,newModel,rememberModel,candidates,preferFresh} from './stock.js'
 import {groundPosition,canClaimGround} from '../shared/ground-loot.js'
 import {affixPool,lootAct,lootTuning,upgradeLimit,isSlot,validateLoadout,gearItem,gearCap,
   canResonate,validResonance,smithPrice} from '../shared/loot.js'
@@ -33,8 +33,17 @@ export function initKit(p,wanted){
   p.kit=Math.min(MAX,kitOf(p)+1)
   p.coins=0;p.offers=[];p.resonance=null;p.ammoRescue=[0,0,0]
   clearReload(p)
-  seats.set(p,{mastery:ids.map(()=>0),riskId:0,rev:0,reserve:[true,true,true]})
+  seats.set(p,{mastery:ids.map(()=>0),seen:[],riskId:0,rev:0,reserve:[true,true,true]})
   return p
+}
+
+const displayed=state=>state.market.items.filter(i=>i.kind==='gun'&&!i.sold).map(i=>i.gun)
+const offered=(p,state)=>[...p.offers.map(o=>o.gun),...displayed(state)]
+function peerDisplays(room,p){
+  return room.players.flatMap(q=>{
+    const state=seats.get(q)
+    return q!==p&&q.online&&state&&inZone(state,room)?displayed(state):[]
+  })
 }
 
 // Run.begin calls this for every initialized seat, including reserved seats.
@@ -43,9 +52,10 @@ export function beginLootZone(room,p){
   const state=seats.get(p)
   if(!room||!state||inZone(state,room))return
   state.room=room;state.scope=scope(room);state.riskId=0
-  state.market=null
-  state.market=stock(room,p,state)
-  p.offers=[];touch(p)
+  p.offers=[]
+  state.discovery=true
+  state.market=stock(room,p,state,peerDisplays(room,p))
+  touch(p)
 }
 
 // Only combat offers in the current private scope age on simulation time.
@@ -122,7 +132,17 @@ export function giveOffers(room,p,source,origin){
   beginLootZone(room,p)
   grantCoins(p,coins)
   if(!count||serial(room)>MAX-count)return []
-  const act=actOf(room),pools=count===1?[ids]:[p.loadout,ids.filter(gun=>!p.loadout.includes(gun))]
+  const avoid=offered(p,state)
+  const offKit=ids.filter(id=>!p.loadout.includes(id))
+  // Prefer models the squad can actually trade. Personal discovery always
+  // comes first, then avoid simultaneous duplicates, then allies' shelves.
+  const nearby=room.players.flatMap(q=>q===p||!q.online?[]:q.offers?.map(o=>o.gun)??[])
+  const pool=count===1?offKit:offKit.filter(id=>newModel(id)===state.discovery)
+  const choice=preferFresh(preferFresh(candidates(state,pool,avoid),nearby),peerDisplays(room,p))
+  // Every zone opens with a chance to change playstyle, irrespective of the
+  // loadout. Alternate discoveries with classics; single drops don't advance
+  // that cadence. The second item can always replace the weapon in hand.
+  const act=actOf(room),pools=count===1?[choice]:[candidates(state,p.loadout,avoid),choice]
   const items=pools.map(pool=>{
     if(source!=='bounty')return rewardItem(room,state,pool,act,quality)
     const gun=pick(room,pool)
@@ -130,6 +150,8 @@ export function giveOffers(room,p,source,origin){
   })
   const ground=groundPosition(room.map,origin),expires=room.time+75
   if(!ground||!Number.isFinite(room.time)||room.time<0||!Number.isFinite(expires))return []
+  for(const item of items)rememberModel(state,item.gun)
+  if(count===2)state.discovery=!state.discovery
   return addOffers(room,p,state,items.map(item=>({...item,ground:{...ground},expires})))
 }
 
@@ -169,8 +191,10 @@ function risk(room,p,state,balance,act){
       (level>item.level||rarity>item.rarity))
   })
   if(!pool.length)return false
-  const gun=pick(room,pool),level=Math.max(floor,state.mastery[gun]),affix=pick(room,affixPool(gun,rarity))
   beginLootZone(room,p)
+  const gun=pick(room,preferFresh(pool,offered(p,state)))
+  const level=Math.max(floor,state.mastery[gun]),affix=pick(room,affixPool(gun,rarity))
+  rememberModel(state,gun)
   const [offer]=addOffers(room,p,state,[{gun,level,rarity,affix}])
   state.riskId=offer.id;p.coins=balance;p.hp-=t.riskHP
   return true
@@ -383,7 +407,7 @@ export function marketAction(room,p,m){
   if(m.action==='refresh'){
     const shop=state.market
     if(m.rev!==shop.rev||!spendCoins(p,shop.price))return false
-    state.market=stock(room,p,state,shop.refreshes+1)
+    state.market=stock(room,p,state,peerDisplays(room,p),shop.refreshes+1)
     return true
   }
   if(['recast','accept','keep'].includes(m.action))return recast(room,p,state,m)

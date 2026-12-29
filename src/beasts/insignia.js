@@ -153,10 +153,10 @@ export function addInsignia(actor,role,affix,glow){
   const color=enamel[kit]??enemyRoles[kit]?.color??0xff8844
   const coat=actor.heraldry.value
   const tint=new T.Color(color)
-  coat.set(tint.r,tint.g,tint.b,neutral[kit] ? .45 : 1)
+  if(!actor.fauna)coat.set(tint.r,tint.g,tint.b,neutral[kit] ? .45 : 1)
   glow.material.color.setHex(kit==='bulwark'?0xffaf27:color)
   let ornament,seal,sight,gate,treasure=false
-  if(kind==='ray'){
+  if(kind==='ray'&&!actor.fauna){
     sight=batch('Sight · '+kit,f=>reticle(f,color))
     rig.turret.add(sight)
     sight.position.z=-.34

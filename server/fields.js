@@ -4,6 +4,8 @@ import {weak} from '../shared/target.js'
 import {socket,shock,shockSpeed} from '../shared/guardians.js'
 import {forging,offsetFromBlade,spinTime,touchesBlade,wheelClear} from '../shared/wheel.js'
 import {burnsFeet} from '../shared/feather.js'
+import {interceptBarrier} from './special-weapons.js'
+import {resolveRegional} from './regional.js'
 import {stepMirror} from './prism.js'
 
 // Storm and fissure telegraphs are placed from the server's live prediction
@@ -176,6 +178,7 @@ export function stepThreats(room){
       if(b.seek)room.event('orb',{pos:point(b)})
       return false
     }
+    if(interceptBarrier(room,b,pos))return false
     Object.assign(b,pos)
     for(const p of alive)if(dist(p,b)<(b.seek?.87:.64)&&b.y>p.y-.16&&b.y<p.y+2.12){
       room.hurt(p,b.dmg,b)
@@ -187,6 +190,7 @@ export function stepThreats(room){
   const echoes=[]
   room.danger=room.danger.filter(h=>{
     h.life-=DT
+    if(h.type==='regional')return resolveRegional(room,h,alive)
     if(h.type==='prism')return stepMirror(room,h,alive)
     if(h.type==='wheel')return rotate(room,h,alive)
     if(h.type==='feather'){

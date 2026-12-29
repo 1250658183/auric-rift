@@ -5,9 +5,9 @@ import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,is
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=23
-// Two unique, stackable inscriptions per weapon. Each area clear offers
-// one remaining inscription per gun, independently of the blessing.
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=24
+// Keep the original six saved bits. Every element has two inscriptions.
+// The starter weapons retain their original effects.
 export const runes=[
   {name:'迸流',info:'步枪每命中四发，电弧弹射至两名敌人。'},
   {name:'锁喉',info:'连续命中同一敌人，每发增伤 12%，最高 48%。'},
@@ -15,6 +15,16 @@ export const runes=[
   {name:'狭锋',info:'开镜后弹片收束，射程翻倍，增伤 15%。'},
   {name:'追光',info:'命中弱点时向附近另一名敌人折射电磁束。'},
   {name:'蓄星',info:'开镜蓄力，0.8 秒充满，最高增伤 90%。'}
+]
+export const schools=['电弧','灼焰','寒蚀']
+export const school=w=>w.element==='shock'?0:w.element==='ember'?1:2
+export const imprints=[
+  '每四次有效射击，弹射至多两敌，各 45 伤害。',
+  '命中仍有护盾的敌人，直接伤害 +20%。',
+  '十米内首击爆炸，波及四米内至多四敌，各 55 伤害。',
+  '开镜发射的直接伤害 +15%。',
+  '副射首击向附近一敌弹射 65 伤害。',
+  '十五米外直接伤害 +22%。'
 ]
 export const engraved=(p,n)=>!!(p.runes&1<<n)
 export const heroes=[
@@ -46,6 +56,10 @@ export const boons=[
   ...extraBoons
 ].map(b=>({kind:'boon',...b}))
 export const moves={
+  burrow:{name:'潜沙破土',wind:1.32,strike:.40,recover:.86,dmg:25},
+  tide:{name:'潮汐护罩',wind:.89,strike:.64,recover:1,dmg:0},
+  anvil:{name:'震砧三连',wind:1.06,strike:.96,recover:.90,dmg:25},
+  omen:{name:'蚀相预判',wind:1.12,strike:.38,recover:.74,dmg:33},
   pounce:{name:'跃扑',wind:.46,strike:.39,recover:.46,r:2.45,arc:1.87,dmg:26},
   slash:{name:'拔刀',wind:.59,strike:.49,recover:.63,r:3.73,arc:1.59,dmg:35},
   shot:{name:'散射',wind:.59,strike:.62,recover:.39,dmg:16},
@@ -403,7 +417,7 @@ export function cycle(p,c,dt=DT,accept=()=>true){
       p.ammo[p.gun]++;p.heatRest-=.42
     }
   }
-  const ammo=p.ammo[p.gun],charged=g.primary==='charge'
+  const ammo=p.ammo[p.gun],charged=g.primary==='charge'||g.primary==='longbow'
   if((c.reload||ammo===0&&p.refire<=.06)&&ammo<cap(p)){
     p.reloadFromEmpty=ammo===0
     p.venting=beam&&!!c.reload&&ammo>0&&ammo<=2

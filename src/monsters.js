@@ -11,6 +11,8 @@ import {primeMetal,updateElementState} from './beasts/forge.js'
 import {createRoleForm} from './beasts/role-forms.js'
 import {guardians,rigPose} from '../shared/guardians.js'
 import {addInsignia} from './beasts/insignia.js'
+import {faunaForm} from './beasts/fauna.js'
+import {controlFauna} from './beasts/fauna-motion.js'
 
 // Dimensions, vulnerable centres and contact times live in beasts/targets.js.
 // Root transform is owned by the scene. dt and time are in seconds. The stock
@@ -78,10 +80,11 @@ export function createMonster(kind,aspect,role,affix){
   const king=kind==='titan'&&aspect!==undefined?guardians[aspect]:null
   const size=king?.size||1
   if(king)kind=king.kind
-  warmMonster(kind)
-  const actor=forms.get(kind)(),glow=corona()
+  const species=king?null:faunaForm(kind,role)
+  if(!species)warmMonster(kind)
+  const actor=species??forms.get(kind)(),glow=corona()
   let form
-  const ornament=!king&&(role||affix)?createRoleForm(actor,role,affix):null
+  const ornament=!king&&!species&&(role||affix)?createRoleForm(actor,role,affix):null
   const protectedBones=protectedRig(actor),pause=visualPause(actor,protectedBones)
   const reactionBones=actor.mesh.skeleton.bones.filter(b=>['back','rump','chest','hips','thorax'].includes(b.name)&&!protectedBones.has(b))
   const impactDirection=new T.Vector3(),localImpact=new T.Vector3(),impactRotation=new T.Quaternion(),previousImpact=new T.Quaternion(),impactEuler=new T.Euler()
@@ -101,7 +104,8 @@ export function createMonster(kind,aspect,role,affix){
     if(king||pose.base!==undefined){
       rigInput={...(king?rigPose(pose):pose),x:pose.x/size,z:pose.z/size,y:(pose.y-(pose.base||0))/size,vx:pose.vx/size,vz:pose.vz/size}
     }
-    control(actor,rigInput,dt,time)
+    if(species)controlFauna(actor,rigInput,dt,time)
+    else control(actor,rigInput,dt,time)
     ornament?.poseRig(pose)
     const held=pause(pose,dt)
     updateElementState(actor,pose,dt,time)

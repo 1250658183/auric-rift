@@ -1,12 +1,11 @@
-import {heroes,guns,boons,runes} from '../shared/rules.js'
+import {heroes,guns,boons,runes,imprints,school,schools} from '../shared/rules.js'
 import {icon,decorate,skillIcon,boonIcons} from './icons.js'
 import {$,txt,html,show,click,clock,esc,toast,summary} from './dom.js'
 import {touch} from './controls.js'
 import {maps} from '../shared/maps.js'
 import {tiers,buildTag,buildLink,draftCost,skipCoins} from '../shared/buildcraft.js'
-import {weaponId} from '../shared/weapons.js'
+import {equippedGun} from '../shared/weapons.js'
 import {disciplines,metaProgress} from '../shared/disciplines.js'
-import {expeditionForks,expeditionEndings} from '../shared/expedition.js'
 const action=(id,label,light=true)=>'<button id="'+id+'" class="action '+(light?'warm':'')+'">'+label+'</button>'
 const portrait=i=>'<i class="portrait h'+i+'"></i>'
 const via=()=>new URL('./',location.href).href
@@ -223,7 +222,7 @@ export class Menu{
     if(ticket===this.panelTicket&&mode===this.mode&&phase===this.g.state?.phase&&!this.g.busy)this.panels[name](this)
   }
   loadPanels(){
-    return this.panelLoad??=import('./panels.js').then(mod=>this.panels=mod)
+    return this.panelLoad??=import('./panels.js').then(mod=>{mod.cleanArchive(this.g.opts);return this.panels=mod})
   }
   settings(){this.panel('settings')}
   guide(){this.panel('guide')}
@@ -241,10 +240,11 @@ export class Menu{
     else if(kind==='peddler')this.panel('peddler')
   }
   page(next){
+    if(next&&this.risk)show('toast',false)
     this.nextStep=next
     $('draftPage').hidden=next;$('routePage').hidden=!next
     $('panel').scrollTop=0
-    txt('dialogTitle',next?'刻下归途':'启封圣匣')
+    txt('dialogTitle',next?'抉择与铭刻':'启封圣匣')
     this.forgeControls()
   }
   highlight(i){
@@ -252,6 +252,7 @@ export class Menu{
     if(this.choosing||!this.g.online||p?.choice!==null)return
     if(!Number.isInteger(i)||p.options[i]===undefined)return
     if(this.nextStep)return
+    if(this.risk)show('toast',false)
     this.chosen=i;this.risk=false;this.forgeControls()
     document.querySelectorAll('[data-choice]').forEach(el=>{
       const chosen=+el.dataset.choice===i
@@ -291,6 +292,7 @@ export class Menu{
     document.querySelectorAll('[data-choice],[data-route],[data-rune]').forEach(el=>{
       el.disabled=blocked||(el.hasAttribute('data-rune')&&!(p.blueprints?.[+el.dataset.rune]>=0))
     })
+    if($('ballotCount'))this.panels.tally(s)
     const refresh=$('reroll'),pick=$('pick')
     if(refresh){
       refresh.disabled=blocked||(!budget&&(g.inventory?.coins??0)<draftCost)||!options.length
@@ -301,7 +303,7 @@ export class Menu{
     if(pick){
       pick.disabled=blocked;pick.setAttribute('aria-busy',String(this.forgePending==='choice'))
       txt('pick',this.forgePending==='choice'?'确认中…':this.risk&&!this.nextStep?'再次确认 · 接受双刃代价':
-        this.nextStep?(this.skipping?'放弃祝福，领取铸币并出发':'确认铭刻并出发'):s.cleared?'下一步 · 铭刻':options.length?'携带祝福继续战斗':'继续战斗')
+        this.nextStep?(this.skipping?'放弃祝福，领取铸币并出发':'确认抉择与铭刻'):s.cleared?'下一步 · 抉择与铭刻':options.length?'携带祝福继续战斗':'继续战斗')
     }
     txt('rerollHint',!g.online||p.online===false?'重连后可操作':selected?'已确认祝福':pending?'等待服务器确认…':!options.length?'已满级，无需刷新':'持有 '+(g.inventory?.coins??0)+' 铸币　·　同系 2 / 4 件触发共鸣')
     const hint=selected?'等待队友':this.forgePending==='reroll'?'正在刷新祝福':pending?'正在确认选择':!options.length?(touch?'可直接继续':'Enter 继续'):
@@ -309,18 +311,18 @@ export class Menu{
     txt('timer',hint+(s.solo?'':'　·　'+s.left+' 秒'))
   }
   forge(){
-    const g=this.g,s=g.state,p=g.me,selected=p.choice!==null,fork=!s.act&&s.cleared,options=p.options||[]
+    const g=this.g,s=g.state,p=g.me,selected=p.choice!==null,options=p.options||[]
     // Offer identity deliberately excludes kit: smithing must not reset the draft.
     const offer=JSON.stringify([s.code,s.run,s.epoch,p.id,p.offerRev])
     if(this.mode!=='forge'||this.forgeOffer!==offer){
       this.clearForgePending();this.forgeOffer=offer
       this.chosen=0;this.route=p.vote||1;this.skipping=this.risk=this.nextStep=false
-      const weapon=weaponId(p)
+      const weapon=school(equippedGun(p))
       this.etch=p.etch??(p.blueprints?.[weapon]>=0?p.blueprints[weapon]:p.blueprints?.find(n=>n>=0))
     }else if(selected)this.clearForgePending()
     this.choosing=selected||!!this.forgePending
     if(selected&&p.etch!=null)this.etch=p.etch
-    const key=JSON.stringify([offer,options,p.choice,s.zone,s.group,p.offerRev,p.rerolls,p.mods])
+    const key=JSON.stringify([offer,options,p.choice,s.zone,s.group,p.offerRev,p.rerolls,p.mods,p.loadout])
     if(this.mode!=='forge'||this.key!==key){
       const roman=['0','I','II','III']
       const labels=options.map((n,i)=>{
@@ -332,16 +334,18 @@ export class Menu{
         const tag=buildTag(n),link=buildLink(p,n)
         return '<button type="button" data-choice="'+i+'" data-boon-kind="'+kind+'" aria-pressed="'+chosen+'" class="gift '+(chosen?'chosen':'')+'"><span>0'+(i+1)+'　·　'+(tag||b.category)+'</span>'+icon(boonIcons[n])+'<b>'+b.name+'</b><small class="boonKind">'+(awakening?'职业觉醒':dual?'双刃 · 需确认代价':rank?'进阶 · '+b.category:'祝福 · '+b.category)+'</small><small class="boonRank">'+level+'</small><p>'+b.info+'</p><small class="synergy">'+esc(link)+'</small></button>'
       })
-      const routes=[1,2].map(i=>'<button data-route="'+i+'" class="'+(this.route===i?'chosen':'')+'">'+expeditionForks[i].name+' · '+maps[i].name+(i===1?' · 复起 +1':' · 增伤 +9.5%')+'</button>').join('')
       const gear=s.cleared?'<div class="engraveTitle">额外选择一项武器铭刻</div><div class="inscriptions">'+(p.blueprints||[]).map((n,i)=>{
-        const text=n<0?'铭刻已满':runes[n].info
-        return '<button data-rune="'+i+'" class="'+(this.etch===n?'chosen':'')+'"><b>'+(touch?'':'ZXC'[i]+'　')+guns[i].name+' · '+(runes[n]?.name||'完成')+'</b><small>'+text+'</small></button>'
+        const owned=p.loadout.filter(id=>school(guns[id])===i)
+        const label=owned.length?owned.map(id=>guns[id].name).join('、'):schools[i]+' · 未携带'
+        const starter=owned.includes(i),others=owned.some(id=>id!==i)
+        const text=n<0?'铭刻已满':starter&&others?guns[i].name+' · '+runes[n].info+' 其余 · '+imprints[n]:starter?runes[n].info:imprints[n]
+        return '<button data-rune="'+i+'" class="'+(this.etch===n?'chosen':'')+'"><b>'+(touch?'':'ZXC'[i]+'　')+label+' · '+(runes[n]?.name||'完成')+'</b><small>'+text+'</small></button>'
       }).join('')+'</div>':''
       const gifts=options.length?'<div class="gifts">'+labels.join('')+'</div>':'<div class="forgeEmpty" role="status">'+icon('done')+'<b>祝福已满级</b><p>暂无可选祝福，仍可整理装备'+(s.cleared?'与铭刻':'')+'，然后继续远征。</p></div>'
-      const waiting='<div class="forgeEmpty">'+icon('done')+'<b>'+(p.choice===-2?'已兑换铸币':boons[p.choice]?.name??'已准备')+'</b><p>等待队友完成选择</p></div>'
+      const waiting='<div class="forgeEmpty">'+icon('done')+'<b>'+(p.choice===-2?'已兑换铸币':boons[p.choice]?.name??'已准备')+'</b><p>等待队友完成选择</p>'+(s.cleared&&!s.solo?'<small id="ballotCount"></small>':'')+'</div>'
       const draft='<section id="draftPage"><div class="forgeRefresh"><p id="rerollHint" aria-live="polite"></p><button id="reroll" type="button" aria-describedby="rerollHint"></button></div>'+gifts+
         (options.length?'<button id="skipDraft">放弃本次祝福　+'+skipCoins+' 铸币</button>':'')+'</section>'
-      const destination='<section id="routePage" hidden>'+gear+(fork?'<div class="routes"><b>路线投票</b>'+routes+'</div>':'')+
+      const destination='<section id="routePage" hidden>'+this.panels.ballot(s,this.route)+gear+
         '<button id="revise">← 返回祝福</button></section>'
       this.open('forge',selected?'整装待发':'启封圣匣',(selected?waiting:draft+destination+action('pick','确认祝福'))+'<p id="timer"></p>','wide',!selected,selected)
       this.key=key
@@ -350,7 +354,10 @@ export class Menu{
       document.querySelectorAll('[data-route]').forEach(el=>{
         el.onclick=()=>{
           if(this.choosing||!g.online||g.me?.choice!==null)return
-          this.route=+el.dataset.route;document.querySelectorAll('[data-route]').forEach(x=>x.classList.toggle('chosen',x===el))
+          this.route=+el.dataset.route
+          document.querySelectorAll('[data-route]').forEach(x=>{
+            x.classList.toggle('chosen',x===el);x.setAttribute('aria-pressed',String(x===el))
+          })
         }
       })
       click('reroll',()=>this.reroll());click('pick',()=>this.pick())
@@ -385,8 +392,8 @@ export class Menu{
     const key=JSON.stringify([s.host,s.players.map(q=>[q.id,q.online,q.hero])])
     if(this.mode==='result'&&key===this.key)return
     const won=s.phase==='won'
-    const ending=won&&expeditionEndings[s.ending]
-    this.open('result',ending?.name??(won?'日蚀消散':'远征失利'),'<p>'+maps[s.zone].name+'　·　'+clock(s.time)+'　·　'+tiers[s.tier].name+'</p>'+(ending?'<article class="endingNote"><b>归路终章</b><p>'+ending.text+'</p></article>':'')+
+    const ending=won&&this.panels.expeditionEndings[s.ending]
+    this.open('result',ending?.name??(won?'日蚀消散':'远征失利'),'<p>'+maps[s.zone].name+'　·　'+clock(s.time)+'　·　'+tiers[s.tier].name+'</p>'+this.panels.epilogue(s)+(ending?'<article class="endingNote"><b>归路终章</b><p>'+ending.text+'</p></article>':'')+
       '<div class="resultTable"><div><span>行者</span><span>击杀</span><span>伤害</span><span>破招</span><span>救援</span></div>'+
       s.players.map(q=>'<div><span>'+esc(q.name)+'</span><span>'+q.kills+'</span><span>'+q.damage+'</span><span>'+q.breaks+'</span><span>'+q.saves+'</span></div>').join('')+'</div>'+
       '<p>命中率 '+Math.round(100*p.hits/Math.max(1,p.shots))+'%　弱点命中 '+p.crits+'　技能 '+p.casts+'</p><p>'+summary(p)+'</p>'+

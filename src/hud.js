@@ -1,4 +1,5 @@
-import {heroes,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
+import {objective} from './chronicle.js'
+import {heroes,school,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
 import {maps} from '../shared/maps.js'
 import {visibleBell,sideRoute,huntCore} from '../shared/bells.js'
 import {onBridge} from '../shared/terrain.js'
@@ -22,6 +23,7 @@ import {expeditionMarkers,expeditionPrompt,expeditionTuning,nearbyExpedition} fr
 import {enemyRoles} from '../shared/enemy-roles.js'
 export * from './dom.js'
 import {$,txt,show,html,clock,esc,summary} from './dom.js'
+const counter={burrow:'潜沙破土　跳起或离开沙圈',tide:'潮汐护罩　入圈或击破潮音螺',anvil:'震砧三连　横移出线',omen:'蚀相预判　折返或躲入掩体'}
 export function hud(g,p){
   const s=g.state,m=maps[s.zone],stats=g.opts.stats
   const boss=s.mobs.find(e=>e.kind==='titan'&&e.hp&&!e.post)
@@ -45,6 +47,7 @@ export function hud(g,p){
     s.lootLeft?'战利品整理　'+s.lootLeft+' 秒后结算':s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
   const camp=s.phase==='forge',station=camp&&focusStation(p,p.stations,m)
   txt('objective',camp?'营地休整 · 选择祝福后出发':goal+'　·　'+clock(s.time))
+  txt('storyGoal',objective(s,p))
   txt('reviveCount','复起 × '+s.revives+(s.tier?'　·　'+tiers[s.tier].name:''))
   document.querySelector('[data-key=mark]').hidden=s.solo
   const gap=g.arrivals?.peak
@@ -75,11 +78,14 @@ export function hud(g,p){
   const skillLabel=skillName+(skillRank?' · 觉醒 '+skillRank+' 阶':'')
   const skillInfo=boons[awakened]?.info||heroes[p.hero].info
   const key=touch?'':(p.gun+1)+'　'
-  const perks=runes.filter((r,i)=>w.id===(i>>1)&&engraved(p,i)).map(r=>r.name)
+  const perks=runes.filter((r,i)=>school(w)===(i>>1)&&engraved(p,i)).map(r=>r.name)
   const element={shock:'电弧 · 破盾',ember:'灼焰 · 攻血',frost:'寒蚀 · 破甲'}[w.element]
   const ammo=p.ammo[p.gun],altCost=gearAltAmmo(p),gear=gearItem(p),capacity=cap(p)
-  const special=w.id===11?(p.vent>0?'爆发 '+p.vent.toFixed(1)+' s':ammo>0&&ammo<=2?'R · 完美散热':'持续聚焦') :
-    w.id===9?'剑意 '+(p.edge??0)+' / 3':w.id===3&&p.charging?'蓄力 '+Math.floor(100*p.weaponCharge)+'%':
+  const fields=w.id>=12?s.traces.filter(f=>f.by===p.id&&f.gun===w.id):[]
+  const special=w.id===12?'寄针 '+fields.reduce((n,f)=>n+f.r,0):
+    w.id===13?'浮炮 '+fields.length+' / 2':w.id===15&&fields.length?'屏风 '+fields[0].left+' / 6':
+    w.id===16?'烙印 '+fields.length+' / 4':w.id===17?'霜潮 '+(fields[0]?.r||0)+' / 6':w.id===11?(p.vent>0?'爆发 '+p.vent.toFixed(1)+' s':ammo>0&&ammo<=2?'R · 完美散热':'持续聚焦') :
+    w.id===9?'剑意 '+(p.edge??0)+' / 3':[3,14].includes(w.id)&&p.charging?'蓄力 '+Math.floor(100*p.weaponCharge)+'%':
     w.id===6?'印记 '+s.mobs.reduce((n,e)=>n+(Number(e.sigils?.[p.id])||0),0):''
   html('gun','<small>'+[special||element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span><small class="altCue" '+(ammo<altCost?'data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+w.alt.name+' · '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
@@ -187,6 +193,6 @@ export function hud(g,p){
     cue?(cue.wheel?'火刃将至　':'震波将至　')+cue.t.toFixed(1)+' s':
     p.ultTarget?'绝影裁决　保持瞄准':g.view.ui.spotted>0?'被斥候标记　切断视线':attack?.action==='strafe'?'掠火　射击额晶打断':
     attack?.action==='lance'?(attack.beam?.locked?'':'发现狙线　击破光瞳'):
-    echo?'下一道震波即将袭来':attack&&attack.action!=='shot'?moves[attack.action].name+'　侧闪':'')
+    echo?'下一道震波即将袭来':attack&&attack.action!=='shot'?counter[attack.action]??moves[attack.action].name+'　侧闪':'')
   g.view.ui.warning=alert.textContent
 }

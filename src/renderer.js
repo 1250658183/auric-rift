@@ -19,6 +19,8 @@ import {forecastHazards} from './dodge.js'
 import {firstLens} from '../shared/prism.js'
 import {Camp} from './camp.js'
 import {GroundLoot} from './ground-loot.js'
+import {RegionalWarnings,regional} from './region-warnings.js'
+import {StoryBeacon} from './story-beacon.js'
 
 let preloading
 export const warm=()=>preloading??=(async()=>{
@@ -38,7 +40,7 @@ function pose(p,prior,dt,view){
   const gait=prior&&!p.air?Math.min(speed,Math.hypot(p.x-prior.x,p.z-prior.z)/dt):speed
   const x=p.vx*Math.cos(p.yaw)+p.vz*Math.sin(p.yaw),gun=equippedGun(p)
   return {
-    gun:gun.model,catalog:gun.id,ammo:p.ammo[p.gun],capacity:cap(p),hero:p.hero,recoil:gun.recoil*(p.lastAlt?1.32:1),color:gun.color,wind:p.weaponCharge,
+    gun:gun.model,catalog:gun.id,ammo:p.ammo[p.gun],capacity:cap(p),hero:p.hero,recoil:gun.recoil*(p.lastAlt?1.32:1),color:gun.color,wind:p.weaponCharge,alt:!!p.lastAlt,
     reloadEmpty:!!p.reload&&(prior?.reload&&prior.catalog===gun.id?prior.reloadEmpty:!p.ammo[p.gun]),
     ads:smooth(prior?.ads||0,p.ads&&!p.swap&&!p.reload?1:0,dt,22),
     fire:p.shots,reload:p.reload?1-p.reload/(p.reloadSpan||loadTime(p)):0,swap:Math.sin(Math.PI*p.swap/.225),
@@ -68,6 +70,8 @@ export class Renderer{
     this.hands.add(this.arms.root,key,rim,new T.HemisphereLight(0xf2fbff,0xffbe88,1.6))
     this.fx=new Effects(this.world,this.hands)
     this.loot=new GroundLoot(this.world)
+    this.regional=new RegionalWarnings(this.world)
+    this.storyBeacon=new StoryBeacon(this.world)
     this.camp=new Camp(this.world)
     this.actors=new Map()
     this.resize(opt)
@@ -99,7 +103,7 @@ export class Renderer{
     for(const a of this.actors.values()){
       a.root.removeFromParent();a.dispose?.()
     }
-    this.actors.clear();this.fx.clear();this.loot.clear();this.ui.reset();this.arms.reset();this.tracer=null
+    this.actors.clear();this.fx.clear();this.loot.clear();this.regional.clear();this.storyBeacon.clear();this.ui.reset();this.arms.reset();this.tracer=null
     this.samples=[];this.last=null;this.here=null;this.aimTick=0;this.stream.clear()
     this.offset.set(0,0,0);this.kick=0;this.dash=0;this.roll=0;this.eyeHeight=EYE
   }
@@ -186,6 +190,7 @@ export class Renderer{
   }
   event(e,id){
     this.fx.event(e,id);this.ui.event(e,id)
+    this.regional.event(e)
     if(e.type==='hit'){
       const a=this.actors.get(e.mob)
       if(a){a.impact=1;a.react?.(e);if(e.kill&&e.direction)a.deathDirection=new T.Vector3(e.direction.x,e.direction.y,e.direction.z)}
@@ -272,7 +277,12 @@ export class Renderer{
     env.update(dt,time,cam,s)
     this.loot.update(this.lootOffers??[],state.time,!state.wait,state.drops)
     this.hammer=this.camp.update(state.phase==='forge'?p.stations:null,time,cam.position)
-    fx.draw(s,p,cam,dt,time,!post.basic)
+    // Generic FX treats unknown hazards as red strikes. A tide ward is
+    // safe to enter, and each regional attack owns its complete footprint.
+    this.regional.update(s,cam,dt,time,p)
+    this.storyBeacon.update(s,cam,time)
+    const standard=s.hazards.some(regional)?{...s,hazards:s.hazards.filter(h=>!regional(h))}:s
+    fx.draw(standard,p,cam,dt,time,!post.basic)
     this.ui.shelters=fx.sun.visible&&!state.wait?fx.shadeSpots?.spots:null
     fx.muzzle(dt,this.arms.muzzle,ads)
     const prime=state.wait&&this.primeGuard()

@@ -34,7 +34,7 @@ function rejected(room,p,call){
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} differs from ${b}`)
 
 test('kits validate three ordered catalog IDs and old players retain base stats',()=>{
-  for(const invalid of [null,[0,0,2],[0,1],[0,1,2,3],Array(3),[0,'1',2],[1.5,3,4],[0,1,12],[-1,0,1],[0,1,Infinity]]){
+  for(const invalid of [null,[0,0,2],[0,1],[0,1,2,3],Array(3),[0,'1',2],[1.5,3,4],[0,1,guns.length],[-1,0,1],[0,1,Infinity]]){
     assert.deepEqual(validateLoadout(invalid),[0,1,2])
   }
   const requested=[11,4,10],p=seat(requested,{kit:13,gun:2})
@@ -129,8 +129,9 @@ test('claims are one-shot, seat-scoped, phase-checked and expire at zone/run ent
   assert.deepEqual(lootState(p),frame,'resuming the same seat keeps its queue')
   atGround(p,newGun)
   assert.equal(claimOffer(r,p,newGun.id,1),true)
-  assert.deepEqual(p.loadout,[0,3,2])
-  assert.deepEqual(p.ammo,[5,guns[3].mag,1])
+  assert.ok(newGun.gun>=12)
+  assert.deepEqual(p.loadout,[0,newGun.gun,2])
+  assert.deepEqual(p.ammo,[5,guns[newGun.gun].mag,1])
   assert.equal(p.reload,.7,'off-slot equip must not clear the current reload')
   assert.equal(p.refire,.4)
   assert.equal(p.kit,frame.kit+1)
@@ -147,7 +148,7 @@ test('claims are one-shot, seat-scoped, phase-checked and expire at zone/run ent
   rejected(r,p,()=>claimOffer(r,p,unused.id,0))
   r.phase='forge'
   atGround(p,later)
-  assert.equal(claimOffer(r,p,later.id,0),true)
+  assert.equal(claimOffer(r,p,later.id,p.loadout.indexOf(later.gun)),true)
   const [oldRun]=p.offers
   r.run++
   rejected(r,p,()=>claimOffer(r,p,oldRun.id,1))
@@ -481,9 +482,10 @@ test('expiry prunes only matching private scope, revises once, and never removes
   assert.equal(lootRevision(p),rev+1)
   r.time+=500
   assert.equal(expireOffers(r,p),0)
-  rejected(r,p,()=>claimOffer(r,p,risk.id,0))
+  const slot=Math.max(0,p.loadout.indexOf(risk.gun))
+  rejected(r,p,()=>claimOffer(r,p,risk.id,slot))
   r.phase='forge';Object.assign(p,{x:-30,z:40,y:20})
-  assert.equal(claimOffer(r,p,risk.id,0),true,'the paid reward is forge-only, not a ground pickup')
+  assert.equal(claimOffer(r,p,risk.id,slot),true,'the paid reward is forge-only, not a ground pickup')
   assert.equal(lootState(p).riskUsed,true)
   beginLootZone(r,p)
   assert.equal(lootRevision(p),rev+2,'repeated entry neither clears nor reopens risk')
@@ -523,7 +525,7 @@ test('replacing a resonance partner preserves the unchanged legendary exhaustion
   const cooldown=p.ammoRescue[0]
   assert.equal(cooldown,3)
   const [offer]=giveOffers(r,p,'elite',origin(r))
-  assert.equal(offer.rarity,0);assert.equal(offer.gun,3)
+  assert.equal(offer.rarity,0);assert.equal(p.loadout.includes(offer.gun),false)
   atGround(p,offer)
   p.backgroundReload=[0,1,0];p.backgroundSpan=[0,2,0]
   assert.equal(claimOffer(r,p,offer.id,1),true)
@@ -583,7 +585,7 @@ test('equipment changes clear slot continuations and invalidate resonance withou
   const r=scene(undefined,'forge'),p=seat(undefined,{gun:0,ammoRescue:[1,2,3],backgroundReload:[.5,.6,.7],backgroundSpan:[4,5,6]})
   assert.deepEqual(p.ammoRescue,[0,0,0]);assert.deepEqual(p.backgroundReload,[0,0,0]);assert.deepEqual(p.backgroundSpan,[0,0,0])
   p.ammoRescue=[1,2,3];p.backgroundReload=[.5,.6,.7];p.backgroundSpan=[4,5,6]
-  const [,other]=giveOffers(r,p,'encounter',origin(r))
+  const [familiar,other]=giveOffers(r,p,'encounter',origin(r))
   Object.assign(p,{reload:.7,swap:.6,refire:.9})
   atGround(p,other);assert.equal(claimOffer(r,p,other.id,1),true)
   assert.deepEqual(p.ammoRescue,[1,0,3]);assert.deepEqual(p.backgroundReload,[.5,0,.7]);assert.deepEqual(p.backgroundSpan,[4,0,6])
@@ -594,7 +596,7 @@ test('equipment changes clear slot continuations and invalidate resonance withou
   assert.equal(smith(r,p,'reload',0,1),true)
   assert.deepEqual(p.ammoRescue,[1,0,3]);assert.deepEqual(p.backgroundReload,[0,0,0]);assert.deepEqual(p.backgroundSpan,[0,0,0])
   p.ammoRescue=[1,2,3];p.backgroundReload=[.5,.6,.7];p.backgroundSpan=[4,5,6]
-  const [familiar]=giveOffers(r,p,'encounter',origin(r))
+  // Reuse the queued model instead of relying on a second, duplicate roll.
   atGround(p,familiar);assert.equal(claimOffer(r,p,familiar.id,0),true)
   assert.equal(p.resonance,null)
   assert.deepEqual(p.ammoRescue,[1,2,3]);assert.deepEqual(p.backgroundReload,[0,0,0]);assert.deepEqual(p.backgroundSpan,[0,0,0])
@@ -653,7 +655,8 @@ test('reconnect preserves current scope while expiry uses only unfrozen simulati
 test('quality scaling is six percent per level with discrete rarity bonuses and curated legendary pools',()=>{
   const p=seat(),bonuses=[0,.15,.30,.45]
   const expectedPools=[[6,9,10],[7,10],[9,10],[9,10],[6,9,10],[7,10],
-    [7,10],[9,10],[6,10],[8,10],[7,10],[11,10]]
+    [7,10],[9,10],[6,10],[8,10],[7,10],[11,10],
+    [6,9,10],[7,10],[9,10],[6,10],[7,9,10],[6,7,10]]
   assert.equal(t.levelDamage,.06)
   for(const gun of guns){
     const legendary=affixPool(gun.id,3)
@@ -666,5 +669,71 @@ test('quality scaling is six percent per level with discrete rarity bonuses and 
       p.gear[0]={gun:gun.id,rarity,level,affix}
       near(gearDamage(p,0),gun.dmg*(1+level*.06+bonuses[rarity])*(affixes[affix].damage??1))
     }
+  }
+})
+
+test('all 816 three-model starting kits retain a fresh discovery and complementary stock after refresh',()=>{
+  let kits=0
+  assert.equal(guns.length,18)
+  for(let a=0;a<16;a++)for(let b=a+1;b<17;b++)for(let c=b+1;c<18;c++){
+    const wanted=[a,b,c],r=scene(()=>0,'forge'),p=seat(wanted)
+    r.players=[p]
+    beginLootZone(r,p);grantCoins(p,100)
+    assert.deepEqual(p.loadout,wanted)
+    const previous=new Set()
+    for(let round=0;round<2;round++){
+      const {market}=lootState(p)
+      const stock=market.items.filter(i=>i.kind==='gun')
+      assert.equal(stock.length,2)
+      assert.notEqual(guns[stock[0].gun].element,guns[stock[1].gun].element)
+      assert.equal(stock[round].gun>=12,true)
+      assert.equal(stock[1-round].gun<12,true)
+      for(const item of stock){
+        assert.ok(!wanted.includes(item.gun)&&!previous.has(item.gun))
+        assert.ok(affixPool(item.gun,item.rarity).includes(item.affix))
+        previous.add(item.gun)
+      }
+      if(!round)assert.ok(marketAction(r,p,{action:'refresh',rev:market.rev}))
+    }
+    const [familiar,showcase]=giveOffers(r,p,'encounter',origin(r))
+    assert.ok(wanted.includes(familiar.gun))
+    assert.ok(showcase.gun>=12&&!wanted.includes(showcase.gun))
+    assert.ok(!lootState(p).market.items.some(item=>item.gun===showcase.gun))
+    kits++
+  }
+  assert.equal(kits,816)
+})
+
+test('four seats with legacy starting kits see six discoveries across their first drops and shelves',()=>{
+  for(let seed=0;seed<64;seed++){
+    const room=new Run('SCOUT',false,seed)
+    const team=[0,1,2,0].map((hero,i)=>room.join('seat'+i,hero,[0,1,2]))
+    room.start()
+    const shelf=team.map(p=>lootState(p).market.items.find(i=>i.kind==='gun'&&i.gun>=12).gun)
+    const field=team.map(p=>giveOffers(room,p,'encounter',origin(room))[1].gun)
+    assert.ok(field.every((id,i)=>id>=12&&id!==shelf[i]))
+    assert.equal(new Set(shelf).size,4)
+    assert.equal(new Set(field).size,4)
+    assert.deepEqual([...new Set(shelf.concat(field))].sort(),[12,13,14,15,16,17])
+  }
+})
+
+test('a solo player sees all six discoveries in two areas, with no replacement before exhaustion',()=>{
+  for(let seed=0;seed<64;seed++){
+    const room=new Run('SURVEY',true,seed),p=room.join('solo',0,[0,1,2])
+    room.start()
+    const seen=[]
+    for(let act=0;act<2;act++){
+      if(act){room.act++;room.begin()}
+      const item=lootState(p).market.items.find(i=>i.kind==='gun'&&i.gun>=12)
+      seen.push(item.gun)
+      for(let i=0;i<3;i++){
+        const [,drop]=giveOffers(room,p,'encounter',origin(room))
+        assert.equal(drop.gun>=12,i%2===0)
+        if(i!==1)seen.push(drop.gun)
+        beginLootZone(room,p) // reconnect cannot reset discovery cadence
+      }
+    }
+    assert.deepEqual(seen.sort(),[12,13,14,15,16,17])
   }
 })

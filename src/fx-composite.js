@@ -15,7 +15,8 @@ const layouts=Object.freeze({
 })
 export function muzzleFamily(g){
   return ({scatter:'scatter',pierce:'rail',charge:'rail',ricochet:'rail',lob:'cannon',mine:'cannon',
-    chain:'electric',tether:'electric',homing:'guided',return:'blade'})[g?.primary]??'auto'
+    chain:'electric',tether:'electric',homing:'guided',return:'blade',
+    sting:'guided',sentry:'cannon',longbow:'rail',fan:'electric',brand:'rail',twin:'auto'})[g?.primary]??'auto'
 }
 
 // Closed 3D shells, not camera-facing flame cards. Alpha is per instance;
@@ -159,7 +160,7 @@ export class CompositeFX{
   fire(g){
     const f=this.puffs[this.puffCursor++%8]
     Object.assign(f,{active:true,pending:true,age:0,family:muzzleFamily(g),seed:this.puffCursor*2.4})
-    this.family=muzzleFamily(g);this.color=g.color;this.fireSpan=g.model===1?.092:.066;this.fireAge=0
+    this.primary=g.primary;this.family=muzzleFamily(g);this.color=g.color;this.fireSpan=g.model===1?.092:.066;this.fireAge=0
   }
   muzzle(dt,pos,ads=0){
     dt=Number.isFinite(dt)?Math.max(0,Math.min(.14,dt)):0
@@ -171,14 +172,27 @@ export class CompositeFX{
     const total=({auto:3,scatter:5,cannon:4,electric:4,guided:3,rail:2,blade:3})[family]
     const n=this.high?total:Math.min(total,family==='scatter'||family==='cannon'?3:2)
     for(let i=0;i<n&&k>0;i++){
-      const a=i*TAU/n+(family==='rail'?Math.PI/2:.3),x=Math.cos(a),y=Math.sin(a)
+      const a=i*TAU/n+(family==='rail'?Math.PI/2:.3)
+      const fan=this.primary==='fan'
+      const x=fan?2*i/(n-1)-1:Math.cos(a),y=fan?-.33*x*x:Math.sin(a)
       p.copy(pos);p.x+=x*radius;p.y+=y*radius;p.z-=.018
       axis.set(x*(family==='scatter'?.72:.38),y*(family==='scatter'?.72:.38),-1).normalize();q.setFromUnitVectors(up,axis)
       const alpha=k*(.7-.38*ads),len=({auto:.25,scatter:.32,cannon:.38,electric:.2,guided:.19,rail:.42,blade:.24})[family]*reduce
       if(['auto','scatter','cannon'].includes(family))local.fire.put(p,.17*reduce,len,.17*reduce,this.color,alpha,0,i,q)
       else{
-        local.energy.put(p,.045*reduce,len,.055*reduce,this.color,alpha,0,i,q)
+        const bow=this.primary==='longbow'
+        local.energy.put(p,(bow?.017:.045)*reduce,bow?len*.57:len,.055*reduce,this.color,alpha,0,i,q)
         if(family==='rail'||family==='blade')local.crystal.put(p,.047*reduce,len*.65,.035*reduce,this.color,alpha,0,i,q)
+      }
+    }
+    if(this.primary==='longbow'&&this.fireAge<.18){
+      const age=this.fireAge/.18
+      for(let i=0;i<(this.high?4:2);i++){
+        const phi=i*TAU*.25+.72,rad=(.04+age*.15)*reduce
+        axis.set(Math.sin(phi),Math.cos(phi),-.78).normalize()
+        q.setFromUnitVectors(up,axis)
+        p.copy(pos).addScaledVector(axis,rad)
+        local.crystal.put(p,.026*reduce,.12*reduce,.028*reduce,this.color,(1-age)*reduce,age,i,q)
       }
     }
     this.fireAge=(this.fireAge??1)+dt
@@ -243,7 +257,7 @@ export class CompositeFX{
   clear(){
     for(const f of [...this.bursts,...this.decals,...this.puffs]){f.active=false;f.age=0;if('fresh'in f)f.fresh=false;if('pending'in f)f.pending=false}
     for(const layer of [...Object.values(this.layers),...Object.values(this.local)])layer.clear()
-    this.burstCursor=this.decalCursor=this.puffCursor=0;this.fireAge=1;this.family=null;this.clock=0
+    this.burstCursor=this.decalCursor=this.puffCursor=0;this.fireAge=1;this.family=this.primary=null;this.clock=0
   }
 }
 

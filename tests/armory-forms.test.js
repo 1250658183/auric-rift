@@ -103,3 +103,95 @@ test('single-shell reload holds the stock steady across shells and lets an inter
   step({reload:0,fire:1})
   assert.ok(Math.abs(gun.rotation.z)<.16)
 })
+
+test('蜂巢 indexes one hex chamber per shot, then rotates the nest out on reload',()=>{
+  const {step,part}=rig(12)
+  step({fire:1})
+  assert.ok(part('barrel').rotation.z>1)
+  step({},16)
+  assert.equal(part('barrel').rotation.z,0)
+  const seated=part('mag').position.clone()
+  step({reload:.48})
+  assert.ok(part('mag').position.x<seated.x-.18)
+  assert.ok(part('mag').rotation.y< -1)
+  step({reload:1})
+  assert.ok(part('mag').position.distanceTo(seated)<1e-6)
+})
+
+test('烽灯 lifts the lantern clear of its latched cage, rotating around fixed hinge pins',()=>{
+  const {part,step}=rig(13)
+  const hinge=part('hatch').position.clone()
+  const capsule=part('mag').position.clone()
+  step({reload:.45})
+  assert.ok(part('hatch').position.equals(hinge))
+  assert.ok(part('hatch').rotation.x>.55)
+  assert.ok(part('mag').position.y>capsule.y+.14)
+  step({reload:0,fire:1,alt:true},7)
+  assert.ok(part('bolt').rotation.x<-.36)
+  assert.ok(part('bolt').scale.x>1)
+  assert.ok(part('mag').position.equals(capsule))
+})
+
+test('弦月 keeps both string tips anchored while the hand and nock follow the draw',()=>{
+  const {arms,step,part}=rig(14)
+  const string=part('bolt'),arrow=part('mag'),hand=arms.root.getObjectByName('trigger')
+  for(const wind of [0,.25,.52,.81,1]){
+    step({wind,ads:wind})
+    for(const sign of [-1,1]){
+      const tip=string.localToWorld(new Vector3(.085,sign*.55,-.232))
+      const limb=string.parent.localToWorld(new Vector3(.085,sign*.55,-.232))
+      assert.ok(tip.distanceTo(limb)<1e-6)
+    }
+    assert.ok(arrow.getWorldPosition(new Vector3()).distanceTo(string.localToWorld(new Vector3(0,.04,0)))<1e-6)
+    assert.ok(hand.position.distanceTo(arrow.localToWorld(new Vector3(.039,.058,.046)))<1e-6)
+    assert.equal(part('collimator').material.uniforms.tension.value,wind)
+  }
+  step({wind:0,fire:1})
+  assert.equal(arrow.visible,false)
+  step({},10)
+  assert.equal(arrow.visible,true)
+})
+
+test('风墙 deploys both fan leaves together, opens wider on V and folds for the tablet',()=>{
+  const {step,part}=rig(15)
+  const left=part('bolt'),right=part('hatch')
+  const rest=left.scale.x
+  step({fire:1},7)
+  const primary=left.scale.x
+  assert.ok(primary>rest)
+  step({fire:2,alt:true},7)
+  assert.ok(left.scale.x>primary+.5)
+  assert.equal(right.scale.x,left.scale.x)
+  assert.equal(right.rotation.z,-left.rotation.z)
+  step({reload:.4,alt:false},36)
+  assert.ok(left.scale.x<rest*.4&&right.scale.x===left.scale.x)
+})
+
+test('蚀刻 stamps the rail forward with a delayed strike, then rolls the head on V',()=>{
+  const {step,part}=rig(16)
+  const shuttle=part('bolt')
+  step({fire:1})
+  const start=shuttle.position.z
+  step({},7)
+  assert.ok(start-shuttle.position.z>.22)
+  step({},33)
+  assert.ok(Math.abs(shuttle.position.z)<1e-6)
+  step({fire:2,alt:true},7)
+  assert.ok(shuttle.rotation.z>1.4)
+})
+
+test('双汐 alternates physical emitters with the shot serial and restores support grip on swap',()=>{
+  const {arms,step,part}=rig(17)
+  const support=arms.root.getObjectByName('support')
+  const mirrored=support.geometry
+  for(const fire of [1,2,3,4,8,9]){
+    step({fire})
+    const emitter=part(fire%2?'barrel':'bolt')
+    assert.ok(arms.muzzle.distanceTo(emitter.localToWorld(new Vector3(0,0,-.48)))<1e-6)
+    assert.equal(Math.sign(arms.muzzle.x),fire%2?1:-1)
+    assert.equal(support.scale.x,-1)
+  }
+  step({catalog:0})
+  assert.notEqual(support.geometry,mirrored)
+  assert.equal(support.scale.x,1)
+})

@@ -88,10 +88,10 @@ function documentFor(t,value){
   })
 }
 
-test('all twelve actual catalog profiles are unique, finite and consumed by fire',()=>{
+test('all eighteen actual catalog profiles are unique, finite and consumed by fire',()=>{
   for(const alt of [false,true]){
     const profiles=guns.map(g=>fireProfile(g.id,alt))
-    assert.equal(new Set(profiles.map(p=>JSON.stringify(p))).size,12)
+    assert.equal(new Set(profiles.map(p=>JSON.stringify(p))).size,18)
     for(const [id,p] of profiles.entries()){
       assert.equal(p.base,['rifle','shell','rail'][guns[id].model])
       assert.equal(p.mechanical,guns[id].primary)
@@ -110,7 +110,7 @@ test('all twelve actual catalog profiles are unique, finite and consumed by fire
       bounds(s)
     }
   }
-  for(const id of [-1,12,1.5,'1',undefined])assert.equal(fireProfile(id),null)
+  for(const id of [-1,18,1.5,'1',undefined])assert.equal(fireProfile(id),null)
 })
 
 test('decoded bases and bounded synthesized mechanisms are reused across shots and resets',()=>{
@@ -241,12 +241,12 @@ test('all old action names work with bounded finite synthesis and no context is 
 test('remote floods are capped and own kill confirmations reclaim lower-priority voices',()=>{
   const s=sound()
   for(let i=0;i<80;i++){
-    s.event({type:'shot',by:2,weapon:i%12,serial:i,from:{x:1,y:0,z:-2},hit:true},player,false)
+    s.event({type:'shot',by:2,weapon:i%guns.length,serial:i,from:{x:1,y:0,z:-2},hit:true},player,false)
     bounds(s)
   }
   assert.equal([...s.voices].filter(v=>v.remote).length,voiceLimits.remote)
   const remote=[...s.voices]
-  for(let i=0;i<15;i++){s.fire(i%12);bounds(s)}
+  for(let i=0;i<15;i++){s.fire(i%guns.length);bounds(s)}
   assert.equal([...s.voices].filter(v=>!v.confirm).length,16)
   assert.ok(remote.some(v=>v.source.disconnects>0))
   for(let i=0;i<10;i++){
@@ -370,7 +370,7 @@ test('background loops share the global budget, reuse buffers and reset without 
   s.buffers.wind=s.ctx.createBuffer(1,2400,s.ctx.sampleRate)
   s.loop('score');s.loop('score');s.loop('wind');s.loop('wind')
   assert.equal(s.loops.size,2);assert.equal(s.ctx.starts.length,2)
-  for(let i=0;i<50;i++){s.fire(i%12);bounds(s)}
+  for(let i=0;i<50;i++){s.fire(i%guns.length);bounds(s)}
   assert.equal(s.loops.size,2,'routine fire does not cut the score or wind')
   for(let i=0;i<20;i++){s.event(hit({mob:i,kill:true}),player,true);bounds(s)}
   assert.equal(s.loops.size,2,'confirmations respect the background mix within the global budget')
@@ -402,5 +402,36 @@ test('start initializes one context and resumes it without requiring media',t=>{
   assert.equal(s.ctx,c);assert.equal(s.ctx.state,'running');assert.equal(s.ctx.starts.length,0)
   s.fire(4)
   assert.equal(s.voices.size,3,'synthesized attack/body/mechanics work before WAV decoding')
+  bounds(s)
+})
+
+test('alternating pistols move the muzzle report between ears, remote channels retain spatial panning',()=>{
+  const s=sound()
+  for(const [hand,other,expected] of [[-1,false,-.36],[1,false,.36],[-1,true,.71]]){
+    s.reset()
+    s.fire(17,.71,other,1,false,{hand})
+    for(const v of s.voices){
+      const pan=v.nodes.find(n=>n.pan)
+      assert.equal(pan.pan.value,expected)
+    }
+    bounds(s)
+  }
+})
+
+test('a charged bow has a cached plucked string, swarms and multi-contact wires share their muzzle cue',()=>{
+  const s=sound()
+  s.fire(14)
+  const string=s.buffers['mechanical:longbow']
+  const data=string.getChannelData(0)
+  assert.ok(data.every(n=>Number.isFinite(n)&&Math.abs(n)<=1))
+  assert.ok(data.subarray(900).some(n=>Math.abs(n)>.03))
+  s.reset();s.fire(14)
+  assert.equal(s.buffers['mechanical:longbow'],string)
+  s.reset()
+  for(let i=0;i<6;i++)s.event({type:'bolt',gun:12,mode:'swarm',by:1,from:player},player,true)
+  assert.equal(s.voices.size,1)
+  s.ctx.currentTime+=.07
+  s.event({type:'bolt',gun:13,mode:'sentry',by:1,from:player},player,true)
+  assert.equal(s.voices.size,2)
   bounds(s)
 })

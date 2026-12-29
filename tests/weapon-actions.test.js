@@ -691,3 +691,225 @@ test('holstering a partial shell reload transfers the remaining shells instead o
   for(let n=0;n<130;n++)cycle(p,IDLE)
   assert.equal(p.ammo[1],cap(p,1))
 })
+
+test('sting pins are bounded, follow moving hosts, and cannot be borrowed or recalled through walls',()=>{
+  const {r,p,mob,fire,ally,step,arms,hits,shots,fx}=arena(12),q=ally()
+  const host=mob(0,-9),flank=mob(2,-9)
+  assert.equal(fire(true),false)
+  for(let n=0;n<9;n++)fire()
+  assert.equal(arms().length,1);assert.equal(arms()[0].r,6)
+  assert.equal(fire(true,q),false);fire(false,q);host.x=.65
+  assert.equal(arms()[0].x,.65)
+  r.map.blocks.push(stone(0,-5))
+  assert.equal(fire(true),false);assert.equal(shots.length,10)
+  r.map.blocks=[]
+  assert.ok(fire(true));assert.equal(fx('bolt').length,6)
+  assert.deepEqual(new Set(hits.slice(-6).map(h=>h.id)),new Set([host.id,flank.id]))
+  assert.equal(fire(true),false);assert.equal(arms()[0].by,q.id)
+  step(240);assert.equal(arms().length,0);assert.equal(fire(true,q),false)
+})
+
+test('sentry uses its own sightline, finite ammunition, a placement cap and the owner’s launch identity',()=>{
+  const {p,mob,r,fire,step,arms,fx,hits,ally}=arena(13)
+  const q=ally(),target=mob(0,-13)
+  mob(0,-10,{post:1})
+  assert.ok(fire());close(arms()[0].z,-9)
+  assert.equal(fire(true,q),false)
+  r.map.blocks.push(stone(0,-11))
+  step(31);assert.equal(hits.length,0)
+  r.map.blocks=[];p.gun=0
+  step(163);assert.equal(hits.length,6);assert.equal(arms()[0].left,0)
+  assert.ok(fx('bolt').every(b=>b.by===p.id&&b.gun===13&&b.serial===1))
+  assert.ok(hits.every(h=>h.id===target.id))
+  step(22);assert.equal(arms().length,0);p.gun=1
+  fire();fire();assert.equal(fire(),false)
+  assert.equal(arms().length,2)
+  r.map.blocks.push(stone(0,-5))
+  assert.equal(fire(true),false)
+  r.map.blocks=[];assert.ok(fire(true))
+  assert.equal(fx('blast').length,2);assert.equal(arms().length,0)
+  assert.equal(fire(true),false);step(80);assert.equal(hits.length,8)
+})
+
+test('longbow waits for release. A full draw anchors a finite wire and stops arrows at cover',()=>{
+  const {r,p,map,command,step,mob,events}=liveArmory(14)
+  const first=mob(20,-6,{phase:'move'}),second=mob(20,-9,{phase:'move'}),third=mob(20,-12,{phase:'move'})
+  const fourth=mob(20,-14,{phase:'move'}),covered=mob(20,-18,{phase:'move'})
+  const crossing=mob(22,-11,{phase:'move'})
+  map.blocks.push(stone(20,-16))
+  for(let n=0;n<42;n++)command({fire:true,held:true})
+  assert.equal(p.weaponCharge,1);assert.equal(events('shot').length,0)
+  command({release:true})
+  assert.deepEqual(events('hit').map(h=>h.mob),[first.id,second.id,third.id])
+  const [wire]=weaponTraces(r)
+  assert.equal(wire.mode,'frost-wire');assert.equal(wire.by,p.id)
+  assert.ok(wire.to.z> -16)
+  step(1)
+  assert.ok(fourth.hp<fourth.max);assert.equal(covered.hp,covered.max)
+  assert.equal(crossing.hp,crossing.max)
+  crossing.x=20;step(1)
+  assert.equal(crossing.phase,'stun')
+  const hp=crossing.hp
+  step(135)
+  assert.equal(crossing.hp,hp);assert.equal(weaponTraces(r).length,0)
+})
+
+test('longbow tap has no wire and fan arrows cannot hit a broad target five times or alert a post',()=>{
+  const {p,fire,mob,hits,shots,arms}=arena(14)
+  const first=mob(0,-1.9),post=mob(.9,-4,{post:1})
+  p.weaponCharge=.38;fire()
+  assert.equal(hits.length,1);assert.equal(arms().length,0)
+  fire(true)
+  assert.equal(shots[1].visual.pellets.length,4)
+  assert.equal(hits.length,2);assert.equal(hits[1].id,first.id)
+  assert.equal(hits[1].raw,guns[14].dmg*guns[14].alt.mult)
+  assert.equal(post.post,1)
+})
+
+test('fan focuses under ADS and the deployed barrier clips actual missile segments on both axes', async()=>{
+  const {stepThreats}=await import('../server/fields.js')
+  const {r,p,mob,fire,hits,shots,arms,fx,step}=arena(15)
+  mob(0,-5);fire();p.ads=true;fire()
+  assert.ok(hits[1].raw>hits[0].raw);assert.equal(shots[1].visual.pellets.length,4)
+  assert.ok(fire(true));assert.equal(fire(true),false)
+  const b=arms()[0]
+  assert.equal(b.mode,'bulwark');assert.equal(b.r,2.6)
+  const rocket=(x=0,y=EYE)=>({x,y,z:b.z-.5,vx:0,vy:0,vz:60,ttl:2})
+  const side=rocket(2.7),above=rocket(0,EYE+1.8)
+  r.alive=[];r.danger=[]
+  r.projectiles=[side,above,...Array.from({length:7},()=>rocket())]
+  stepThreats(r)
+  assert.equal(fx('intercept').length,6)
+  assert.equal(r.projectiles.length,3)
+  assert.ok(r.projectiles.includes(side)&&r.projectiles.includes(above))
+  assert.equal(arms().length,0)
+  step(1);assert.ok(fire(true));step(180);assert.equal(arms().length,0)
+})
+
+test('brand detonates after 96 ticks and early kindle branches once per mark without repeat payment',()=>{
+  const {r,p,mob,fire,step,arms,fx,hits,ally}=arena(16),q=ally()
+  const first=mob(0,-7),next=mob(5,-7),covered=mob(0,-9)
+  r.map.blocks.push(stone(0,-8))
+  fire();step(95);assert.equal(hits.length,1)
+  step(1);assert.equal(fx('blast').length,1)
+  assert.equal(hits.length,2);assert.ok(hits.every(h=>h.id===first.id))
+  fire();assert.equal(fire(true,q),false)
+  r.map.blocks.push(stone(0,-5));assert.equal(fire(true),false)
+  r.map.blocks.pop();assert.ok(fire(true,p));assert.equal(arms().length,0)
+  assert.equal(hits.at(-1).id,next.id);assert.equal(fx('bolt')[0].mode,'kindle')
+  assert.equal(covered.hp,5000);step(100)
+  assert.equal(fx('blast').length,2)
+})
+
+test('twin alternates hands, breaks on a miss or target change, and consumes the current mark in whiteout',()=>{
+  const {p,mob,fire,step,arms,shots,hits}=arena(17)
+  const first=mob(0,-5),second=mob(3,-5),elite=mob(0,-8,{elite:true})
+  for(let n=0;n<9;n++)fire()
+  assert.deepEqual(shots.slice(0,4).map(s=>s.visual.hand),[1,-1,1,-1])
+  assert.equal(arms()[0].r,6)
+  aimAt(p,weak(second));fire()
+  assert.equal(arms().length,1);assert.equal(arms()[0].r,1)
+  p.yaw=Math.PI;fire();assert.equal(arms().length,0)
+  aimAt(p,weak(first));fire();fire();fire()
+  assert.ok(fire(true));assert.equal(arms().length,0)
+  assert.equal(first.phase,'stun');assert.ok(first.duration>second.duration)
+  assert.ok(hits.slice(-3).find(h=>h.id===first.id).raw>guns[17].dmg*guns[17].alt.mult)
+  assert.notEqual(elite.phase,'stun')
+  fire();step(69);assert.equal(arms().length,0)
+})
+
+test('contextual actions refuse invalid casts without spending ammo, primed shots or recovery',()=>{
+  for(const [gun,alt] of [[12,true],[13,true],[13,false],[15,true],[16,true]]){
+    const {p,r,map,command,events}=liveArmory(gun)
+    map.blocks.push(stone(20,-.8))
+    const ammo=p.ammo[0];p.prime=true
+    command(alt?{alt:true}:{fire:true})
+    assert.equal(p.ammo[0],ammo);assert.ok(p.refire<=0);assert.equal(p.prime,true)
+    assert.equal(events('shot').length,0);assert.equal(r.weaponEffects.length,0)
+  }
+})
+
+test('new effects are dropped on disconnect, removal, death or equipment replacement and never leak actors',()=>{
+  for(const id of [12,13,14,15,16,17])for(const reason of ['offline','removed','down','gear','same-model']){
+    const {p,r,mob,fire,step,arms,hits}=arena(id)
+    mob(0,-7);p.weaponCharge=1
+    assert.ok(fire(id===15));assert.equal(arms().length,1)
+    const trace=arms()[0],count=hits.length
+    assert.ok(trace.id);assert.equal(trace.gun,id);assert.equal(trace.by,p.id)
+    assert.equal(trace.life,1)
+    for(const key of ['p','foe','hits','kit','hit','params','prepare','item'])assert.equal(trace[key],undefined)
+    if(reason==='offline')p.online=false
+    if(reason==='removed')r.players=[]
+    if(reason==='down')p.hp=0
+    if(reason==='gear')p.loadout[1]=3
+    if(reason==='same-model')p.gear=[null,{gun:id,rarity:1}]
+    assert.equal(arms().length,0);step(280)
+    assert.equal(r.weaponEffects.length,0);assert.equal(hits.length,count)
+  }
+})
+
+test('a charged frost wire can freeze five targets once, respects side cover and does not stun a guardian',()=>{
+  const {p,fire,mob,step,fx}=arena(14,{blocks:[stone(.52,-4,.02,2)]})
+  const sheltered=mob(.9,-4),king=mob(0,-7,{kind:'titan',y:-1.5})
+  const foes=Array.from({length:6},(_,i)=>mob(-.75,-8-2*i))
+  p.weaponCharge=1;fire();step(2)
+  assert.equal(sheltered.hp,5000);assert.equal(king.phase,'move')
+  assert.deepEqual(foes.map(e=>e.phase),['stun','stun','stun','stun','move','move'])
+  assert.equal(fx('bolt').length,5)
+  step(120);assert.equal(fx('bolt').length,5)
+})
+
+test('two casters can overlap sentries without sharing detonators, damage ownership or cooldowns',()=>{
+  const {r,p,mob,fire,ally,step,arms,hits,fx}=arena(13),q=ally()
+  const e=mob(0,-10),hidden=mob(0,-12)
+  r.map.blocks.push(stone(0,-11))
+  fire();fire(false,q);fire(true)
+  assert.equal(fx('blast').length,1);assert.equal(fx('blast')[0].by,p.id)
+  assert.equal(arms()[0].by,q.id);assert.equal(fire(true),false)
+  step(12)
+  assert.equal(fx('bolt')[0].by,q.id);assert.equal(hidden.hp,5000)
+  assert.ok(hits.every(h=>h.id===e.id))
+  q.hp=0;step(10);assert.equal(arms().length,0)
+})
+
+test('the shared effect budget rejects oversized deployment while allowing ordinary shots without more traces',()=>{
+  const {p,r,fire,mob,shots,arms,hits}=arena(13)
+  r.weaponEffects=Array.from({length:96},()=>({p,mode:'reserved'}))
+  assert.equal(fire(),false)
+  assert.equal(shots.length,0)
+  p.loadout[1]=12;mob(0,-9);assert.ok(fire())
+  assert.equal(hits.length,1);assert.equal(arms().length,0)
+  assert.equal(r.weaponEffects.length,96)
+})
+
+test('the shield plane is clipped by perpendicular cover; an expired charge cannot intercept',async()=>{
+  const {stepThreats}=await import('../server/fields.js')
+  const {r,p,fire,step,fx,arms}=arena(15,{blocks:[stone(-3.25,.9,1,.05)]})
+  p.yaw=-Math.PI/2
+  fire(true)
+  assert.ok(arms()[0].x< -3)
+  const projectile=z=>({x:-3.7,y:EYE,z,vx:60,vy:0,vz:0,ttl:1})
+  r.alive=[];r.danger=[]
+  const far=projectile(1.9)
+  r.projectiles=[far,projectile(-1.9)]
+  stepThreats(r)
+  assert.deepEqual(r.projectiles,[far])
+  assert.equal(fx('intercept').length,1)
+  step(180);r.projectiles=[projectile(-1)]
+  stepThreats(r);assert.equal(r.projectiles.length,1)
+})
+
+test('brand explosions keep their launch gear and activation after an ordinary slot switch',()=>{
+  const {p,mob,command,step,events}=liveArmory(16)
+  const e=mob(20,-8,{phase:'move'})
+  p.gear[0]={gun:16,rarity:2,level:3,affix:1}
+  const raw=gearDamage(p)
+  command({fire:true})
+  command({gun:1})
+  step(96)
+  const hits=events('hit').filter(h=>h.source==='gun')
+  assert.equal(hits.length,2);assert.equal(hits[1].mob,e.id)
+  assert.equal(hits[1].activation,hits[0].activation)
+  assert.equal(hits[1].gun,0);assert.equal(hits[1].weapon,16)
+  assert.equal(hits[1].d,Math.round(raw*.72*1.16))
+})

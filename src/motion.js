@@ -79,7 +79,13 @@ const recoil=[
   [.0068,[.7,.7,-1.4],      .075,.019,10],
   [.011, [-.6,1,.6,-1],     .08,.020,9],
   [.024, [.8,-1,.4,-.8],    .12,.028,8],
-  [.0055,[.4,-.4,.6,-.6],   .055,.014,12]
+  [.0055,[.4,-.4,.6,-.6],   .055,.014,12],
+  [.0044,[.2,.65,-.3,-.8,.4,-.15],.058,.015,14],
+  [.022, [-.4,.4],            .11,.023,8],
+  [.012, [.2,-.2],            .07,.012,12],
+  [.017, [.8,-.6,-.5,.3],     .09,.021,10],
+  [.013, [-.4,.2,.2],        .077,.017,11],
+  [.0052,[1.6,-1.6],         .063,.019,13]
 ]
 const finite=(value,fallback)=>Number.isFinite(value)?value:fallback
 
@@ -96,7 +102,8 @@ export class Kick{
     if(this.catalog!==g.id||this.age>Math.max(.28,period*1.5)+1e-9)this.phase=0
     this.catalog=g.id;this.age=0;this.rate=rate
     const gain=clamp(finite(g.recoil,1),0,3)*(p.ads?.61:1)*(alt?1.32:1)
-    const y=rise*gain*(1+Math.min(this.phase,5)*.045)
+    const draw=g.primary==='longbow'&&!alt?.5+clamp(finite(p.charge,0),0,1):1
+    const y=rise*gain*draw*(1+Math.min(this.phase,5)*.045)
     // Never store invisible vertical credit above the outgoing pitch limit.
     this.y+=Math.max(0,Math.min(y,capY-this.y,1.48-finite(p.pitch,0)))
     const x=rise*gain*.24*rhythm[this.phase%rhythm.length]

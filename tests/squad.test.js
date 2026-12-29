@@ -29,10 +29,10 @@ function mob(room,key,spec={},wave=true){
 const step=(room,n)=>{for(let i=0;i<n;i++){room.t++;room.time+=DT;stepThreats(room)}}
 const wall=(x,z,w=.25,d=.25,h=5)=>({x,z,w,d,h})
 
-test('catalog keeps twelve distinct identifiers and inherits the existing weak-point rigs',()=>{
+test('catalog keeps sixteen distinct identifiers and inherits the existing weak-point rigs',()=>{
   const base=['hound','guard','wing','ray','hawk'],all=Object.values(enemyRoles)
-  assert.equal(all.length,12)
-  assert.equal(new Set(all.map(b=>b.color)).size,12)
+  assert.equal(all.length,16)
+  assert.equal(new Set(all.map(b=>b.color)).size,16)
   for(const key of base){
     const b=enemyRoles[key]
     assert.equal(b.family,key)

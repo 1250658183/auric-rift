@@ -1,4 +1,4 @@
-import {aim,point,tip,EYE,guns,cap,engraved,shieldMax,lifeMax,line,skillCD,angle} from '../shared/rules.js'
+import {aim,point,tip,EYE,guns,cap,engraved,school,shieldMax,lifeMax,line,skillCD,angle} from '../shared/rules.js'
 import {weak,cast} from '../shared/target.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {channeling,eclipseLimit} from '../shared/eclipse.js'
@@ -17,6 +17,7 @@ import {build,buildTuning as tuning} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {gearDamage,gearMechanism,resonanceElement,lootTuning} from '../shared/loot.js'
 import {weaponAction,impulse} from './weapon-actions.js'
+import {near} from './weapon-geometry.js'
 import {chargeUltimate} from './disciplines.js'
 import {roleDefense,noteThreat,eliteDeath} from './squad.js'
 const center=e=>point(e,torsoHeight(e))
@@ -191,6 +192,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
     for(const f of room.enemies)
       if(f.hp&&range(pos,center(f))<5&&line(pos,center(f),room.map))harm(room,p,f,66*p.mods[1],false,'blast')
   }
+  return dealt
 }
 function chain(room,p,start,count,damage,skip){
   const selected=new Set([skip])
@@ -223,10 +225,47 @@ export function reloadBurst(room,p){
 }
 
 const luckyRoll=(room,p)=>room.hitRand()<tuning.luckyBase+tuning.luckyPerRank*p.mods[build.lucky]
+// Extra weapons inherit the inscription pair by element, independently of
+// grip and slot. Keep trigger choices through swaps and staggered impacts.
+function inscription(p,g,alt){
+  if(g.id<3)return
+  const first=school(g)*2
+  const proc=engraved(p,first)&&(first!==4||alt)
+  const boost=engraved(p,first+1)&&(first!==2||p.ads)
+  if(proc||boost)return {proc,boost,eye:point(p,EYE)}
+}
+function runeHit(room,p,e,spec,distance){
+  const {rune,element,weapon,slot,activation}=spec
+  if(!rune.proc||element==='ember'&&distance>10)return
+  rune.proc=false
+  if(element==='shock'){
+    p.arcHits=((p.arcHits??0)+1)%4
+    if(p.arcHits)return
+  }
+  // Flat, secondary damage never borrows the shot's quality, lucky roll or
+  // legendary mechanism. Keep attribution but never re-enter weaponHit.
+  const hit={element,weapon,slot,activation,kit:spec.kit,origin:spec.origin,derivative:true}
+  const fx={by:p.id,gun:weapon,hero:spec.hero,activation:activation.id,serial:activation.serial}
+  let pos=center(e)
+  const skip=new Set([e.id])
+  if(element==='ember'){
+    room.event('blast',{...fx,pos,r:4})
+    for(const {e:foe} of near(room,pos,4,4,skip))harm(room,p,foe,55,false,'blast',hit)
+    return
+  }
+  for(let i=0,n=element==='shock'?2:1;i<n;i++){
+    const [target]=near(room,pos,8,1,skip)
+    if(!target)break
+    skip.add(target.e.id)
+    room.event('bolt',{...fx,from:pos,to:target.pos})
+    harm(room,p,target.e,element==='shock'?45:65,false,'arc',hit)
+    pos=target.pos
+  }
+}
 function shotSpec(p,g,alt=false,serial=p.shots){
   const slot=p.gun,kit=p.kit??0,resonance=resonanceElement(p),k=alt?g.alt:g.primaryParams
   const pair=resonance?p.resonance.slots.map(s=>equippedGun(p,s).id).sort((a,b)=>a-b).join(','):null
-  return {weapon:g.id,slot,kit,hero:p.hero??0,element:g.element,gearScale:gearDamage(p)/g.dmg,resonance,
+  return {weapon:g.id,slot,kit,hero:p.hero??0,element:g.element,rune:inscription(p,g,alt),gearScale:gearDamage(p)/g.dmg,resonance,
     resonancePair:pair?`${p.id}:${pair}`:null,origin:point(p),mechanism:gearMechanism(p),
     activation:{id:`${p.id}:${kit}:${slot}:${serial}`,serial,raw:g.dmg*(alt?k.mult:1)*(p.prime?2:1),
       rounds:alt?(k.pulses??1):g.pellets*(k.rounds??k.pulses??1),visited:new Set(),spent:false,target:null}}
@@ -271,8 +310,16 @@ function weaponHit(room,p,e,raw,critical,spec,details={}){
   }
   const proc=direct&&!a.spent&&(spec.mechanism===6||spec.mechanism===7)
   if(proc)a.spent=true // Reserve before any synchronous elemental/kill derivatives.
-  harm(room,p,e,raw,critical,'gun',{...spec,...details})
+  const rune=direct&&spec.rune
+  const distance=rune&&range(rune.eye,center(e))
+  if(rune?.boost){
+    if(spec.element==='shock'&&(e.sh||e.ward))raw*=1.2
+    if(spec.element==='ember')raw*=1.15
+    if(spec.element==='frost'&&distance>15)raw*=1.22
+  }
+  const dealt=harm(room,p,e,raw,critical,'gun',{...spec,...details})
   if(proc)legendary(room,p,e,spec)
+  if(rune?.proc&&dealt)runeHit(room,p,e,spec,distance)
 }
 
 export function fireWeapon(room,p,c,g,alt,commit){
@@ -314,7 +361,7 @@ function fieldShot(room,p,c,g,shot){
     const x=b.x-b.vx*back-o.x,y=b.y-b.vy*back-o.y,z=b.z-b.vz*back-o.z,f=x*d.x+y*d.y+z*d.z
     if(f>=0&&f<limit&&x*x+y*y+z*z-f*f<.49){orb=b;limit=f}
   }
-  const visual={charge:g.primary==='charge'?p.weaponCharge:undefined}
+  const visual={charge:g.primary==='charge'||g.primary==='longbow'?p.weaponCharge:undefined}
   if(bell&&(!orb||bell<limit)&&ring(room,p,trail)){
     shot(o,tip(o,d,bell),true,visual);return true
   }

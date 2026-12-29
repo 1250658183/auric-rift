@@ -12,6 +12,10 @@ export const enemyRoles=Object.freeze({
   weaver:{name:'灼网甲虫',hp:166,speed:4.65,r:.63,h:1.27,family:'wing',color:0xc46aff,action:'storm',range:22,summary:'在锁定位置及其侧面布下火圈；变向，不要沿火圈连线逃跑。'},
   spotter:{name:'引猎斥候',hp:155,speed:5.6,r:.63,h:1.27,family:'wing',color:0x60ffb5,action:'shot',range:26,summary:'标记猎物，引导附近同队敌人集火；断开视线或击倒斥候。'},
   jammer:{name:'缚步鳐',hp:182,speed:5.45,r:.69,h:1.22,family:'ray',color:0xd639ff,action:'lance',range:19,summary:'短狙线命中会暂时封锁技能和冲刺；锁定后侧闪或借掩体。'},
+  sapper:{name:'砂潜蝎',hp:180,speed:6.9,r:.46,h:1.28,family:'hound',color:0xffbc35,action:'burrow',range:13,summary:'锁定后沿沙痕破土。离开沙圈，或瞄准露出沙面的前额打断。'},
+  conch:{name:'潮音螺',hp:176,speed:5.8,r:.63,h:1.27,family:'wing',color:0x29e6f5,action:'tide',range:32,summary:'潮罩削弱圈外对同伴的攻击。突入圈内，或直接击破不受保护的螺。'},
+  smith:{name:'炉砧巨械',hp:342,speed:4.85,r:.53,h:2.19,family:'guard',color:0xff6637,action:'anvil',range:12,summary:'落锤后地火沿一线依次迸发。横移出线，别沿直线后退。'},
+  oracle:{name:'蚀相星仪',hp:209,speed:5.5,r:.69,h:1.22,family:'ray',color:0xae80ff,action:'omen',range:38,summary:'预判跑动落点，只点名一人。逆向折返或藏进掩体打断锁定。'},
   stalker:{name:'伏影兽',hp:120,speed:7.95,r:.46,h:1.28,family:'hound',color:0xf4693d,action:'pounce',range:6.5,summary:'从侧后接近，起手时显形；转身面对可减轻伤害。'}
 })
 

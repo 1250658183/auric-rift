@@ -1,3 +1,4 @@
+import {chronicles,buildChronicle} from './chronicles.js'
 import {moonBlade,coldOrrery,frostRune} from './relics.js'
 import {m,Forge,node,half,side,vertical,pi,tau} from './forge.js'
 
@@ -16,6 +17,7 @@ export const visuals=[
   {family:1,structure:'underslung-mine-cradle',action:'trap-door',feed:'under-tray',sight:.157,glass:.041,iris:.043,z:-.44,hip:[.281,-.301,-.521],support:-.464,muzzle:-.741,mass:1.52,mag:-.409,count:5},
   {family:0,structure:'hooked-coil-yoke',action:'hook-gate',feed:'swing-spool',sight:.15,glass:.051,iris:.046,z:-.414,hip:[.278,-.26,-.539],support:-.436,muzzle:-.881,mass:1.21,mag:-.214,count:10}
 ].map((s,id)=>({...s,id,magY:-.097,magX:0,magGrip:[.01,.012,-.01],rotorAxis:'z',eject:s.family<2,ejection:[s.family===1?-.148:-.083,.061,-.178]}))
+visuals.push(...chronicles)
 Object.assign(visuals[3],{magY:.017,magGrip:[0,-.032,0],eject:false})
 Object.assign(visuals[4],{magY:-.119,eject:false})
 Object.assign(visuals[5],{magY:0,supportY:-.052,magGrip:[0,-.025,.014],ejection:[-.06,.016,-.327]})
@@ -267,6 +269,7 @@ function rotor(b,s){
 }
 
 export function buildVariant(s,root,body){
+  if(s.id>=12)return buildChronicle(s,root,body)
   const bar=new Forge(),rack=new Forge(),cell=new Forge(),gate=new Forge(),core=new Forge()
   if(s.id!==6&&s.id!==9)chassis(body,s)
   ;[null,null,star,charge,lattice,mortar,coldOrrery,mirror,triplex,moonBlade,mine,hook][s.id](body,bar,rack,gate)

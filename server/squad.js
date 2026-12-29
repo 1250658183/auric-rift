@@ -1,3 +1,4 @@
+import {tideDefense} from './regional.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
 import {DT,EYE,aim,angle,diff,dist,free,line,moves,point} from '../shared/rules.js'
 import {torsoHeight} from '../shared/guardians.js'
@@ -385,12 +386,13 @@ export function roleAttack(room,e,p){
   }
 }
 
-// Multiplier before damage splitting. Rewound pose is optional (e.g. the
-// same facing used for the shot ray); non-gun and weak hits always bypass it.
+// Weak hits bypass the frontal plate. A conch protects its neighbours from
+// outside fire, but never stacks a second multiplier on the same impact.
 export function roleDefense(room,p,e,{source='gun',critical=false,pose=e}={}){
-  if(e.role!=='bulwark'||!ordinary(e)||source!=='gun'||critical||!['move','wind'].includes(pose.phase))return 1
-  if(Math.abs(p.y+EYE-pose.y-1.34)>dist(pose,p)*.88+.45)return 1
-  return Math.abs(diff(pose.yaw,angle(pose,p)))<=Math.PI/3?.48:1
+  const tide=tideDefense(room,p,e)
+  if(e.role!=='bulwark'||!ordinary(e)||source!=='gun'||critical||!['move','wind'].includes(pose.phase))return tide
+  if(Math.abs(p.y+EYE-pose.y-1.34)>dist(pose,p)*.88+.45)return tide
+  return Math.abs(diff(pose.yaw,angle(pose,p)))<=Math.PI/3?Math.min(tide,.48):tide
 }
 
 // Call exactly on the real death branch; no immediate damage or extra mob.

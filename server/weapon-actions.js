@@ -1,49 +1,10 @@
 import {DT,EYE,RADIUS,beasts,shotTime,aim,clamp,line,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
-import {cast,target,weak} from '../shared/target.js'
-import {torsoHeight} from '../shared/guardians.js'
+import {center,delta,norm,scale,dot,distance,canHit,bodies,event,bolt,damage,sphere,ray,near,blast} from './weapon-geometry.js'
+import {specialAction,stepSpecial,specialTrace} from './special-weapons.js'
 import {deck,ground} from '../shared/terrain.js'
 import {change} from './ai.js'
 
 const EPS=1e-8, SKIN=.025, MAX_EFFECTS=96
-const center=e=>point(e,torsoHeight(e))
-const delta=(a,b)=>xyz(b.x-a.x,b.y-a.y,b.z-a.z)
-const norm=v=>Math.hypot(v.x,v.y,v.z)
-const scale=(v,k)=>xyz(v.x*k,v.y*k,v.z*k)
-const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z
-const distance=(a,b)=>norm(delta(a,b))
-const canHit=(e,allowPost=false)=>e?.hp>0&&(!e.post||allowPost)
-const bodies=(room,keep=e=>e.hp>0)=>room.enemies.filter(e=>keep(e)).map(target)
-const event=(room,a,type,data)=>room.event(type,{by:a.p.id,gun:a.gun,hero:a.hero,mode:a.mode,serial:a.serial,...data})
-const bolt=(room,a,from,to)=>event(room,a,'bolt',{from,to})
-
-function damage(a,e,raw=a.raw,critical=false,allowPost=false,interrupt,derivative=false){
-  if(!canHit(e,allowPost))return false
-  a.hit(e,raw,critical,{allowPost,interrupt,derivative})
-  return true
-}
-function sphere(o,d,pos,r){
-  const v=delta(o,pos),along=dot(v,d),gap=dot(v,v)-r*r
-  if(gap<=0)return 0
-  const disc=along*along-gap
-  return along>0&&disc>=0?along-Math.sqrt(disc):Infinity
-}
-function ray(room,o,d,range,boxes,canCrit=false){
-  const h=cast(o,d,room.map,boxes),length=Math.min(range,h.length)
-  const e=h.id!==null&&h.length<=range?room.enemies.find(e=>e.id===h.id&&e.hp>0):undefined
-  const w=canCrit&&e&&h.critical&&(boxes.find(t=>t.id===e.id)?.weak??weak(e))
-  return {e,length,to:tip(o,d,length),critical:!!w&&sphere(o,d,w,w.r)<=range}
-}
-function near(room,o,r,count,skip){
-  return room.enemies.filter(e=>canHit(e)&&!skip?.has(e.id)).map(e=>{
-    const pos=center(e)
-    return {e,pos,d:distance(o,pos)}
-  }).filter(v=>v.d<=r&&line(o,v.pos,room.map)).sort((a,b)=>a.d-b.d).slice(0,count)
-}
-function blast(room,a,pos,r,targets,raw=a.raw,payload=a){
-  event(room,a,'blast',{pos,r})
-  payload.prepare?.(raw,targets.map(({e})=>e))
-  for(const {e} of targets)damage(payload,e,raw)
-}
 function hops(room,a,e){
   const skip=new Set([e.id]), k=a.params
   let from=center(e),raw=a.raw
@@ -218,6 +179,7 @@ export function weaponAction(room,p,c,g,alt,ops){
   const impact=(pos,targets,r,to=pos,visual)=>{
     shot(to,!!targets.length,visual);blast(room,a,pos,r,targets);return true
   }
+  if(g.id>=12)return specialAction(room,a,o,d,{g,full,shot,owned,add,aimed,boxes:()=>boxes??=room.targets(c?.at)})
   switch(mode){
   case 'lob':case 'homing':case 'return':case 'mine':case 'stagger-bolt':case 'flak':
     if(full())return false
@@ -476,6 +438,7 @@ export function stepWeaponActions(room){
   if(!room.weaponEffects?.length)return
   room.weaponEffects=room.weaponEffects.filter(f=>{
     if(f.p.online===false||room.players&&!room.players.includes(f.p))return false
+    if(f.special)return stepSpecial(room,f)
     if(f.mode==='burst'||f.mode==='tether')return channel(room,f)
     if(room.time<=f.born)return true
     if(f.mode==='backstep-shot')return backstep(room,f)
@@ -493,5 +456,15 @@ export function stepWeaponActions(room){
 }
 
 export function weaponTraces(room){
-  return (room.weaponEffects??[]).filter(f=>f.pos).map(({id,pos,mode,gun,r,rest})=>({id,...point(pos),mode,gun,...(r?{r}:{}),...(rest?{well:true}:{})}))
+  const traces=[]
+  for(const f of room.weaponEffects??[]){
+    if(f.special){
+      const t=specialTrace(room,f)
+      if(t)traces.push(t)
+    }else if(f.pos){
+      const {id,pos,mode,gun,r,rest}=f
+      traces.push({id,...point(pos),mode,gun,...(r?{r}:{}),...(rest?{well:true}:{})})
+    }
+  }
+  return traces
 }

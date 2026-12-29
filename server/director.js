@@ -6,10 +6,10 @@ import {waveElite} from './squad.js'
 import {giveOffers} from './loot.js'
 
 const regions=[
-  {pair:['spotter','stalker'],signal:'风标点名 · 回身防伏击'},
-  {pair:['bulwark','mender'],signal:'叠潮盾阵 · 先切医虫'},
-  {pair:['runner','weaver'],signal:'炉火交网 · 逆向脱围'},
-  {pair:['jammer','guard'],signal:'星缚追刃 · 躲开狙线'}
+  {special:'sapper',pair:['spotter','stalker'],signal:'风标点名 · 回身防伏击'},
+  {special:'conch',pair:['bulwark','mender'],signal:'叠潮盾阵 · 先切医虫'},
+  {special:'smith',pair:['runner','weaver'],signal:'炉火交网 · 逆向脱围'},
+  {special:'oracle',pair:['jammer','guard'],signal:'星缚追刃 · 躲开狙线'}
 ]
 const tell=(room,e,beat,label)=>room.event('encounter',{beat,label,pos:point(e,.55)})
 export const breachTime=1.2
@@ -56,6 +56,11 @@ export function planWave(room){
     queue[i]='hound'
     room.courierSent=true
   }
+  // Spend one regular reinforcement on the local specialist. Reserve the
+  // original duo, courier, sniper response, flybys and elite/core carriers.
+  const spare=ordinary.slice(3).filter(i=>!parts[i].courier)
+  const special=spare.find(i=>['guard','hound','wing'].includes(queue[i]))??spare[0]
+  if(special!==undefined)queue[special]=region.special
   return parts
 }
 
@@ -75,7 +80,7 @@ export function arriveWave(room,e,pressure,relief){
   if(!part)return .38
   e.duration=breachTime
   const key=e.role||e.kind
-  if(regions[room.zone].pair.includes(key)){
+  if(key===regions[room.zone].special||regions[room.zone].pair.includes(key)){
     e.biome=room.zone
     e.squad=room.group
   }
