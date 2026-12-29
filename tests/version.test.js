@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp,readFile,readdir,writeFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {RELEASE,isCommitSha,createVersion} from '../shared/version.js'
+import {RELEASE,isCommitSha,createVersion,versionState} from '../shared/version.js'
 import {resolveBuildVersion,renderVersionHtml,buildSite} from '../build.mjs'
 
 const root=fileURLToPath(new URL('..',import.meta.url))
@@ -25,7 +25,7 @@ function gitResult(status,head=fullSha+'\n'){
 function checkLabel(html,version){
   const tags=[...html.matchAll(/<small id="build-version"[^>]*>([^<]*)<\/small>/g)]
   assert.equal(tags.length,1)
-  assert.equal(tags[0][1],`${version.release} · ${version.sha}`)
+  assert.equal(tags[0][1],`v${version.release} · ${version.sha==='development'?'本地开发':version.sha.slice(0,7)}`)
   assert.ok(tags[0][0].includes(`data-release="${version.release}"`))
   assert.ok(tags[0][0].includes(`data-sha="${version.sha}"`))
   assert.ok(html.indexOf('<footer>')<tags[0].index&&tags[0].index<html.indexOf('</footer>'))
@@ -33,7 +33,7 @@ function checkLabel(html,version){
 }
 
 test('release is separate from protocol and source has a visible development fallback',()=>{
-  assert.equal(RELEASE,'0.16.0-rc.1')
+  assert.equal(RELEASE,'0.16.0-rc.2')
   checkLabel(template,createVersion())
 })
 
@@ -115,6 +115,7 @@ for(const injected of [false,true])test(`build emits matching page/JSON and keep
     assert.deepEqual(metadata,createVersion(injected?fullSha:'development'))
     assert.deepEqual(metadata,version)
     checkLabel(await readFile(join(outdir,'index.html'),'utf8'),metadata)
+    assert.ok((await readFile(join(outdir,'game.js'),'utf8')).includes(metadata.sha))
     if(!injected)assert.equal(calls.length,1)
     for(const file of ['game.css','quartermaster.css','field-card.css','sanctum.css','version.css','mark.svg']){
       assert.deepEqual(await readFile(join(outdir,file)),await readFile(join(root,'src',file)))
@@ -131,4 +132,25 @@ for(const injected of [false,true])test(`build emits matching page/JSON and keep
     assert.ok(preloads.some(file=>/^part-[A-Z0-9]{8}\.js$/.test(file)))
     for(const file of preloads)assert.ok(files.includes(file))
   }finally{await rm(outdir,{recursive:true,force:true})}
+})
+
+test('page, game entry and current deployment must agree on the full identity',()=>{
+  const a=createVersion(fullSha),b=createVersion(fullSha.slice(0,-1)+'0')
+  assert.equal(versionState(a,a,{...a}),'current')
+  assert.equal(versionState(a,b,a),'update')
+  assert.equal(versionState(a,b,b),'update')
+  assert.equal(versionState(a,a,b),'update')
+  assert.equal(versionState(a,a,{...a,release:'0.15.0-p0'}),'update')
+  for(const bad of [null,{},false,{...a,sha:'development'},{...a,sha:null},{...a,release:'<b>foo</b>'}]){
+    assert.equal(versionState(a,a,bad),'error')
+  }
+  assert.equal(versionState(createVersion(),createVersion(),a),'local')
+})
+
+test('the package and lockfile use the displayed release',async()=>{
+  for(const name of ['package.json','package-lock.json']){
+    const pkg=JSON.parse(await readFile(join(root,name),'utf8'))
+    assert.equal(pkg.version,RELEASE)
+    if(pkg.packages)assert.equal(pkg.packages[''].version,RELEASE)
+  }
 })

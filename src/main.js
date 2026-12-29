@@ -9,12 +9,12 @@ import {expeditionCollectibles,expeditionEndings,expeditionForks,storyLine} from
 import {Controls,touch} from './controls.js'
 import {ArrivalMeter} from './motion.js'
 import {Delivery} from './delivery.js'
+import {watchVersion} from './version-check.js'
 import {Menu} from './menu.js'
 import {Sound} from './sound.js'
 import {sanitizeTree,treeBudget} from '../shared/constellation-tree.js'
 import {focusStation,campMove} from '../shared/camp.js'
-import {refreshQuartermaster} from './quartermaster.js'
-import {$,show,txt,hud,toast,announce} from './hud.js'
+import {$,show,txt,toast,announce} from './dom.js'
 
 const storageKey='auric-profile-1',ticketKey='auric-session-1'
 const read=(key,local=true)=>{try{return JSON.parse((local?localStorage:sessionStorage).getItem(key))}catch{return null}}
@@ -65,6 +65,8 @@ class Game{
       this.token=ticket.token;this.code=ticket.code;this.menu.loading()
     }else if(this.invite)this.menu.join(this.invite)
     else this.menu.art('title')
+    watchVersion(this)
+    if(this.menu.mode==='join')this.showJoinVersion?.()
     this.save();this.menu.connection();this.connect()
     let checked=performance.now(),stalled=checked
     setInterval(()=>{
@@ -103,7 +105,7 @@ class Game{
   preload(){
     // Invitations, seats, hero picks and reconnects work before WebGL loads.
     if(!this.library){
-      this.library=import('./renderer.js')
+      this.library=Promise.all([import('./renderer.js'),this.menu.loadPanels()]).then(([engine])=>engine)
       this.library.then(mod=>{
         const assets=mod.warm()
         // Prioritize navigation and drawing. The menu click and the fallback
@@ -199,7 +201,7 @@ class Game{
       this.online=this.busy=false;this.controls.reset()
       if(this.view){this.view.lootOffers=[];this.view.loot.clear()}
       $('status').classList.remove('online');txt('net','重新连接中');txt('latency','')
-      this.menu.connection();refreshQuartermaster(this.menu)
+      this.menu.connection();this.menu.panels?.refreshQuartermaster(this.menu)
       if(ev.code===4000){this.leave();toast('当前席位已在其他页面恢复')}
       else if(this.token)toast('连接中断，正在恢复席位…',60000)
       else if(this.menu.mode==='loading')this.menu.hide()
@@ -229,6 +231,7 @@ class Game{
     this.controls.release();this.menu.hide();this.menu.connection()
     store(ticketKey,null,false);this.clearURL();this.audio.sync(false)
     show('play',false);show('home');show('toast',false);show('announce',false);show('dispatch',false)
+    this.refreshVersion?.()
   }
   start(tier=this.opts.tier){
     if(!this.online)return toast('正在重连')
@@ -440,7 +443,7 @@ class Game{
       }
       if(e.type==='brand')toast('同灼印 · 与队友保持 5.5 米以上距离',2000)
     }
-    refreshQuartermaster(this.menu);hud(this,this.me)
+    this.menu.panels.refreshQuartermaster(this.menu);this.menu.panels.hud(this,this.me)
   }
   predict(c,replay=false){
     const p=this.me,before=p.boost,ground=!p.air,map=maps[this.state.zone]

@@ -3,7 +3,7 @@ import {mkdir,copyFile,readdir,unlink,readFile,writeFile} from 'node:fs/promises
 import {execFileSync} from 'node:child_process'
 import {basename,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {RELEASE,isCommitSha,createVersion} from './shared/version.js'
+import {RELEASE,isCommitSha,createVersion,buildLabel} from './shared/version.js'
 
 const root=fileURLToPath(new URL('.',import.meta.url))
 function readGit(args){
@@ -33,7 +33,7 @@ export function renderVersionHtml(html,version){
   if([...html.matchAll(marker)].length!==1)throw new Error('Expected exactly one auric-version placeholder')
   const {release,sha}=createVersion(version.sha)
   // Only the shared release and validated SHA enter HTML; no runtime innerHTML.
-  return html.replace(marker,()=>`<!-- auric-version --><small id="build-version" aria-label="构建版本" data-release="${release}" data-sha="${sha}">${release} · ${sha}</small><!-- /auric-version -->`)
+  return html.replace(marker,()=>`<!-- auric-version --><small id="build-version" title="构建版本 ${sha}" data-release="${release}" data-sha="${sha}">${buildLabel({release,sha})}</small><!-- /auric-version -->`)
 }
 
 export async function buildSite({outdir=join(root,'public'),commit,git=readGit}={}){
@@ -43,6 +43,7 @@ export async function buildSite({outdir=join(root,'public'),commit,git=readGit}=
   for(const file of ['game.css','quartermaster.css','field-card.css','sanctum.css','version.css','mark.svg'])await copyFile(join(root,'src',file),join(outdir,file))
   for(const name of await readdir(join(root,'media')))if(!name.startsWith('.'))await copyFile(join(root,'media',name),join(outdir,name))
   const built=await build({absWorkingDir:root,entryPoints:{game:'src/main.js'},bundle:true,minify:true,format:'esm',
+    define:{__AURIC_BUILD_SHA__:JSON.stringify(version.sha)},
     target:'es2022',outdir,splitting:true,chunkNames:'part-[hash]',metafile:true,legalComments:'eof'})
   const outputs=built.metafile.outputs
   const entry=Object.values(outputs).find(output=>output.entryPoint==='src/main.js')

@@ -17,6 +17,7 @@ import {warmNavigation} from './nav.js'
 import {enqueue,consume,round} from './inputs.js'
 import {compression,send,broadcast} from './transport.js'
 import {Transfers} from './assets.js'
+import {RELEASE,isCommitSha} from '../shared/version.js'
 
 const types={js:'text/javascript',css:'text/css',html:'text/html; charset=utf-8',json:'application/json',svg:'image/svg+xml',webp:'image/webp',wav:'audio/wav',mp3:'audio/mpeg',woff2:'font/woff2',m4a:'audio/mp4'}
 const assets=new Map()
@@ -26,6 +27,10 @@ for(const file of readdirSync('public')){
   const body=readFileSync('public/'+file)
   const etag='"'+createHash('sha256').update(body).digest('hex').slice(0,20)+'"'
   assets.set('/'+file,{mime,body,etag,zip:mime.startsWith('text')||mime.includes('svg')?gzipSync(body,{level:8}):null})
+}
+const {release,sha}=JSON.parse(assets.get('/version.json').body)
+if(release!==RELEASE||(!isCommitSha(sha)&&(process.env.NODE_ENV==='production'||sha!=='development'))){
+  throw Error('Build metadata missing or incompatible. Rebuild the site before starting this service.')
 }
 const rooms=new Map(),seats=new Map()
 const base=process.env.PREFIX||'/'
@@ -42,12 +47,13 @@ const http=createServer((req,res)=>{
   if(key==='/health'){
     res.setHeader('Content-Type','application/json')
     res.setHeader('Cache-Control','no-store')
-    return end(200,JSON.stringify({game:'auric',version:PROTOCOL,ok:true}))
+    return end(200,JSON.stringify({game:'auric',version:PROTOCOL,release,sha,ok:true}))
   }
   const a=assets.get(key==='/'?'/index.html':key)
   if(!a)return end(404)
   const immutable=/^\/part-[A-Z0-9]{8}\.js$/.test(key)
-  res.setHeader('Cache-Control',immutable?'public,max-age=31536000,immutable':a.mime.startsWith('text')||key==='/version.json'?'no-cache':'public,max-age=3600')
+  const live=key==='/'||key==='/index.html'||key==='/version.json'
+  res.setHeader('Cache-Control',live?'no-cache, no-store':immutable?'public,max-age=31536000,immutable':a.mime.startsWith('text')?'no-cache':'public,max-age=3600')
   res.setHeader('Vary','Accept-Encoding')
   res.setHeader('ETag','W/'+a.etag)
   if(req.headers['if-none-match']==='W/'+a.etag)return end(304)

@@ -1,18 +1,19 @@
 // Compare the published build including the lazy module with the reviewed
 // local files. Ignore any still-served chunks from the previous release.
-import {readFileSync,readdirSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
+import {scripts} from '../deploy/chunks.mjs'
 import {gzipSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
-const files=readdirSync('public').filter(f=>/^(?:part-[A-Z0-9]{8}\.js|game\.(?:js|css)|index\.html|mark\.svg)$/.test(f))
-const source=readFileSync('public/game.js','utf8')
+const initial=scripts('public',false)
+const all=scripts()
+const files=[...all,'game.css','version.css','quartermaster.css','field-card.css','sanctum.css','index.html','mark.svg','version.json']
 const landing=readFileSync('public/index.html','utf8')
-const dyn=source.match(/import\("\.\/(part-[A-Z0-9]{8}\.js)"\)/)?.[1]
 const preloads=[...landing.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m=>m[1])
-assert.ok(dyn&&files.includes(dyn)&&!preloads.includes(dyn))
-assert.deepEqual(files.filter(f=>f.endsWith('.js')&&f!==dyn).sort(),[...preloads].sort())
+assert.ok(initial.length<all.length,'renderer and secondary screens must load separately')
+assert.deepEqual(initial.sort(),[...preloads].sort())
 const total=preloads.reduce((size,f)=>size+gzipSync(readFileSync('public/'+f)).length,0)
 console.log('Initial compressed JavaScript:',total,'bytes')
 assert.ok(total<64000)

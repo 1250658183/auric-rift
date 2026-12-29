@@ -25,26 +25,28 @@ esac
 unit=auric-rift-$port
 direct=http://127.0.0.1:$port/rift/
 check(){
-  curl -m 5 -fsS "${1}health" | grep -q '"ok":true' || return 1
-  for script in public/index.html public/game.js public/part-????????.js; do
-    test -f "$script" || return 1
-    expected=$(sha256sum "$script" | cut -d' ' -f1)
-    actual=$(curl -m 6 -fsS "${1}${script#public/}" | sha256sum | cut -d' ' -f1)
-    test "$expected" = "$actual" || return 1
-  done
+  node deploy/check.mjs "$1"
+}
+stop_candidate(){
+  test "$(systemctl show "$unit" -p WorkingDirectory --value)" = "$release" || return 0
+  if ! ss -Hnt state established "( sport = :$port )" | grep -q .; then
+    systemctl stop "$unit"
+  fi
 }
 pick(){
   ln -s "$1" "$root/.candidate-$$"
   mv -Tf "$root/.candidate-$$" "$root/current"
 }
 if [ "${1:-}" = prepare ]; then
+  node deploy/check.mjs --local
   if systemctl is-active -q "$unit" || ss -Hlnt "( sport = :$port )" | grep -q .; then
     echo 'The standby port is in use. Existing services unchanged.'
     exit 43
   fi
   # A page may have fetched its entry just before the switch and still
   # need the previous renderer. Retain exactly one generation of chunks.
-  for part in $(grep -Eo 'part-[A-Z0-9]{8}\.js' "$old/public/game.js" | sort -u); do
+  previousParts=$(node deploy/chunks.mjs "$old/public")
+  for part in $previousParts; do
     if test -e "public/$part"; then
       cmp "$old/public/$part" "public/$part"
     else
@@ -59,25 +61,25 @@ if [ "${1:-}" = prepare ]; then
   test "$(which_port "$release")" = "$port"
   systemctl daemon-reload
   systemctl start "$unit"
-  for i in $(seq 1 30); do
+  for i in $(seq 1 90); do
     sleep .4
     if curl -fsS -m 2 "${direct}health" 2>/dev/null; then
-      check "$direct"
+      if ! check "$direct"; then stop_candidate; exit 44; fi
       echo " Staged $unit"
       exit 0
     fi
   done
-  systemctl stop "$unit"
+  stop_candidate
   exit 44
 fi
 test "${1:-}" = promote
 test "$(which_port "$release")" = "$port"
 test "$(systemctl show "$unit" -p WorkingDirectory --value)" = "$release"
-check "$direct"
+if ! check "$direct"; then stop_candidate; exit 44; fi
 before=$(curl -fsS http://127.0.0.1/starfall/ | sha256sum)
 curl -fsS http://127.0.0.1:8092/health
-systemctl enable "$unit"
 test "$(readlink -f "$root/current")" = "$old"
+systemctl enable "$unit"
 pick "$release"
 if /usr/bin/nginx -e stderr -t -p "$site/" -c "$site/nginx.conf" && systemctl kill --kill-whom=main --signal=HUP starfall-web; then
   sleep 1
@@ -93,7 +95,12 @@ if /usr/bin/nginx -e stderr -t -p "$site/" -c "$site/nginx.conf" && systemctl ki
   fi
 fi
 pick "$old"
+/usr/bin/nginx -e stderr -t -p "$site/" -c "$site/nginx.conf"
 systemctl kill --kill-whom=main --signal=HUP starfall-web
+sleep 1
+curl -m 5 -fsS http://127.0.0.1/rift/health | grep -q '"ok":true'
+curl -m 5 -fsS http://127.0.0.1/rift/version.json | cmp - "$old/public/version.json"
 systemctl disable "$unit"
+stop_candidate
 echo 'Original route restored.'
 exit 45

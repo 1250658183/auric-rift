@@ -1,15 +1,17 @@
 // Use deployed entry points unmodified. Hold the renderer request to verify
 // that a slow GPU download cannot block the invitation and seat handshake.
 import {chromium} from 'playwright-core'
-import {readFileSync} from 'node:fs'
+import {readFileSync,statSync} from 'node:fs'
 import assert from 'node:assert/strict'
 
 const base=process.env.GAME_URL||'http://127.0.0.1:18430/rift/'
 const src=readFileSync('public/game.js','utf8')
-const engine=src.match(/import\("\.\/(part-[A-Z0-9]{8}\.js)"\)/)?.[1]
+const lazy=[...src.matchAll(/import\("\.\/(part-[A-Z0-9]{8}\.js)"\)/g)].map(m=>m[1])
+const size=file=>statSync('public/'+file).size
+const engine=lazy.sort((a,b)=>size(b)-size(a))[0]
 assert.ok(engine)
 const errors=[]
-const browser=await chromium.launch({args:['--enable-gpu','--no-proxy-server']})
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,args:['--enable-gpu','--no-proxy-server']})
 async function client(url,drop=false){
   const p=await browser.newPage({viewport:{width:1200,height:750}})
   p.setDefaultTimeout(30000)
@@ -36,6 +38,17 @@ async function client(url,drop=false){
 const play=p=>p.waitForFunction(()=>!document.querySelector('#play').hidden&&document.querySelector('#curtain').hidden)
 try{
   const host=await client(base)
+  for(const mode of ['armory','settings','records','archive','codex']){
+    await host.p.click('#'+mode)
+    await host.p.locator('#curtain[data-mode="'+mode+'"]').waitFor()
+    if(mode==='codex'){
+      await host.p.click('#codexGuide')
+      await host.p.locator('#curtain[data-mode="guide"]').waitFor()
+    }
+    await host.p.click('#close')
+    await host.p.locator('#curtain').waitFor({state:'hidden'})
+  }
+  console.log('Secondary screens ready with the renderer suspended')
   await host.p.click('#host')
   await host.p.locator('#roomCode').waitFor()
   // HTTP and browser policy can deny both ways of writing a clipboard.
