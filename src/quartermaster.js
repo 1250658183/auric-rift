@@ -164,7 +164,17 @@ export function armory(menu){
     if(g.state)g.send({type:'loadout',loadout})
     text(note,g.state?'已保存起始配装，并发送给队伍。':'已保存起始配装。')
   }
-  bar.append(reset,save)
+  const sets=group('qm-tabbar',reset)
+  for(const [name,ids] of [['截流 · 光束 / 弧刃 / 霜印',[11,9,6]],['破阵 · 霰弹 / 穿甲 / 重炮',[1,3,5]]]){
+    const preset=button(name)
+    preset.onclick=()=>{
+      draft.splice(0,3,...ids);preview=draft[active]
+      text(note,'预览中 · '+draft.map(id=>guns[id].name).join(' / ')+'　保存后生效')
+      render()
+    }
+    sets.append(preset)
+  }
+  bar.append(sets,save)
   root.append(group('qm-bar',selector,el('p','qm-quiet','先选槽位，再选武器。选择已装备的武器可交换槽位。')),
     group('qm-catalog',grid,info),bar,note)
   modal(menu,'armory','起始配装',{root,render})

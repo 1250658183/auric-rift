@@ -182,6 +182,17 @@ function hearth(room,p,o,harm,v){
 export function onDirect(room,p,e,harm,weak,reaction,broken,kill){
   if(!p.hp||!p.online)return
   const v=state(room,p)
+  // A challenge links survivors only. Shoot into the formation before it
+  // disperses. One proc per shooter interval, not per shotgun pellet.
+  const bound=f=>f.forgeLink?.by===p.id&&f.forgeLink.until>room.time
+  if(bound(e)&&!(v.linkUntil>room.time)){
+    const o=center(e),targets=nearby(room,o,7,e).filter(bound).slice(0,2)
+    if(targets.length){
+      v.linkUntil=room.time+.56
+      room.event('blast',{by:p.id,pos:o,r:1.3})
+      for(const target of targets)if(target.hp)lance(room,p,harm,o,target,128,'ember')
+    }
+  }
   if(p.mods[build.overdrive]&&!p.sh&&p.healWait>0&&v.overdrive<=room.time){
     v.overdrive=room.time+2
     const o=point(p,1.3)

@@ -95,7 +95,10 @@ function challenge(room,p,o,ops,rank){
     ops.harm(e,rank>=2?186:166,'pulse','ember');landed++
     if(e.hp<hp||e.sh<sh||e.ar<ar)resolved=true
   }
-  for(const {e} of hits)if(e.hp>0){e.taunt=p.id;e.tauntUntil=room.time+(rank>=2?4:3)}
+  for(const {e} of hits)if(e.hp>0){
+    e.taunt=p.id;e.tauntUntil=room.time+(rank>=2?4:3)
+    if(rank>=2)e.forgeLink={by:p.id,until:e.tauntUntil}
+  }
   if(landed)ops.restore(p,0,18*landed)
   if(rank>=3&&resolved)hasten(p,4)
 }

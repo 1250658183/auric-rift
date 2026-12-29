@@ -264,3 +264,23 @@ test('the exact safe expedition reward and capped substitute are disclosed befor
     assert.match(expeditionPrompt(id,p),/5 铸币/)
   }
 })
+
+test('challenge II rewards sustained shots into a clustered formation, never a lone or foreign target',()=>{
+  const {r,p,q,foe,hits}=arena(2)
+  p.hero=1;p.mods[build.challenge]=2
+  const a=foe(),b=foe(2),c=foe(-2),beyond=foe(8)
+  r.control(p,{...IDLE,skill:true})
+  assert.equal(a.forgeLink.by,p.id)
+  harm(r,q,a,1);assert.equal(hits().length,0)
+  for(let i=0;i<11;i++)harm(r,p,a,1)
+  assert.deepEqual(hits().map(h=>h.mob).sort(),[b.id,c.id].sort())
+  r.time+=.6
+  b.x=-12;c.x=12
+  harm(r,p,a,1);assert.equal(hits().length,2)
+  c.x=2
+  harm(r,p,a,1);assert.equal(hits().length,3)
+  assert.equal(hits().at(-1).mob,c.id)
+  assert.ok(beyond.hp>0)
+  r.time+=4
+  harm(r,p,a,1);assert.equal(hits().length,3)
+})
