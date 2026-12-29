@@ -1,3 +1,5 @@
+#gun small.pairCue{display:block;color:#a5f5e1;font-size:12px;letter-spacing:.03em;margin-bottom:3px}
+.touch #gun small.pairCue{font-size:10px;line-height:1.2;letter-spacing:0;margin:0}
 #campNav{
   position:absolute;left:50%;top:max(16px,3.2vh);transform:translateX(-50%);
   display:flex;gap:0;margin:0;align-items:center;font-size:14px;pointer-events:auto;
@@ -59,4 +61,37 @@
   #campNav kbd{display:none}
   #draftPage .gift .synergy{grid-column:2}
   #play:has(#campNav:not([hidden])) #menu{display:none}
+}
+
+/* After claiming, the camp is still a playable scene. Keep departure
+   separate from the stations and the countdown visible above the wallet. */
+#campClock{flex-direction:column;justify-content:center;gap:2px;line-height:1.2;min-width:82px}
+#campTime{color:var(--paper);font-variant-numeric:tabular-nums}
+#campClock.urgent #campTime{color:#ff9b83}
+#campWallet{font:650 12px system-ui}
+#campNav #campReady{
+  border-left:1px solid #ffe1a8;letter-spacing:.06em;font-weight:750;
+  color:#25190b;text-shadow:none;background:linear-gradient(115deg,#ffe1a0,#e7a957)
+}
+#campNav #campReady.waiting{color:#b5fff1;border-color:#73dbbf;background:linear-gradient(115deg,#15534e,#12332f)}
+#campNav #campReady:hover{filter:brightness(1.12)}
+#campNav button:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
+#campNav:has(#campReady[hidden]) [data-camp=blessing]{color:var(--sand);background:#eaaa5224}
+#play:has(#campNav:not([hidden])) #storyGoal{display:none}
+@media(max-width:1050px){
+  #campNav button{padding:0 10px;font-size:13px;gap:5px}
+  #campClock{min-width:68px}
+  #play:has(#campNav:not([hidden])) #team{top:150px;margin:0}
+}
+@media(max-width:680px){
+  #campNav{max-width:calc(100vw - 8px)}
+  #campNav button{padding:0 clamp(5px,2vw,12px);min-width:42px;font-size:12px;letter-spacing:0}
+  #campClock{min-width:52px;padding:0 5px}
+  #campWallet{font-size:11px}
+  #campNav #campReady{letter-spacing:0}
+}
+@media(max-height:520px){
+  #play:has(#campNav:not([hidden])) #team{top:128px;gap:3px}
+  #play:has(#campNav:not([hidden])) #team em{display:none}
+  #play:has(#campNav:not([hidden])) #reviveCount{display:none}
 }

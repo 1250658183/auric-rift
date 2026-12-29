@@ -10,6 +10,7 @@ import {join} from 'node:path'
 import {chromium} from 'playwright-core'
 import {buildSite} from '../build.mjs'
 import {Run} from '../server/run.js'
+import {watchCamp} from './camp-transition.js'
 import {grantCoins} from '../server/loot.js'
 import {branches} from '../shared/forks.js'
 
@@ -37,22 +38,15 @@ if(process.argv[2]==='fixture'){
   const temp=await mkdtemp(join(tmpdir(),'auric-mods-')),out=process.env.OUT
   let browser,server
   async function run(url,touch){
-    const name=touch?'touch':'desktop',errors=[],choices=[],gun=touch?12:0
+    const name=touch?'touch':'desktop',errors=[],gun=touch?12:0
     const [a,b]=branches(gun)
     const page=await browser.newPage({viewport:touch?{width:844,height:390}:{width:1440,height:900},hasTouch:touch,isMobile:touch})
     page.setDefaultTimeout(20000)
     page.on('pageerror',err=>errors.push(err.message))
     await page.addInitScript(()=>localStorage.setItem('auric-profile-1',JSON.stringify({hero:0,loadout:[0,12,2],mute:true,quality:'low'})))
     let s
-    page.on('websocket',ws=>{
-      ws.on('framereceived',({payload})=>{
-        const m=JSON.parse(payload)
-        if(m.type==='state')s=m
-      })
-      ws.on('framesent',({payload})=>{
-        const m=JSON.parse(payload)
-        if(m.type==='choice')choices.push(m)
-      })
+    const {choices,depart}=watchCamp(page,touch,m=>{
+      if(m.type==='state')s=m
     })
     const me=()=>s.players[0]
     const press=selector=>touch?page.tap(selector):page.click(selector)
@@ -124,7 +118,7 @@ if(process.argv[2]==='fixture'){
       await press('#forkToggle')
       await shot('summary')
       await press('#skipDraft')
-      await page.waitForSelector('#campNav',{state:'hidden'})
+      await depart()
       assert.equal(choices.length,1)
       assert.deepEqual(choices[0].fork,{gun,id:a.id,kit:latest})
       assert.equal(me().forks[gun],a.id)
@@ -154,7 +148,7 @@ if(process.argv[2]==='fixture'){
       await shot('restore')
       const kit=me().kit
       await press('#pick')
-      await page.waitForSelector('#campNav',{state:'hidden'})
+      await depart()
       assert.equal(choices.length,2)
       assert.deepEqual(choices[1].fork,{gun,id:'stock',kit})
       assert.equal(choices[1].route,2)
@@ -176,7 +170,7 @@ if(process.argv[2]==='fixture'){
       assert.ok(!me().loadout.includes(gun))
       assert.match(await page.textContent('#forkSummary'),/已换下/)
       await press('#skipDraft')
-      await page.waitForSelector('#campNav',{state:'hidden'})
+      await depart()
       assert.equal(choices.length,3)
       assert.ok(!('fork' in choices[2]))
       assert.deepEqual(errors,[])

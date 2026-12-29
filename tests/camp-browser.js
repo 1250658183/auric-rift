@@ -6,6 +6,9 @@ import {fileURLToPath} from 'node:url'
 import {mkdirSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
+import {watchCamp} from './camp-transition.js'
+import {runes} from '../shared/rules.js'
+import {smithPrice} from '../shared/loot.js'
 import {grantCoins} from '../server/loot.js'
 
 if(process.argv[2]==='fixture'){
@@ -49,16 +52,15 @@ if(process.argv[2]==='fixture'){
     let state,inv
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
-    page.on('websocket',ws=>ws.on('framereceived',({payload})=>{
-      const s=JSON.parse(payload)
+    const camp=watchCamp(page,touch,s=>{
       if(s.type==='state')state=s
       if(s.type==='inventory')inv=s
-    }))
+    })
     const shot=async name=>{
       await page.waitForTimeout(500)
       await page.screenshot({path:out+'/'+name+'.jpg',quality:90})
     }
-    const press=async (key,id)=>touch?page.tap('[data-camp='+id+']'):page.keyboard.press(key)
+    const press=async (key,id)=>touch?page.tap('#campNav [data-camp='+id+']'):page.keyboard.press(key)
     const close=async()=>{await page.click('#close');await page.locator('#curtain').waitFor({state:'hidden'})}
     try{
       await page.goto('http://127.0.0.1:'+port+'/rift/')
@@ -67,6 +69,7 @@ if(process.argv[2]==='fixture'){
       await page.waitForTimeout(1900)
       assert.equal(state.phase,'forge')
       assert.equal(await page.isVisible('#curtain'),false)
+      assert.equal(await page.isVisible('#campReady'),false)
       await shot('camp')
       await press('b','spoils');await page.waitForSelector('.qm-stats-list')
       await shot('pack');await close()
@@ -94,13 +97,43 @@ if(process.argv[2]==='fixture'){
       await page.waitForFunction(()=>document.querySelector('#reroll')?.textContent.includes('×1'))
       await page.click('#skipDraft');await page.click('[data-route="2"]')
       const balance=inv.coins
+      const rune=state.players[0].blueprints[0]
+      assert.ok(rune>=0)
+      await page.click('[data-rune="0"]')
+      assert.equal(await page.getAttribute('[data-rune="0"]','aria-pressed'),'true')
       await page.click('#pick')
-      await page.waitForFunction(()=>document.querySelector('#campNav').hidden)
-      await page.waitForTimeout(900)
-      assert.equal(state.phase,'play');assert.equal(state.zone,2)
+      const choice=await camp.claimed()
+      assert.equal(choice.skip,true);assert.equal(choice.n,-2);assert.equal(choice.route,2)
+      assert.equal(choice.etch,rune);assert.ok(state.players[0].runes&(1<<rune))
+      await shot('claimed')
       assert.equal(inv.coins,balance+6)
+      await press('b','spoils')
+      const sigil=page.locator('.qm-sigil[data-kind="rune"]').filter({hasText:runes[rune].name})
+      await sigil.click()
+      assert.ok((await page.textContent('.qm-badges .qm-quiet')).includes(runes[rune].info))
+      await page.locator('.qm-effects:visible').filter({hasText:runes[rune].name}).waitFor()
+      await shot('engraving');await close()
+      await press('k','smithy')
+      await page.waitForSelector('[data-mode=smithy] .qm-bench')
+      const upgrade=page.locator('.qm-bench [data-action="upgrade"]')
+      const before=inv,level=before.gear[0].level,price=smithPrice(before,'upgrade',0,state.act)
+      assert.ok(price>0)
+      assert.ok((await upgrade.textContent()).includes('◆ '+price))
+      if(touch)await upgrade.tap()
+      else await upgrade.click()
+      await page.waitForFunction(n=>document.querySelector('.qm-level strong')?.textContent.startsWith('+'+n),level+1)
+      assert.ok(inv.rev>before.rev)
+      assert.ok(inv.kit>before.kit)
+      assert.equal(inv.gear[0].level,level+1)
+      assert.equal(inv.coins,balance+6-price)
+      await shot('post-claim-upgrade');await close()
+      await camp.depart()
+      assert.equal(state.zone,2)
+      assert.equal(camp.choices.length,1)
+      assert.equal(inv.gear[0].level,level+1)
+      assert.ok(state.players[0].runes&(1<<rune))
       assert.deepEqual(errors,[])
-      console.log('camp → pack → shop → smith → dual-edge confirmation → revise → reroll → skip → zone 2 OK',touch?'touch':'desktop')
+      console.log('camp → pack → shop → smith → dual-edge confirmation → revise → reroll → skip → rune → upgrade → ready → zone 2 OK',touch?'touch':'desktop')
     }catch(e){
       await shot('failure')
       console.log('last phase',state?.phase,'mode',await page.getAttribute('#curtain','data-mode'),errors)

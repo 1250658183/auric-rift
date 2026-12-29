@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url'
 import {mkdirSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
+import {watchCamp} from './camp-transition.js'
 import {storySpawn} from '../server/chronicle.js'
 import {tales} from '../src/tales.js'
 import {resolution} from '../shared/chronicle.js'
@@ -55,10 +56,9 @@ if(process.argv[2]==='fixture'){
     const errors=[]
     let state
     page.on('pageerror',e=>errors.push(e.message))
-    page.on('websocket',ws=>ws.on('framereceived',({payload})=>{
-      const data=JSON.parse(payload)
+    const camp=watchCamp(page,touch,data=>{
       if(data.type==='state')state=data
-    }))
+    })
     const shot=name=>page.screenshot({path:out+'/'+name+'.jpg',quality:91})
     try{
       await page.goto('http://127.0.0.1:'+port+'/rift/')
@@ -94,7 +94,13 @@ if(process.argv[2]==='fixture'){
         assert.equal(await page.getAttribute('[data-route="'+votes[i]+'"]','aria-pressed'),'true')
         await shot('choice-'+i)
         await page.click('#pick')
-        await page.waitForSelector('#campNav',{state:'hidden'})
+        const ballot=await camp.claimed()
+        assert.equal(ballot.route,votes[i])
+        assert.equal(state.players[0].vote,votes[i])
+        assert.equal(state.act,i)
+        assert.equal(camp.choices.length,i+1)
+        await camp.depart()
+        assert.equal(state.act,i+1)
       }
       await page.waitForSelector('#resultArchive')
       assert.deepEqual(state.story.choices,votes)

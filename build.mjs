@@ -40,7 +40,11 @@ export async function buildSite({outdir=join(root,'public'),commit,git=readGit}=
   const version=resolveBuildVersion({commit,git})
   const html=renderVersionHtml(await readFile(join(root,'src/index.html'),'utf8'),version)
   await mkdir(outdir,{recursive:true})
-  for(const file of ['game.css','quartermaster.css','field-card.css','sanctum.css','version.css','mark.svg'])await copyFile(join(root,'src',file),join(outdir,file))
+  for(const file of ['game.css','quartermaster.css','field-card.css','version.css','mark.svg'])await copyFile(join(root,'src',file),join(outdir,file))
+  // Keep the camp art in a single request, in the intended cascade order.
+  const campStyles=['sanctum','boon-card','awakening','engraving']
+  const campCss=await Promise.all(campStyles.map(name=>readFile(join(root,'src',name+'.css'),'utf8')))
+  await writeFile(join(outdir,'sanctum.css'),campCss.join('\n'))
   for(const name of await readdir(join(root,'media')))if(!name.startsWith('.'))await copyFile(join(root,'media',name),join(outdir,name))
   const built=await build({absWorkingDir:root,entryPoints:{game:'src/main.js'},bundle:true,minify:true,format:'esm',
     define:{__AURIC_BUILD_SHA__:JSON.stringify(version.sha)},

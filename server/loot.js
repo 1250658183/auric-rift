@@ -205,7 +205,8 @@ function risk(room,p,state,balance,act){
 export function smith(room,p,action,slot,other,mode='element'){
   const state=seats.get(p)
   // Recasts must go through marketAction's quote-and-confirm path.
-  if(room?.phase!=='forge'||!state||action==='recast')return false
+  if(room?.phase!=='forge'||!state||action==='recast'||room.paused||room.wait||!p.online||
+    !Number.isFinite(p.hp)||p.hp<=0||state.room&&!inZone(state,room))return false
   if(action==='resonance'){
     if(mode!=='element'&&mode!=='reload')return false
     action=mode
@@ -379,7 +380,9 @@ export function marketAction(room,p,m){
   const state=seats.get(p)
   if(!m||!state||!active(room)||!inZone(state,room)||room.wait||room.paused||
     !room.players.includes(p)||!p.online||!Number.isFinite(p.hp)||p.hp<=0||kitOf(p)>=MAX||
-    room.phase==='forge'&&p.choice!=null||rescueTarget(p,room.players,room.map))return false
+    rescueTarget(p,room.players,room.map))return false
+  if((m.run!==undefined&&m.run!==room.run)||(m.epoch!==undefined&&m.epoch!==room.epoch)||
+    (m.kit!==undefined&&m.kit!==p.kit)||(m.rev!==undefined&&m.rev!==state.market.rev))return false
   if(m.action==='swap')return swap(p,state,m.slot,m.other)
   if(m.action==='donate'){
     if(!isSlot(m.slot)||!room.players.some(q=>q!==p&&q.online&&seats.has(q)&&inZone(seats.get(q),room)))return false

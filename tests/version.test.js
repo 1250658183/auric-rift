@@ -33,7 +33,7 @@ function checkLabel(html,version){
 }
 
 test('release is separate from protocol and source has a visible development fallback',()=>{
-  assert.equal(RELEASE,'0.24.0')
+  assert.equal(RELEASE,'0.25.0')
   checkLabel(template,createVersion())
 })
 
@@ -117,9 +117,12 @@ for(const injected of [false,true])test(`build emits matching page/JSON and keep
     checkLabel(await readFile(join(outdir,'index.html'),'utf8'),metadata)
     assert.ok((await readFile(join(outdir,'game.js'),'utf8')).includes(metadata.sha))
     if(!injected)assert.equal(calls.length,1)
-    for(const file of ['game.css','quartermaster.css','field-card.css','sanctum.css','version.css','mark.svg']){
+    for(const file of ['game.css','quartermaster.css','field-card.css','version.css','mark.svg']){
       assert.deepEqual(await readFile(join(outdir,file)),await readFile(join(root,'src',file)))
     }
+    const campCss=await Promise.all(['sanctum','boon-card','awakening','engraving'].map(
+      name=>readFile(join(root,'src',name+'.css'),'utf8')))
+    assert.equal(await readFile(join(outdir,'sanctum.css'),'utf8'),campCss.join('\n'))
     for(const name of await readdir(join(root,'media')))if(!name.startsWith('.')){
       assert.deepEqual(await readFile(join(outdir,name)),await readFile(join(root,'media',name)))
     }

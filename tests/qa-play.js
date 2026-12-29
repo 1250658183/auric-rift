@@ -91,8 +91,10 @@ try {
         const me=s.players.find(q=>q.id===id)
         if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
         if(s.phase==='forge'&&!picked&&s.players.some(q=>q.id!==id&&q.choice!==null)){
-          picked=true;setTimeout(()=>send({type:'choice',n:me.options[1],route:1,run:s.run,epoch:s.epoch,rev:me.offerRev}),650)
+          picked=true;setTimeout(()=>send({type:'choice',stay:true,n:me.options[1],route:1,run:s.run,epoch:s.epoch,rev:me.offerRev}),650)
         }
+        if(s.phase==='forge'&&me.choice!==null&&!me.campReady)
+          send({type:'campReady',ready:true,run:s.run,epoch:s.epoch,rev:me.offerRev})
       })
       await p.waitForFunction(()=>__qa.state?.players.length===2)
     }
@@ -209,7 +211,12 @@ try {
     }
     const choice=await p.evaluate(()=>__qa.me.options[__qa.menu.chosen])
     await p.keyboard.press('Enter')
-    await p.waitForFunction(()=>!!__qa.active())
+    if(await p.evaluate(()=>__qa.menu.risk&&!__qa.menu.choosing))await p.keyboard.press('Enter')
+    await p.waitForSelector('#campReady:enabled')
+    assert.ok(await p.evaluate(choice=>__qa.state.phase==='forge'&&__qa.me.choice===choice&&
+      !__qa.me.campReady&&__qa.active()&&!__qa.controls.locked,choice))
+    await p.keyboard.press('p')
+    await p.waitForFunction(()=>__qa.state.phase==='play'&&!!__qa.active())
     const before=await p.evaluate(()=>({locked:__qa.controls.locked,gun:__qa.gun,shots:__qa.me.shots,yaw:__qa.yaw}))
     await p.mouse.move(630,275)
     await p.mouse.down()
@@ -222,7 +229,10 @@ try {
     console.log('Forge', {before,after})
     assert.equal(after.learned,1)
     assert.equal(after.gun,1)
-    if(mockLock)assert.ok(before.locked,'pointer lock retained after confirming a blessing')
+    if(mockLock){
+      if(!team)assert.ok(before.locked,'solo departure recaptures pointer lock')
+      assert.ok(after.locked,'the first shot after departure captures pointer lock')
+    }
     assert.ok(after.shots>before.shots,'first action after forge must fire without extra click')
   }
   assert.deepEqual(errors,[])

@@ -267,6 +267,8 @@ window.inspectParty=()=>{
     if(!app.menu.nextStep)app.menu.highlight(app.me.options.indexOf(preferred(app.me)))
     document.querySelector('[data-route="1"]')?.click()
     document.querySelector('#pick')?.click()
+  }else if(s.phase==='forge'&&app.me.choice!==null&&!app.me.campReady&&app.active()){
+    document.querySelector('#campNav:not([hidden]) #campReady:not([hidden]):enabled')?.click()
   }
   return {state:s.phase,ready:s.wait,peers:s.players.length,zone:s.zone,time:s.time,group:s.group,
     fps:app.view?.post.fps??0,revives:s.revives,sky:s.mobs.some(e=>e.phase==='wind'&&e.action==='eclipse'),
@@ -296,7 +298,11 @@ function connect(code,i){
     const me=q.me=s.players.find(p=>p.id===q.id)
     q.s=s
     if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
-    if(s.phase==='forge'&&me.choice===null)send({type:'choice',run:s.run,epoch:s.epoch,rev:me.offerRev,route:1,n:preferred(me)})
+    if(s.phase==='forge'&&!s.wait&&!s.paused){
+      const draft={run:s.run,epoch:s.epoch,rev:me.offerRev}
+      if(me.choice===null)send({type:'choice',...draft,stay:true,route:1,n:preferred(me)??-1})
+      else if(!me.campReady)send({type:'campReady',...draft,ready:true})
+    }
   })
 }
 function drive(){
@@ -312,6 +318,11 @@ function drive(){
 let timer
 try{
   const p=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,recordVideo:process.env.RECORD?{dir:out,size:{width,height}}:undefined})
+  const camps=[]
+  p.on('websocket',ws=>ws.on('framesent',({payload})=>{
+    const m=JSON.parse(payload)
+    if(m.type==='choice'||m.type==='campReady')camps.push(m)
+  }))
   if(process.env.COMBAT_VIDEO){
     writeFileSync(out+'/combat.webm','')
     await p.exposeFunction('saveChunk',data=>appendFileSync(out+'/combat.webm',Buffer.from(data,'base64')))
@@ -445,6 +456,15 @@ try{
   }else{
     if(result)await p.screenshot({path:out+'/end.jpg',quality:92})
     assert.equal(result?.state,'won')
+    // Four field camps and three guardian camps. Never pass by waiting for
+    // the shared countdown or by falling back to the old auto-ready packet.
+    assert.equal(camps.length,14)
+    for(let i=0;i<camps.length;i+=2){
+      const {type,run,epoch,rev,stay}=camps[i]
+      assert.equal(type,'choice')
+      assert.equal(stay,true)
+      assert.deepEqual(camps[i+1],{type:'campReady',run,epoch,rev,ready:true})
+    }
     assert.equal(Object.keys(summary).length,8)
     assert.ok(result.damage.every(n=>n>0))
     assert.equal(result.weapons.toString(2).split('1').length-1,3)

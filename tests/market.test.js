@@ -99,9 +99,14 @@ test('shop transactions are atomic, capped, confirmed, paid once and revalidated
   for(const key of ['paused','wait']){
     room[key]=true;reject(room,p,()=>buy(unused,{slot:0}));room[key]=false
   }
-  p.choice=1;reject(room,p,()=>buy(unused,{slot:0}));p.choice=null
-  room.act++;reject(room,p,()=>buy(unused,{slot:0}))
-  beginLootZone(room,p);reject(room,p,()=>buy(unused,{slot:0}))
+  room.choose(p,p.options[0])
+  assert.equal(p.campReady,true)
+  assert.equal(buy(unused,{slot:0}),true)
+  reject(room,p,()=>buy(unused,{slot:0}))
+  const stale=shop().items[2]
+  assert.equal(stale.sold,false)
+  room.act++;reject(room,p,()=>buy(stale,{confirm:true}))
+  beginLootZone(room,p);reject(room,p,()=>buy(stale,{confirm:true}))
 })
 
 test('recast quotes show an exact alternate, support keeping the old, survive refresh and follow swapped slot',()=>{

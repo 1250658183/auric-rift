@@ -34,6 +34,9 @@ import {openExpedition,useExpedition,stepExpedition,expeditionEvent,expeditionSt
 
 import {startStory,election,storyWave,storySpawn,rescue,checkClock,storyKill} from './chronicle.js'
 
+// A late arrival gets their own draft. Copy the guide's pre-camp build
+// so rewards already taken in this camp cannot be collected a second time.
+const campBuilds=new WeakMap()
 const boss='titan'
 const canDraft=(p,i)=>Number.isInteger(i)&&i>=0&&!!boons[i]&&
   (p.mods[i]??0)<boons[i].max&&draftable(p,i)
@@ -77,7 +80,7 @@ export class Run{
     p.forks={}
     resetTrades(p)
     Object.assign(p,{hp:0,sh:0,rank:0,gun:this.hiveTrial?0:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
-      casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
+      casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,campReady:false,ack:0,stress:0,signalAt:0,
       runes:0,blueprints:[],etch:null,rerolls:2,offerRev:0,bursts:0,arcHits:0,series:0,focusId:0,focusUntil:0})
     initKit(p,p.startingKit)
     p.tuning=p.startingTuning;resetDisciplines(p)
@@ -98,7 +101,8 @@ export class Run{
       const guide=peers.find(b=>b.online&&b.hp&&!b.air)||
         peers.find(b=>b.online&&b.hp)||peers.find(b=>b.online)||peers[0]
       if(guide){
-        p.mods=guide.mods.map((n,i)=>boons[i].hero===undefined||boons[i].hero===p.hero?n:0);p.runes=guide.runes
+        const build=this.phase==='forge'?campBuilds.get(guide)??guide:guide
+        p.mods=build.mods.map((n,i)=>boons[i].hero===undefined||boons[i].hero===p.hero?n:0);p.runes=build.runes
         place(p,this.map,p.slot);p.inv=4
         this.arrive(p,guide)
       }
@@ -152,7 +156,7 @@ export class Run{
     const b=this.map.bridge
     this.drops.push({kind:'spring',x:b.x,z:(b.lo+b.hi)/2,y:b.y,id:this.uid(),life:3600})
     for(const p of this.players){
-      place(p,this.map,p.slot);p.choice=null;p.vote=null;p.options=[];p.blueprints=[];p.etch=null
+      place(p,this.map,p.slot);p.choice=null;p.campReady=false;p.vote=null;p.options=[];p.blueprints=[];p.etch=null
       p.prime=false;beginLootZone(this,p);resetDisciplines(p,true)
     }
     this.wave(0)
@@ -471,7 +475,8 @@ export class Run{
         const left=[i,i+1].filter(n=>!(p.runes&1<<n))
         return left[Math.floor(this.rand()*left.length)]??-1
       }):[]
-      p.choice=null;p.vote=null
+      p.choice=null;p.vote=null;p.campReady=false
+      campBuilds.set(p,{mods:p.mods.slice(),runes:p.runes})
     }
     const pool=boons.map((b,i)=>i).filter(i=>canDraft(p,i))
     const common=pool.filter(i=>boons[i].kind==='boon'||boons[i].kind==='relic')
@@ -542,23 +547,33 @@ export class Run{
     for(const p of this.players)p.ultTarget=p.ultWind=0
     this.projectiles=[];this.weaponEffects=[];this.danger=[];this.signals=[]
   }
-  choose(p,n,v,etch,skip=false,hive,fork){
-    if(this.phase!=='forge'||p.choice!==null)return
+  canUseCamp(p){
+    return this.phase==='forge'&&!this.paused&&!this.wait&&this.players.includes(p)&&
+      p.online&&Number.isFinite(p.hp)&&p.hp>0
+  }
+  setCampReady(p,ready){
+    if(!this.canUseCamp(p)||p.choice===null||typeof ready!=='boolean'||p.campReady===ready)return false
+    p.campReady=ready;this.dirty=true
+    return true
+  }
+  choose(p,n,v,etch,skip=false,hive,fork,stay=false){
+    if(!this.canUseCamp(p)||p.choice!==null||typeof stay!=='boolean')return
     // A stale inventory must not spend a choice, grant skip coins, or
     // silently apply the selection to a different weapon in that slot.
     if(fork!==undefined){
-      if(this.hiveTrial||!p.online||!p.hp||this.wait||this.paused||!this.players.includes(p)||
-        !fork||typeof fork!=='object'||Array.isArray(fork)||fork.kit!==p.kit||
+      if(this.hiveTrial||!fork||typeof fork!=='object'||Array.isArray(fork)||fork.kit!==p.kit||
         !Number.isInteger(fork.gun)||!p.loadout.includes(fork.gun)||
         (fork.id!=='stock'&&!branch(fork.gun,fork.id)))return
     }
     if(n===-2&&skip===true){
-      if(!p.options.length||!p.online||!this.players.includes(p)||!p.hp||this.paused||this.wait)return
+      if(!p.options.length)return
       grantCoins(p,skipCoins)
     }else if(n===-1){if(p.options.length)return}
-    else if(!p.options.includes(n)||!canDraft(p,n))return
+    // Commit before trading opens. A later purchase or gift cannot take
+    // the last rank away, and sharing this reward must survive departure.
+    else if(!p.options.includes(n)||!canDraft(p,n)||!acceptBoon(p,n))return
     if(this.hiveTrial&&this.act===0&&!this.cleared&&this.group===2&&
-      (hive==='wire'||hive==='drill')&&p.online&&p.hp&&!this.wait&&!this.paused&&this.players.includes(p))p.hive=hive
+      (hive==='wire'||hive==='drill'))p.hive=hive
     if(fork!==undefined){
       const {gun,id}=fork
       // Copy on write. Snapshots already in flight retain their old state.
@@ -567,8 +582,10 @@ export class Run{
       else p.forks[gun]=id
       if(gun===12)p.hive=p.forks[12]
     }
-    p.choice=n;p.vote=v===2?2:1
+    p.choice=n;p.vote=v===2?2:1;p.campReady=!stay
     p.etch=this.validRune(p,etch)
+    if(p.etch!==null)p.runes|=1<<p.etch
+    this.dirty=true
   }
   validRune(p,wanted){
     if(!this.cleared)return null
@@ -580,13 +597,16 @@ export class Run{
   advance(){
     for(const p of this.players){
       delete p.stations
-      // A timeout can grant a safe boon but never signs a pact.
-      const n=p.choice??p.options.find(i=>boons[i]?.kind==='boon'&&canDraft(p,i))
-      if(p.options.includes(n)&&canDraft(p,n))acceptBoon(p,n)
-      const entry=this.validRune(p,p.etch)
-      if(entry!==null)p.runes|=1<<entry
+      campBuilds.delete(p)
+      // Only unclaimed drafts get a safe fallback. No pact on timeout.
+      if(p.choice===null){
+        const n=p.options.find(i=>boons[i]?.kind==='boon'&&canDraft(p,i))
+        if(n!==undefined)acceptBoon(p,n)
+        const entry=this.validRune(p,p.etch)
+        if(entry!==null)p.runes|=1<<entry
+      }
       p.etch=null;p.blueprints=[]
-      p.options=[];p.choice=null
+      p.options=[];p.choice=null;p.campReady=false
       p.reload=0;p.ammo=p.ammo.map((_,j)=>cap(p,j));p.backgroundReload=[0,0,0];p.backgroundSpan=[0,0,0]
       p.inv=2;p.hp=Math.min(lifeMax(p),p.hp+22);p.skill=0
     }
@@ -607,9 +627,9 @@ export class Run{
   step(inputs){
     if(!this.online.length||this.paused)return
     if(this.phase==='forge'){
-      for(const p of this.online)campMove(p,p.choice===null?inputs.get(p.id):null,this.map)
+      for(const p of this.online)campMove(p,inputs.get(p.id),this.map)
       if(!this.solo)this.left-=DT
-      if(this.left<=0||this.online.every(p=>p.choice!==null))this.advance()
+      if(this.left<=0||this.online.every(p=>p.choice!==null&&p.campReady))this.advance()
       return
     }
     if(this.phase!=='play')return
@@ -756,7 +776,7 @@ export class Run{
 }
 const riderFields=('x y z vx vy vz yaw pitch air wallKick stations flight glide padCD buffer coyote land dash boost dashMode dx dz '+
   'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
-  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive forks loadout kit ammo rank mods runes choice vote options blueprints etch rerolls offerRev ack '+
+  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive forks loadout kit ammo rank mods runes choice campReady vote options blueprints etch rerolls offerRev ack '+
   'ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
 function publicPlayer(p,compact){
   const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}

@@ -17,7 +17,7 @@ export class Controls{
     addEventListener('contextmenu',e=>e.preventDefault())
     const interrupt=()=>{
       this.reset()
-      if(game.active()&&game.state.solo)game.pause()
+      if(game.active()&&game.state.solo&&game.state.phase!=='forge')game.pause()
     }
     addEventListener('blur',interrupt)
     addEventListener('pagehide',interrupt)
@@ -31,10 +31,10 @@ export class Controls{
       if(this.locked){
         this.failed=false;this.capture=true
         const m=game.menu
-        if(m.mode&&!['loading','ready'].includes(m.mode)&&!(m.mode==='forge'&&m.choosing))this.release()
+        if(m.mode&&!['loading','ready'].includes(m.mode))this.release()
       }else if(this.capture){
         this.capture=false
-        if(game.active())game.pause()
+        if(game.active()&&game.state.phase!=='forge')game.pause()
       }
     })
     document.addEventListener('pointerlockerror',()=>this.failed=true)
@@ -54,7 +54,7 @@ export class Controls{
     document.addEventListener('mousedown',e=>{
       if(touch||!game.active()||e.target.closest('button,#panel'))return
       if(e.button===1){e.preventDefault();this.mark();return}
-      if(!this.failed&&!this.locked)this.lock()
+      if(!this.failed&&!this.locked&&game.state.phase!=='forge')this.lock()
       if(e.button===0)this.tap.fire=this.held.fire=true
       if(e.button===2){
         if(!this.adsDown)this.held.ads=game.opts.adsMode==='toggle'?!this.held.ads:true
@@ -188,6 +188,7 @@ export class Controls{
       return
     }
     if(!g.active())return
+    if(e.code==='KeyP'&&g.state.phase==='forge'){e.preventDefault();g.menu.readyCamp();return}
     if(e.code==='KeyE'&&g.interactLoot()){e.preventDefault();return}
     if(e.code==='KeyG'&&g.interactLoot('salvage')||e.code==='KeyQ'&&g.interactLoot('share')){e.preventDefault();return}
     const station=e.code==='KeyB'?'spoils':g.state?.phase==='forge'&&({KeyH:'blessing',KeyJ:'peddler',KeyK:'smithy'})[e.code]
@@ -204,6 +205,13 @@ export class Controls{
     const {held:h,tap:t,game:g}=this
     const c={n,yaw:this.yaw,pitch:this.pitch,gun:g.gun,
       f:clamp((h.KeyW?1:0)-(h.KeyS?1:0)-this.y,-1,1),r:clamp((h.KeyD?1:0)-(h.KeyA?1:0)+this.x,-1,1)}
+    // A drag in camp turns the camera. Never queue combat buttons on
+    // that command, even if the next packet arrives just after departure.
+    if(g.state?.phase==='forge'){
+      if(t.jump)c.jump=true
+      this.tap={}
+      return c
+    }
     if(h.fire||t.fire){c.fire=true;c.held=!!h.fire&&!t.fire}
     if(h.ads)c.ads=true
     if(h.KeyE||h.use)c.use=true

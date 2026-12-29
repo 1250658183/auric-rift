@@ -27,7 +27,7 @@ function setup(Device=Desktop,solo=false){
   doc.querySelector=()=>stick
   play.setPointerCapture=()=>{}
   const game={
-    yaw:0,pitch:0,gun:0,opts:{sensitivity:100,fov:74},state:{solo},view:{aimTick:8},
+    yaw:0,pitch:0,gun:0,opts:{sensitivity:100,fov:74},state:{solo,phase:'play'},view:{aimTick:8},
     menu:{mode:''},pauses:0,active(){return !this.menu.mode},interactLoot(){return false},
     pause(){this.pauses++;this.menu.mode='pause';controls.release()}
   }
@@ -52,6 +52,29 @@ test('hidden document without blur clears keys, pending actions and the map; onl
     assert.equal(controls.command(2).f,1)
     win.emit('blur')
     assert.equal(controls.command(3).f,0)
+  }
+})
+
+test('camp stays interactive on focus loss and unlock, and never queues combat actions',()=>{
+  for(const solo of [false,true]){
+    const {win,doc,controls,game}=setup(Desktop,solo)
+    game.state.phase='forge'
+    let toggles=0
+    game.menu.readyCamp=()=>{toggles++}
+    win.emit('keydown',{code:'KeyP'})
+    win.emit('keydown',{code:'KeyP',repeat:true})
+    assert.equal(toggles,1)
+    doc.emit('mousedown',{button:0})
+    assert.equal(controls.failed,undefined)
+    doc.emit('mousemove',{buttons:1,movementX:10,movementY:0})
+    assert.ok(game.yaw>0)
+    for(const code of ['KeyW','KeyF','Space','KeyV','KeyE'])win.emit('keydown',{code})
+    assert.deepEqual(controls.command(1),{...idle,f:1,jump:true,yaw:game.yaw})
+    doc.pointerLockElement={};doc.emit('pointerlockchange')
+    doc.pointerLockElement=null;doc.emit('pointerlockchange')
+    win.emit('blur')
+    assert.equal(game.pauses,0)
+    assert.deepEqual(controls.command(2),{...idle,n:2,yaw:game.yaw})
   }
 })
 

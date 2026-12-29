@@ -51,7 +51,7 @@ export function dropRelic(room,p,e){
     room.relicGroup=room.group
 }
 const allowed=(room,p)=>room.players.includes(p)&&p.online&&Number.isFinite(p.hp)&&p.hp>0&&
-  !room.paused&&!room.wait&&(room.phase==='play'||room.phase==='forge'&&p.choice===null)
+  !room.paused&&!room.wait&&(room.phase==='play'||room.phase==='forge')
 export function claimBook(room,p,id,n,confirm){
   if(!allowed(room,p)||!Number.isSafeInteger(id)||!draftable(p,n))return false
   const d=room.drops.find(f=>f.kind==='relic'&&f.id===id&&f.boon===n&&f.life>0)

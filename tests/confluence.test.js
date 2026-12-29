@@ -52,8 +52,8 @@ test('first real kill creates one preview per wave without silently healing or c
   }
 })
 
-test('ground books respect seat, expiry, vertical support, cover, rescue, cap and draft commitment',()=>{
-  for(const mode of ['distance','elevation','expiry','wall','offline','down','rescue','other','cap','committed','waiting','paused']){
+test('ground books respect seat, expiry, vertical support, cover, rescue, cap and pause',()=>{
+  for(const mode of ['distance','elevation','expiry','wall','offline','down','rescue','other','cap','waiting','paused']){
     const {r,p,q,scroll}=arena(2),d=scroll(build.hawkeye,1.5)
     let seat=p
     if(mode==='distance')p.z=5
@@ -65,13 +65,32 @@ test('ground books respect seat, expiry, vertical support, cover, rescue, cap an
     if(mode==='rescue')q.hp=0
     if(mode==='other')seat={...p}
     if(mode==='cap')p.mods[d.boon]=1
-    if(mode==='committed'){r.forge(false);p.choice=p.options[0]}
     if(mode==='waiting')r.wait=true
     if(mode==='paused')r.paused=true
     const before=structuredClone(p)
     assert.equal(r.claimRelic(seat,d.id,d.boon,true),false,mode)
     assert.deepEqual(p,before);assert.ok(r.drops.includes(d))
   }
+})
+
+test('claimed and ready seats can trade books without restoring a donated draft on departure',()=>{
+  const {r,p,q,scroll}=arena(2)
+  r.forge(false)
+  const n=p.options[0]
+  r.choose(p,n)
+  assert.ok(p.campReady&&p.mods[n]===1)
+  const d=scroll(build.hawkeye)
+  assert.ok(r.claimRelic(p,d.id,d.boon,true))
+  assert.ok(r.shareRelic(p,n,1))
+  const gift=r.drops.find(item=>item.donor===p.id)
+  assert.ok(r.claimRelic(q,gift.id,n,false))
+  assert.equal(r.shareRelic(q,n,1),false)
+  r.choose(q,-2,1,undefined,true)
+  r.step(new Map())
+  assert.equal(r.phase,'play')
+  assert.equal(p.mods[n],0)
+  assert.equal(q.mods[n],1)
+  assert.equal(p.mods[d.boon],1)
 })
 
 test('mid-camp ground choice repairs just the exhausted card and clamps magazine and shield immediately',()=>{

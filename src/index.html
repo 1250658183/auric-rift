@@ -41,7 +41,7 @@
   <footer>
     <div id="status"><i data-ico="net"></i><span id="net">连接中</span><b id="latency"></b></div>
     <div class="version-row">
-      <!-- auric-version --><small id="build-version" title="构建版本 development" data-release="0.24.0" data-sha="development">v0.24.0 · 本地开发</small><!-- /auric-version -->
+      <!-- auric-version --><small id="build-version" title="构建版本 development" data-release="0.25.0" data-sha="development">v0.25.0 · 本地开发</small><!-- /auric-version -->
       <button id="version-action" type="button" aria-live="polite" disabled>正在核对</button>
     </div>
     <div class="footLinks">
@@ -57,11 +57,12 @@
   <canvas id="overlay"></canvas>
   <div id="hud">
     <nav id="campNav" aria-label="营地" hidden>
-      <span id="campClock"></span>
-      <button data-camp="blessing"><kbd>H</kbd>圣匣</button>
+      <span id="campClock"><span id="campTime"></span><span id="campWallet"></span></span>
+      <button data-camp="blessing"><kbd>H</kbd><span id="campChest">圣匣</span></button>
       <button data-camp="peddler"><kbd>J</kbd>行商</button>
       <button data-camp="smithy"><kbd>K</kbd>工匠</button>
       <button data-camp="spoils"><kbd>B</kbd>背包</button>
+      <button id="campReady" hidden><kbd>P</kbd><span id="campAction"></span></button>
     </nav>
     <button id="pack" data-camp="spoils" aria-label="背包">背包</button>
     <div id="mission"><div id="location"></div><div id="objective"></div><div id="storyGoal"></div><div id="reviveCount"></div>

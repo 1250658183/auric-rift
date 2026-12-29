@@ -10,6 +10,7 @@ import {join} from 'node:path'
 import {chromium} from 'playwright-core'
 import {buildSite} from '../build.mjs'
 import {Run} from '../server/run.js'
+import {watchCamp} from './camp-transition.js'
 import {giveOffers,claimOffer} from '../server/loot.js'
 
 if(process.argv[2]==='fixture'){
@@ -77,17 +78,10 @@ if(process.argv[2]==='fixture'){
   async function run(touch,branch){
     const page=await open(touch?844:1440,touch?390:900,touch)
     const press=selector=>touch?page.tap(selector):page.click(selector)
-    const trial=!!branch,name=branch||'standard',choices=[]
+    const trial=!!branch,name=branch||'standard'
     let state,initial
-    page.on('websocket',ws=>{
-      ws.on('framereceived',({payload})=>{
-        const m=JSON.parse(payload)
-        if(m.type==='state'){state=m;if(m.phase==='play')initial??=m.players[0]}
-      })
-      ws.on('framesent',({payload})=>{
-        const m=JSON.parse(payload)
-        if(m.type==='choice')choices.push(m)
-      })
+    const {choices,claimed,depart}=watchCamp(page,touch,m=>{
+      if(m.type==='state'){state=m;if(m.phase==='play')initial??=m.players[0]}
     })
     try{
       await page.goto(base+(trial&&!touch?'?trial=hive':''))
@@ -147,7 +141,9 @@ if(process.argv[2]==='fixture'){
         await press('#pick')
         if(await page.locator('#pick').filter({hasText:'再次确认'}).count())await press('#pick')
       }
-      await page.waitForSelector('#campNav',{state:'hidden'})
+      await claimed()
+      assert.equal(state.players[0].hive,branch==='swarm'?undefined:branch)
+      await depart()
       assert.equal(state.phase,'play')
       assert.equal(choices.length,1)
       assert.equal(choices[0].hive,branch)

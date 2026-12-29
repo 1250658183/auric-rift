@@ -30,7 +30,7 @@ export const extraBoons=[
   {name:'崩甲',category:'破防',kind:'boon',info:`每层使对护盾或护甲层的伤害提高 ${pct(t.sunderPerRank)}%。`,max:3},
   {name:'碎镜过载',category:'双刃遗物',kind:'relic',info:`护盾上限降至原来的 ${pct(t.overdriveShield)}%，伤害提高 ${pct(t.overdriveDamage-1)}%。失盾后直击引发近身反电，冷却 2 秒。`,max:1},
   {name:'震膛',category:'双刃遗物',kind:'relic',info:`换弹耗时增加 ${pct(t.shockReloadTime-1)}%；手动或空仓自动换弹未被打断并完成时释放冲击波。`,max:1},
-  {name:'轻骨',category:'双刃遗物',kind:'relic',info:`生命上限降至原来的 ${pct(t.lightframeLife)}%，战术技能冷却缩短 ${pct(1-t.lightframeSkill)}%。冲刺时击碎最近的飞弹。`,max:1},
+  {name:'轻骨',category:'双刃遗物',kind:'relic',info:`生命上限降至原来的 ${pct(t.lightframeLife)}%，F 职业技能冷却缩短 ${pct(1-t.lightframeSkill)}%。冲刺时击碎最近的飞弹。`,max:1},
   {name:'贯天雷',category:'岚隼觉醒',kind:'awakening',info:'F 贯穿雷束：一阶最多命中 4 名敌人，不再直接填满弹匣；二阶最多 5 名，对 G 标定目标增伤 30%；三阶最多 6 名，命中后自身 G 冷却减少 3 秒并补充当前弹匣 30%。三阶保留二阶增伤。',max:3,hero:0},
   {name:'联弧供弹',category:'岚隼觉醒',kind:'awakening',info:'F 一阶填满自己与近处可见队友的所有弹匣，并从每位受益者位置放出电弧，每个敌人至多中一次；二阶每位受益者额外回复 12 护盾；三阶再使每位受益者 G 冷却减少 3 秒。',max:3,hero:0},
   {name:'守誓壁垒',category:'赤垒觉醒',kind:'awakening',info:'F 不再攻击，保护自己与近处可见队友：一阶每位受益者回复 26 生命、66 护盾并免伤 0.9 秒；二阶改为回复 36 生命、80 护盾并免伤 1.2 秒；三阶再使受益者 G 冷却减少 4 秒并补充当前弹匣 25%。',max:3,hero:1},
@@ -46,7 +46,7 @@ export const extraBoons=[
   {name:'破幕契约',category:'双刃遗物',kind:'relic',info:`对护盾或护甲层的破防倍率再乘 ${t.breakerLayer}；对完全裸露敌人的伤害降至原来的 ${pct(t.breakerBare)}%。枪击破层时汲取 10 护盾。`,max:1},
   {name:'复膛契约',category:'双刃遗物',kind:'relic',info:`手动或后台换弹真实完成时回复 ${t.recoveryShield} 护盾，每个模拟步至多一次；换弹耗时增加 ${pct(t.recoveryLoad-1)}%。外部补满、切枪取消与技能取消不触发。`,max:1},
   {name:'动量契约',category:'双刃遗物',kind:'relic',info:`合法 Shift 冲刺时补充当前弹匣 ${pct(t.momentumAmmo)}%，F 或脚本位移不触发；冲刺冷却增加 ${pct(t.momentumDash-1)}%。冲刺时从起点射出一枚追风箭。`,max:1},
-  {name:'节拍契约',category:'双刃遗物',kind:'relic',info:`G 战术技冷却缩短 ${pct(1-t.tempoTactic)}%；F 终极技冷却增加 ${pct(t.tempoSkill-1)}%。`,max:1},
+  {name:'节拍契约',category:'双刃遗物',kind:'relic',info:`G 战术技冷却缩短 ${pct(1-t.tempoTactic)}%；F 职业技能冷却增加 ${pct(t.tempoSkill-1)}%。`,max:1},
   {name:'蓄能契约',category:'双刃遗物',kind:'relic',info:`真实直接伤害获得的终极充能提高 ${pct(t.capacitorCharge-1)}%；G 战术技冷却增加 ${pct(t.capacitorTactic-1)}%。`,max:1}
 ]
 

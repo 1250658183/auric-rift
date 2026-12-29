@@ -1,5 +1,41 @@
 # 《鎏沙裂境》验证记录
 
+## 2026 年 12 月 29 日 · 0.25.0 营地整备
+
+基于 `9fe101b`，协议 32。[反馈与交互约定](docs/qoder-rsi/camp.md) · [真人试玩单](docs/qoder-rsi/playtest.md)
+
+- **构建与规则**　启用 GPU 的全量回归 1,431 项通过，零跳过。四位首领和外圈站桩压力测试通过。营地规则专项覆盖 3,700 帧单人留营、收费刷新、重复领取、重连、重放旧就绪、补位继承、分享及购买同一张满阶卡的先后顺序。
+- **双人真实通信**　回环服务完成两次连续休整。首营实测走动、禁火、工匠、商店、取消准备、重连及全员主动出发。首领营拒绝上次营地的旧消息，倒计时自然结束后进入下一区，选择和铭刻只兑现一次。
+- **双浏览器交互**　1280 × 800 键鼠和 844 × 390 模拟触屏进入同一房间，用真实按钮、键盘与摇杆操作。选卡后双方均能观察到位移，准备后仍可向工匠和行商连续购买两级升级。验证取消准备、背包、提前出发。另一次两端各开一个摊位等待 60 秒，自动关闭面板继续战斗，核对余额和层数。该脚本用独立子进程缩短前两场战斗并发放测试铸币。
+- **画面与操作**　首轮抓到页脚遮住铭刻、关闭键越界和就绪提示盖住商店说明。修正后复核三选一、双刃二次确认、重抽、铭刻、领取后再淬炼和路线投票。工匠从 320 × 610 至 1440 × 900 五档界面实点两种共鸣并检查扣费与替换。键鼠失焦、触屏取消和出营首发射击另测，指针锁成功路径使用模拟 API。
+- **完整远征**　两组四席 WebSocket 自动远征完成四区、七营、胜利和高难重开，覆盖武器改造、猎钟、星砂和剧情。另一组极致画质无头浏览器与三名自动队友共 367.5 秒战斗时间，通关且无页面错误。主视角七次分别发出领取与就绪消息，均未依赖倒计时出发。开发构建首屏 JavaScript 压缩后 54,858 字节，发布包另按提交号核验。
+
+以上为自动化验收。触屏为 Chromium 模拟，不代表物理手机散热、弱网和不同用户对文案的理解。请在复测时记录版本和七位编号。
+
+```sh
+npm run build
+CINEMA_GPU_TEST=1 node --test --test-concurrency=2 tests/*.test.js
+node tests/pressure.js
+node tests/camp-freedom.js
+node tests/camp-return-browser.js
+CAMP_TIMEOUT=1 node tests/camp-return-browser.js
+node tests/quartermaster-browser.js
+node tests/forge-forks-layout.js
+node tests/forge-forks-browser.js
+node tests/hive-trial-browser.js
+for touch in 0 1; do
+  TOUCH=$touch node tests/camp-browser.js
+  TOUCH=$touch node tests/chronicle-browser.js
+done
+# 启动独立回环服务后另行执行。指针锁和完整远征按需指定 Chrome。
+export PORT=18430 GAME_URL=http://127.0.0.1:18430/rift/
+node tests/qa-play.js --mock-lock
+node tests/qa-play.js --mock-lock --partner
+HUNT=both STAR_CACHE=1 FORKS=1 FULL=1 node tests/online.js
+CHRONICLES=1 FORKS=1 FULL=1 node tests/online.js
+PARTY=4 QUALITY=ultra COLD=1 node tests/tour.js
+```
+
 ## 2026 年 12 月 29 日 · 0.24.0
 
 与 `d693750` 对照。协议 31，精英蓄力快照兼容性增加可选的落点坐标。真人复测可用 [试玩单](docs/qoder-rsi/playtest.md)。以下仅为自动化与回环证据。

@@ -95,7 +95,7 @@ class Game{
   }
   get map(){return this.menu.panels.maps[this.state.zone]}
   get host(){return this.id===this.state?.host}
-  active(){return this.online&&!this.busy&&!this.graphicsLost&&(this.state?.phase==='play'||this.state?.phase==='forge'&&this.me?.choice===null)&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
+  active(){return this.online&&!this.busy&&!this.graphicsLost&&(this.state?.phase==='play'||this.state?.phase==='forge')&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
   save(){store(storageKey,{...this.opts,map:false});this.audio.sync()}
   interactLoot(action='take'){
     if(!this.active()||!this.me.hp||rescueTarget(this.me,this.state.players,this.map))return false
@@ -324,18 +324,17 @@ class Game{
     }
     show('home',false);show('play')
     const camp=s.phase==='forge'
-    show('campNav',camp&&incoming.choice===null)
+    show('campNav',camp)
     if(camp){
-      txt('campClock',(s.solo?'休整':s.left+' 秒')+'　◆ '+(this.inventory?.coins??0))
       if(old?.phase!=='forge'){
-        this.menu.hide();this.controls.reset();this.pending=[];this.unsent=[];this.predicted.clear()
+        this.menu.hide();this.controls.release();this.pending=[];this.unsent=[];this.predicted.clear()
         this.stride.x=this.stride.y=this.stride.z=0
         this.clock=DT/2;this.yaw=incoming.yaw;this.pitch=incoming.pitch;this.gun=incoming.gun
         if(!old||old.zone!==s.zone||view.zone!==s.zone)view.reset(s.zone)
         this.audio.sync(true)
-        announce(s.cleared?'首领击破':'据点肃清','营地已展开 · 靠近圣匣选择祝福',1700)
+        if(incoming.choice===null)announce(s.cleared?'首领击破':'据点肃清','营地已展开 · 靠近圣匣选择祝福',1700)
       }
-      if(incoming.choice!==null||this.menu.mode==='forge')this.menu.forge()
+      this.menu.camp(old?.phase==='forge'?previous:null)
     }else if(s.phase!=='play'){
       this.pending=[];this.unsent=[];this.audio.sync(false)
       if(old?.phase==='play')show('toast',false)

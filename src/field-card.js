@@ -54,7 +54,7 @@ function scrollInfo(p,item,warning){
 function synced(game){
   const s=game.state,p=game.me,inv=game.inventory
   return s&&inv&&p?.hp>0&&p.online&&game.online&&!game.menu?.mode&&!game.opts?.map&&
-    (s.phase==='play'||s.phase==='forge'&&p.choice==null)&&!s.wait&&!s.paused&&
+    (s.phase==='play'||s.phase==='forge')&&!s.wait&&!s.paused&&
     inv?.run===s.run&&inv.epoch===s.epoch&&inv.kit===p.kit&&maps[s.zone]&&
     !rescueTarget(p,s.players,maps[s.zone])
 }

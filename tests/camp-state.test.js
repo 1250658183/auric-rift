@@ -1,0 +1,209 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+import {Run} from '../server/run.js'
+import {claimOffer,giveOffers,grantCoins,lootRevision,lootState,marketAction,smith} from '../server/loot.js'
+import {enqueue} from '../server/inputs.js'
+import {skipCoins} from '../shared/buildcraft.js'
+import {isSlot} from '../shared/loot.js'
+import {boons,cancelTrigger,clamp,dist,DT,PROTOCOL} from '../shared/rules.js'
+
+// Run the gateway's real message and attachment paths offline. No listeners,
+// time acceleration, altered simulation rules or special server messages.
+const main=readFileSync(new URL('../server/main.js',import.meta.url),'utf8')
+const handler=main.slice(main.indexOf('function elect(r){'),main.indexOf('\nfunction readyRoom(r){'))
+function camp(count=2,cleared=false){
+  const r=new Run('CAMP',count===1,439)
+  for(let i=0;i<count;i++)r.join('p'+i,0)
+  r.start();r.epoch=4;r.group=2;r.forge(cleared)
+  const [p,q]=r.players,seats=new Map()
+  r.seats=new Set()
+  const {attach,receive}=runInNewContext(handler+'\n({attach,receive})',{
+    cancelTrigger,PROTOCOL,seats,marketAction,claimOffer,smith,isSlot,enqueue,
+    number:(n,b=1)=>Number.isFinite(n)?clamp(n,-b,b):0,send(){},fail(){assert.fail('seat lost')}
+  })
+  const seat={p,r,token:'local',pending:[]}
+  seats.set(seat.token,seat);r.seats.add(seat)
+  let ws={}
+  attach(ws,seat)
+  const message=(type,fields)=>({type,epoch:r.epoch,run:r.run,...fields})
+  const draft=(fields={})=>message('choice',{rev:p.offerRev,n:p.options[0],stay:true,...fields})
+  const ready=value=>message('campReady',{rev:p.offerRev,ready:value})
+  function send(m){receive(ws,m)}
+  function resume(){
+    ws.s=null;seat.ws=null;p.online=false
+    ws={}
+    send({type:'resume',code:r.code,token:seat.token,version:PROTOCOL})
+    assert.equal(ws.s,seat)
+  }
+  const order=(type,fields)=>message(type,{kit:p.kit,...fields})
+  return {r,p,q,seat,send,resume,draft,ready,order}
+}
+
+test('a solo awakening is immediate, keeps movement enabled and is not granted again after waiting',()=>{
+  const {r,p,seat,draft,ready,send,order}=camp(1)
+  const n=p.options.find(i=>boons[i].kind==='awakening')
+  assert.ok(Number.isInteger(n))
+  send(ready(true))
+  assert.equal(p.campReady,false)
+  send(draft({n,stay:'true'}))
+  assert.equal(p.choice,null)
+  const start={x:p.x,z:p.z},choice=draft({n})
+  send(choice)
+  assert.equal(p.mods[n],1)
+  assert.equal(p.campReady,false)
+  send(order('commands',{cmd:[{n:1,f:1,yaw:0}]}))
+  r.step(new Map([[p.id,seat.pending.shift()]]))
+  assert.equal(p.ack,1)
+  assert.ok(dist(start,p)>.01)
+  for(let i=0;i<3700;i++)r.step(new Map())
+  assert.equal(r.phase,'forge')
+  assert.equal(r.left,60)
+  send(choice);send(draft({n:-2,skip:true}));send({...choice,type:'reroll'})
+  assert.equal(p.mods[n],1)
+  assert.equal(p.rerolls,2)
+  assert.equal(p.coins,0)
+  send(ready(true));r.step(new Map())
+  assert.equal(r.phase,'play')
+  assert.equal(p.mods[n],1)
+  assert.equal(p.campReady,false)
+})
+
+test('readiness belongs to one claimed draft, is reversible and survives reconnection',()=>{
+  const {r,p,q,send,resume,draft,ready}=camp()
+  send(draft({n:-2,skip:true}))
+  const toggle=ready(true)
+  r.dirty=false
+  for(const patch of [{run:0},{epoch:3},{rev:0},{rev:undefined},{ready:1},{ready:'true'},{ready:null}]){
+    send({...toggle,...patch})
+    assert.equal(p.campReady,false)
+    assert.equal(r.dirty,false)
+  }
+  for(const key of ['wait','paused']){
+    r[key]=true;send(toggle);r[key]=false
+    assert.equal(p.campReady,false)
+  }
+  send(toggle)
+  assert.equal(p.campReady,true)
+  assert.equal(r.dirty,true)
+  r.dirty=false;send(toggle)
+  assert.equal(r.dirty,false)
+  resume()
+  const me=r.snapshot().players.find(x=>x.id===p.id)
+  assert.equal(me.campReady,true)
+  assert.equal(me.choice,-2)
+  send(ready(false));resume()
+  assert.equal(p.campReady,false)
+  r.choose(q,q.options[0]);r.step(new Map())
+  assert.equal(q.campReady,true)
+  assert.equal(r.phase,'forge')
+  send(draft({n:-2,skip:true}))
+  assert.equal(p.coins,skipCoins)
+  send(toggle);r.step(new Map())
+  assert.equal(r.phase,'play')
+  r.forge(true);send(draft())
+  assert.equal(toggle.epoch,r.epoch)
+  assert.notEqual(toggle.rev,p.offerRev)
+  send(toggle)
+  assert.equal(p.campReady,false)
+  q.online=false
+  send(ready(true));r.step(new Map())
+  assert.equal(r.phase,'play')
+  assert.equal(r.act,1)
+})
+
+test('post-boss choice settles once, late seats draft from the previous build and timeout remains safe',()=>{
+  const {r,p,q,send,draft}=camp(2,true)
+  const n=p.options[0],etch=p.blueprints[2]
+  send(draft({route:2,etch}))
+  assert.equal(p.mods[n],1)
+  assert.equal(p.runes,1<<etch)
+  const late=r.join('late',0)
+  assert.equal(late.mods[n],0)
+  assert.equal(late.runes,0)
+  assert.equal(late.choice,null)
+  assert.equal(late.campReady,false)
+  q.options=[16,17,18]
+  const safe=late.options[0]
+  const left=r.left
+  r.step(new Map())
+  assert.equal(r.left,left-DT)
+  r.left=DT;r.step(new Map())
+  assert.equal(r.zone,2)
+  assert.equal(p.mods[n],1)
+  assert.equal(p.runes,1<<etch)
+  assert.equal(q.mods.reduce((a,b)=>a+b),0)
+  assert.equal(late.mods[safe],1)
+  assert.ok(q.runes&&late.runes)
+  assert.ok(r.players.every(v=>!v.campReady&&v.choice===null))
+})
+
+test('camp trades remain live before and after readiness without reusing old kits or prices',()=>{
+  const {r,p,seat,send,order,draft,ready}=camp()
+  grantCoins(p,150)
+  send(draft())
+  const buy=order('smith',{action:'upgrade',slot:0})
+  for(const fields of [{kit:0},{epoch:3},{run:0}]){
+    send({...buy,...fields})
+    assert.equal(p.coins,150)
+  }
+  send(buy)
+  const balance=p.coins
+  assert.equal(p.gear[0].level,1)
+  send(buy)
+  assert.equal(p.coins,balance)
+  send(ready(true))
+  const shelf=lootState(p).market,item=shelf.items[3]
+  const purchase=order('market',{action:'buy',slot:0,id:item.id,rev:shelf.rev})
+  send({...purchase,rev:shelf.rev-1})
+  assert.equal(p.coins,balance)
+  send(purchase)
+  assert.equal(p.coins,balance-item.price)
+  assert.equal(p.loadout[0],item.gun)
+  const offer=giveOffers(r,p,'encounter',p).find(o=>!p.loadout.includes(o.gun))
+  send(order('claim',{id:offer.id,slot:1}))
+  assert.equal(p.loadout[1],offer.gun)
+  const pos={x:p.x,z:p.z}
+  send(order('commands',{cmd:[{n:2,r:1}]}))
+  r.step(new Map([[p.id,seat.pending.shift()]]))
+  assert.ok(dist(p,pos)>.01)
+  assert.equal(p.campReady,true)
+  assert.equal(r.phase,'forge')
+})
+
+test('a single-rank shelf pact and a draft cannot both claim the last rank in either order',()=>{
+  for(const shopFirst of [true,false]){
+    const {r,p,send,draft,order}=camp()
+    grantCoins(p,100)
+    const item=lootState(p).market.items[1]
+    p.options=[item.boon,0]
+    const chosen=draft({n:item.boon})
+    const buy=order('market',{action:'buy',id:item.id,confirm:true})
+    const revision=lootRevision(p)
+    if(shopFirst){
+      send(buy);send(chosen)
+      assert.equal(p.choice,null)
+      assert.equal(p.coins,100-item.price)
+      assert.ok(p.offerRev>chosen.rev&&!p.options.includes(item.boon))
+      assert.equal(p.options[1],0)
+    }else{
+      send(chosen);send(buy)
+      assert.equal(p.choice,item.boon)
+      assert.equal(p.coins,100)
+      assert.equal(lootRevision(p),revision)
+    }
+    r.advance()
+    assert.equal(p.mods[item.boon],1)
+  }
+})
+
+test('legacy one-click messages still depart, including exhausted hands',()=>{
+  const {r,p,q,send,draft}=camp()
+  p.options=[]
+  send(draft({stay:undefined,n:-1}))
+  assert.equal(p.campReady,true)
+  r.choose(q,q.options[0])
+  r.step(new Map())
+  assert.equal(r.phase,'play')
+})

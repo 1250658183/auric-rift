@@ -1,4 +1,4 @@
-import {heroes,guns,boons,runes,imprints,school,schools} from '../shared/rules.js'
+import {heroes,boons,runes,school} from '../shared/rules.js'
 import {icon,decorate,skillIcon,boonIcons} from './icons.js'
 import {$,txt,html,show,click,clock,esc,toast,summary} from './dom.js'
 import {touch} from './controls.js'
@@ -32,6 +32,7 @@ export class Menu{
     click('join',()=>this.join())
     click('select',()=>this.characters())
     click('menu',()=>g.pause())
+    click('campReady',()=>this.readyCamp())
     for(const btn of document.querySelectorAll('[data-camp]'))btn.onclick=()=>this.station(btn.dataset.camp)
     document.addEventListener('click',e=>{
       if(e.target.closest('button')){g.audio.start();g.audio.action('click')}
@@ -54,6 +55,9 @@ export class Menu{
     html('select',portrait(hero)+'<span><b>'+h.name+'</b><small>'+h.role+'　/　'+h.skill+'</small></span><em>切换行者</em>'+icon('next'))
   }
   open(mode,title,content,width='',canClose=true,keepLock=false){
+    if(this.g.state?.phase==='forge'){
+      show('announce',false);show('toast',false)
+    }
     if(mode!=='forge'){this.clearForgePending();this.forgeOffer=''}
     this.mode=mode;this.key='';this.hiveReturn=null
     if(!keepLock)this.g.controls.release()
@@ -72,9 +76,9 @@ export class Menu{
     if(this.mode==='graphics')return
     const g=this.g,combatLoot=this.mode==='spoils'&&g.state?.phase==='play'&&!g.state.paused
     if(g.state?.phase==='forge'){
-      if(this.choosing||g.me?.choice!==null)return
+      if(this.mode==='forge'&&this.choosing)return
       if(this.mode==='forge'&&this.nextStep){this.page(false);return}
-      this.hide();g.controls.lock();return
+      this.hide();g.controls.release();return
     }
     if(['lobby','forge','result','ready','loading','failed','connecting'].includes(this.mode))return
     if(this.mode==='pause'){g.resume();return}
@@ -240,39 +244,89 @@ export class Menu{
   records(){this.panel('records')}
   codex(){this.panel('codex')}
   tuning(){this.panel('talents')}
+  camp(previous){
+    const g=this.g,p=g.me,s=g.state,claimed=p.choice!==null
+    txt('campTime',s.solo?'休整':s.left+' 秒')
+    txt('campWallet','◆ '+(g.inventory?.coins??'—'))
+    $('campClock').classList.toggle('urgent',!s.solo&&s.left<=10)
+    txt('campChest',claimed?'回顾':'圣匣')
+    show('campReady',claimed)
+    if(!claimed){
+      if(this.mode==='forge')this.forge()
+      return
+    }
+    // Only the original claim closes the draft. Later snapshots must leave
+    // a shop, inventory or ground interaction alone, even while ready.
+    if(this.mode==='forge'){this.hide();g.controls.release()}
+    const ready=$('campReady')
+    txt('campAction',s.solo?'出发':p.campReady?'取消准备':'准备出发')
+    ready.classList.toggle('waiting',!!p.campReady)
+    if(previous?.choice===null){
+      g.audio.action('vault')
+      this.campReceipt()
+    }else if(previous&&previous.campReady!==p.campReady){
+      toast(p.campReady?'已准备 · 等候期间仍可走动和交易':'已取消准备 · 可继续整备',1800)
+    }
+  }
+  campReceipt(){
+    const p=this.g.me,b=boons[p.choice],r=runes[p.etch]
+    const reward=p.choice===-2?'已兑换 '+skipCoins+' 铸币':b?'已领取 '+b.name:'已完成整备'
+    const route=this.g.state.cleared&&!this.g.state.solo?' · 已投路线 '+p.vote:''
+    toast(reward+(r?' · 铭刻 '+r.name:'')+route,2600)
+  }
+  readyCamp(){
+    const g=this.g,p=g.me,s=g.state
+    if(!g.active()||s.phase!=='forge'||!p.hp)return
+    if(p.choice===null)return this.station('blessing')
+    // Set, never invert on the server. Duplicate taps before a snapshot
+    // arrives request the same state for this seat and draft revision.
+    if(s.solo)g.controls.lock()
+    g.send({type:'campReady',run:s.run,epoch:s.epoch,rev:p.offerRev,ready:!p.campReady})
+  }
   station(kind){
     const g=this.g
     if(!g.active()||!g.me.hp)return
     if(kind==='spoils')return this.panel('spoils')
     if(g.state.phase!=='forge')return
-    if(kind==='blessing'){g.audio.action('vault');this.forge()}
+    if(kind==='blessing'){
+      if(g.me.choice!==null)return this.campReceipt()
+      g.audio.action('vault');this.forge()
+    }
     else if(kind==='smithy')this.panel('smithy')
     else if(kind==='peddler')this.panel('peddler')
   }
   page(next){
-    if(next&&this.risk)show('toast',false)
     this.nextStep=next
-    $('draftPage').hidden=next;$('routePage').hidden=!next
-    $('panel').scrollTop=0
+    if(next&&$('forkToggle')?.getAttribute('aria-expanded')==='true')$('forkToggle').click()
+    if($('forgeForks'))$(next?'routePage':'draftPage').prepend($('forgeForks'))
+    if(!next)this.skipping=this.risk=false
+    show('draftPage',!next);show('routePage',next)
+    show('revise',next)
+    show('reroll',!next);show('rerollHint',!next)
+    if($('skipDraft'))show('skipDraft',!next)
     txt('dialogTitle',next?'抉择与铭刻':'启封圣匣')
+    $('awBody').scrollTop=0
     this.forgeControls()
   }
   highlight(i){
     const p=this.g.me
-    if(this.choosing||!this.g.online||p?.choice!==null)return
-    if(!Number.isInteger(i)||p.options[i]===undefined)return
-    if(this.nextStep)return
-    if(this.risk)show('toast',false)
-    this.chosen=i;this.risk=false;this.forgeControls()
+    if(this.choosing||!this.g.online||p?.online===false||p?.choice!==null||this.nextStep)return
+    if(!Number.isInteger(i)||p.options?.[i]===undefined)return
+    this.chosen=i;this.risk=false
     document.querySelectorAll('[data-choice]').forEach(el=>{
       const chosen=+el.dataset.choice===i
       el.classList.toggle('chosen',chosen);el.setAttribute('aria-pressed',String(chosen))
     })
+    this.forgeControls()
   }
   engrave(i){
-    if(this.choosing||!this.g.online||this.g.me?.choice!==null||!(this.g.me.blueprints?.[i]>=0))return
-    this.etch=this.g.me.blueprints[i]
-    document.querySelectorAll('[data-rune]').forEach(el=>el.classList.toggle('chosen',+el.dataset.rune===i))
+    const p=this.g.me
+    if(this.choosing||!this.nextStep||!this.g.online||p?.online===false||p?.choice!==null||!(p.blueprints?.[i]>=0))return
+    this.etch=p.blueprints[i]
+    document.querySelectorAll('[data-rune]').forEach(el=>{
+      const chosen=+el.dataset.rune===i
+      el.classList.toggle('chosen',chosen);el.setAttribute('aria-pressed',String(chosen))
+    })
   }
   clearForgePending(){
     clearTimeout(this.forgeTimer)
@@ -287,103 +341,80 @@ export class Menu{
       if(this.mode!=='forge'||this.forgeOffer!==offer||this.forgePending!==type)return
       this.clearForgePending()
       if(this.g.state?.phase==='forge'&&this.g.me?.choice===null){
-        this.g.controls.release()
         this.forgeControls();this.panels?.refreshQuartermaster(this)
-        toast(type==='reroll'?'刷新尚未确认，请重试；剩余次数以服务器为准':'选择尚未确认，请重试',3600)
+        toast(type==='reroll'?'未确认刷新，请核对次数后重试':'未确认领取，请重试',3600)
       }
     },6000)
   }
   forgeControls(){
     const g=this.g,s=g.state,p=g.me
     if(this.mode!=='forge'||s?.phase!=='forge'||!p)return
-    const selected=p.choice!==null,pending=!!this.forgePending,options=p.options||[],budget=Math.max(0,p.rerolls??0)
-    const blocked=!g.online||p.online===false||selected||pending
-    this.choosing=selected||pending
+    const offline=!g.online||p.online===false,options=p.options||[],budget=Math.max(0,p.rerolls??0)
+    this.choosing=p.choice!==null||!!this.forgePending
+    const blocked=offline||this.choosing
     document.querySelectorAll('[data-choice],[data-route],[data-rune],.hiveOptions [data-hive]').forEach(el=>{
       el.disabled=blocked||(el.hasAttribute('data-rune')&&!(p.blueprints?.[+el.dataset.rune]>=0))
     })
     if($('forgeForks'))$('forgeForks').disabled=blocked
     if($('ballotCount'))this.panels.tally(s)
-    const refresh=$('reroll'),pick=$('pick')
-    if(refresh){
-      refresh.disabled=blocked||(!budget&&(g.inventory?.coins??0)<draftCost)||!options.length
-      refresh.setAttribute('aria-busy',String(this.forgePending==='reroll'))
-      html('reroll',icon('reload')+(this.forgePending==='reroll'?'刷新中':'刷新祝福')+(budget?' · 免费 ×'+budget:' · '+draftCost+' 铸币'))
+    $('close').disabled=this.choosing
+    $('revise').disabled=this.choosing
+    if($('skipDraft'))$('skipDraft').disabled=blocked
+    const refresh=$('reroll'),roll=this.forgePending==='reroll',coins=g.inventory?.coins??0
+    refresh.disabled=blocked||(!budget&&coins<draftCost)||!options.length
+    refresh.setAttribute('aria-busy',String(roll))
+    html('reroll',icon('reload')+(roll?'刷新中…':'刷新'+(budget?' · 免费 ×'+budget:' · '+draftCost+' 铸币')))
+    txt('rerollHint',!budget&&coins<draftCost?'铸币不足':coins+' 铸币')
+    const casting=this.forgePending==='choice',n=options[this.chosen],b=boons[n]
+    const danger=this.risk&&!this.nextStep&&!this.skipping
+    const pick=$('pick')
+    pick.disabled=blocked
+    pick.setAttribute('aria-busy',String(casting))
+    pick.classList.toggle('awRisk',danger)
+    txt('awAction',offline?'等待重连':casting?'领取中…':roll?'正在刷新':danger?'再次确认双刃代价':
+      this.nextStep?'确认领取':s.cleared?'下一步 · 抉择与铭刻':b?'领取「'+b.name+'」':'返回营地')
+    txt('awSelection',this.skipping?'放弃祝福 · +'+skipCoins+' 铸币':b?'已选 · '+b.name:'祝福已满级')
+    txt('awAfter',danger?'请先核对双刃代价':s.solo?'领取后留营，再点「出发」':'领取后留营，再点「准备出发」')
+    txt('timer',s.solo?'':s.left+' 秒')
+    $('timer').classList.toggle('urgent',!s.solo&&s.left<=10)
+    txt('awKeys',this.nextStep?'Z / X / C 铭刻　Enter 确认':'1 / 2 / 3 选牌　Enter 确认')
+    if(b&&$('awDetail')){
+      const detail=$('awDetail')
+      detail.classList.toggle('awRisk',danger)
+      if(detail.dataset.boon!==String(n)){
+        detail.dataset.boon=n
+        html('awIcon',icon(boonIcons[n]))
+        txt('awName',b.name)
+        txt('awEffect',b.info)
+        txt('awLink',buildTag(n)+' · '+buildLink(p,n))
+      }
     }
-    if($('skipDraft'))$('skipDraft').disabled=blocked||!options.length
-    if(pick){
-      pick.disabled=blocked;pick.setAttribute('aria-busy',String(this.forgePending==='choice'))
-      txt('pick',this.forgePending==='choice'?'确认中…':this.risk&&!this.nextStep?'再次确认 · 接受双刃代价':
-        this.nextStep?(this.skipping?'放弃祝福，领取铸币并出发':'确认抉择与铭刻'):s.cleared?'下一步 · 抉择与铭刻':options.length?'携带祝福继续战斗':'继续战斗')
-    }
-    if(refresh)txt('rerollHint',!g.online||p.online===false?'重连后可操作':selected?'已确认祝福':pending?'等待服务器确认…':!options.length?'已满级，无需刷新':'持有 '+(g.inventory?.coins??0)+' 铸币　·　同系 2 / 4 件触发共鸣')
-    const hint=selected?'等待队友':this.forgePending==='reroll'?'正在刷新祝福':pending?'正在确认选择':!options.length?(touch?'可直接继续':'Enter 继续'):
-      this.nextStep?(touch?'选择铭刻':'Z / X / C 铭刻　Enter 确认'):touch?'点选祝福':'1 / 2 / 3 祝福　Enter 确认'
-    txt('timer',hint+(s.solo?'':'　·　'+s.left+' 秒'))
   }
   forge(){
-    const g=this.g,s=g.state,p=g.me,selected=p.choice!==null,options=p.options||[]
-    // Offer identity deliberately excludes kit: smithing must not reset the draft.
-    const offer=JSON.stringify([s.code,s.run,s.epoch,p.id,p.offerRev])
+    const g=this.g,s=g.state,p=g.me
+    if(s?.phase!=='forge'||p?.choice!==null){this.clearForgePending();return}
+    // A new offer invalidates the selection, not the independent weapon draft.
+    const options=p.options||[],offer=JSON.stringify([s.code,s.run,s.epoch,s.group,s.cleared,p.id,p.offerRev])
     if(this.mode!=='forge'||this.forgeOffer!==offer){
       this.clearForgePending();this.forgeOffer=offer
       this.chosen=0;this.route=p.vote||1;this.skipping=this.risk=this.nextStep=false
       const weapon=school(equippedGun(p))
       this.etch=p.etch??(p.blueprints?.[weapon]>=0?p.blueprints[weapon]:p.blueprints?.find(n=>n>=0))
-    }else if(selected)this.clearForgePending()
-    this.choosing=selected||!!this.forgePending
-    if(selected&&p.etch!=null)this.etch=p.etch
-    const key=JSON.stringify([offer,options,p.choice,s.zone,s.group,p.offerRev,p.rerolls,p.mods,p.loadout,p.forks])
+    }
+    const key=JSON.stringify([offer,options,s.zone,p.rerolls,p.mods,p.loadout,p.forks,p.blueprints,p.gun])
     if(this.mode!=='forge'||this.key!==key){
-      const roman=['0','I','II','III']
-      const labels=options.map((n,i)=>{
-        const b=boons[n],rank=p.mods?.[n]||0,next=Math.min(b.max,rank+1),awakening=b.kind==='awakening'
-        const dual=b.kind==='relic',kind=awakening?'awakening':dual?'dual-edge':'common'
-        const level=awakening?(rank>=b.max?'觉醒 '+roman[rank]+' 阶 · 满级':(rank?'觉醒 '+roman[rank]+' 阶':'未觉醒')+' → '+roman[next]+' 阶'):
-          rank>=b.max?'等级 '+rank+' / '+b.max+' · 满级':'等级 '+rank+' → '+next+' / '+b.max
-        const chosen=selected?n===p.choice:i===this.chosen
-        const tag=buildTag(n),link=buildLink(p,n)
-        return '<button type="button" data-choice="'+i+'" data-boon-kind="'+kind+'" aria-pressed="'+chosen+'" class="gift '+(chosen?'chosen':'')+'"><span>0'+(i+1)+'　·　'+(tag||b.category)+'</span>'+icon(boonIcons[n])+'<b>'+b.name+'</b><small class="boonKind">'+(awakening?'职业觉醒':dual?'双刃 · 需确认代价':rank?'进阶 · '+b.category:'祝福 · '+b.category)+'</small><small class="boonRank">'+level+'</small><p>'+b.info+'</p><small class="synergy">'+esc(link)+'</small></button>'
-      })
-      const gear=s.cleared?'<div class="engraveTitle">额外选择一项武器铭刻</div><div class="inscriptions">'+(p.blueprints||[]).map((n,i)=>{
-        const owned=p.loadout.filter(id=>school(guns[id])===i)
-        const label=owned.length?owned.map(id=>guns[id].name).join('、'):schools[i]+' · 未携带'
-        const starter=owned.includes(i),others=owned.some(id=>id!==i)
-        const text=n<0?'铭刻已满':starter&&others?guns[i].name+' · '+runes[n].info+' 其余 · '+imprints[n]:starter?runes[n].info:imprints[n]
-        return '<button data-rune="'+i+'" class="'+(this.etch===n?'chosen':'')+'"><b>'+(touch?'':'ZXC'[i]+'　')+label+' · '+(runes[n]?.name||'完成')+'</b><small>'+text+'</small></button>'
-      }).join('')+'</div>':''
-      const gifts=options.length?'<div class="gifts">'+labels.join('')+'</div>':'<div class="forgeEmpty" role="status">'+icon('done')+'<b>祝福已满级</b><p>暂无可选祝福，仍可整理装备'+(s.cleared?'与铭刻':'')+'，然后继续远征。</p></div>'
-      const waiting='<div class="forgeEmpty">'+icon('done')+'<b>'+(p.choice===-2?'已兑换铸币':boons[p.choice]?.name??'已准备')+'</b><p>等待队友完成选择</p>'+(s.cleared&&!s.solo?'<small id="ballotCount"></small>':'')+'</div>'
-      const draft='<section id="draftPage"><div class="forgeRefresh"><p id="rerollHint" aria-live="polite"></p><button id="reroll" type="button" aria-describedby="rerollHint"></button></div>'+gifts+
-        (options.length?'<button id="skipDraft">放弃本次祝福　+'+skipCoins+' 铸币</button>':'')+'</section>'
-      const destination='<section id="routePage" hidden>'+this.panels.ballot(s,this.route)+gear+
-        '<button id="revise">← 返回祝福</button></section>'
-      this.open('forge',selected?'整装待发':'启封圣匣',(selected?waiting:draft+destination+action('pick','确认祝福'))+'<p id="timer"></p>','wide',!selected,selected)
+      const cards=options.map((n,i)=>this.panels.boonCard({n,i,p,selected:i===this.chosen})).join('')
+      const route=s.cleared?this.panels.ballot(s,this.route)+this.panels.engraving(p,this.etch,touch):''
+      this.panels.openAwakening(this,cards,route)
       this.key=key
-      if(!selected){
-        if(s.hiveTrial)this.panels.mountHive(this)
-        else this.panels.mountForks(this)
-      }
-      document.querySelectorAll('[data-rune]').forEach(el=>el.onclick=()=>this.engrave(+el.dataset.rune))
-      document.querySelectorAll('[data-choice]').forEach(el=>el.onclick=()=>this.highlight(+el.dataset.choice))
-      document.querySelectorAll('[data-route]').forEach(el=>{
-        el.onclick=()=>{
-          if(this.choosing||!g.online||g.me?.choice!==null)return
-          this.route=+el.dataset.route
-          document.querySelectorAll('[data-route]').forEach(x=>{
-            x.classList.toggle('chosen',x===el);x.setAttribute('aria-pressed',String(x===el))
-          })
-        }
-      })
-      click('reroll',()=>this.reroll());click('pick',()=>this.pick())
-      click('skipDraft',()=>this.pick(true));click('revise',()=>this.page(false))
-      if(!selected)this.page(false)
+      this.page(this.nextStep)
+      return
     }
     this.forgeControls()
   }
   reroll(){
     const g=this.g,s=g.state,p=g.me
-    if(this.mode!=='forge'||s?.phase!=='forge'||p?.choice!==null||this.choosing||!g.online||p.online===false||(!p.rerolls&&(g.inventory?.coins??0)<draftCost)||!p.options?.length)return
+    if(this.mode!=='forge'||s?.phase!=='forge'||p?.choice!==null||this.nextStep||this.choosing||!g.online||p.online===false||(!p.rerolls&&(g.inventory?.coins??0)<draftCost)||!p.options?.length)return
     this.waitForForge('reroll')
     g.send({type:'reroll',paid:!p.rerolls,run:s.run,epoch:s.epoch,rev:p.offerRev})
   }
@@ -392,14 +423,16 @@ export class Menu{
     if(this.mode!=='forge'||s?.phase!=='forge'||p?.choice!==null||this.choosing||!g.online||p.online===false)return
     if(!this.nextStep)this.skipping=skip
     const n=this.skipping?-2:p.options?.length?p.options[this.chosen]:-1
+    if(n===undefined)return
     if(boons[n]?.kind==='relic'&&!this.risk){
       this.risk=true;this.forgeControls()
-      toast('双刃 · '+boons[n].info,4200);return
+      $('awDetail').open=true
+      $('awDetail').scrollIntoView({block:'nearest'})
+      return
     }
     if(s.cleared&&!this.nextStep){this.page(true);return}
-    if(n===undefined)return
-    this.waitForForge('choice');g.controls.lock()
-    g.send({type:'choice',skip:this.skipping,run:s.run,epoch:s.epoch,rev:p.offerRev,n,route:this.route,etch:this.etch,...(s.hiveTrial?this.panels.hiveChoice(this):this.panels.forkChoice(this))})
+    this.waitForForge('choice')
+    g.send({type:'choice',stay:true,skip:this.skipping,run:s.run,epoch:s.epoch,rev:p.offerRev,n,route:this.route,etch:this.etch,...(s.hiveTrial?this.panels.hiveChoice(this):this.panels.forkChoice(this))})
   }
   result(){
     const g=this.g,s=g.state,p=g.me

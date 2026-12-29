@@ -56,20 +56,22 @@ test('card computes signed deltas for the selected slot, lower reload time being
 })
 
 test('E, G, Q route one authoritative item request, refusing stale or hidden offers',()=>{
-  for(const phase of ['forge','play'])for(const action of ['take','salvage','share']){
-    const {g,pins,s,inv,sent}=sample()
-    s.phase=phase
-    const view=new FieldCard()
-    view.present(g,100,pins)
-    g.menu.mode='smithy';assert.equal(view.interact(g,action,105),false)
-    g.menu.mode=''
-    assert.equal(view.interact(g,action,120),true)
-    assert.equal(view.interact(g,action,140),true)
-    assert.equal(sent.length,1)
-    assert.deepEqual(sent[0],{id:1,kit:3,epoch:2,run:1,...(action==='take'?{type:'claim',slot:0}:{type:'market',action})})
-    inv.offers.length=0
-    assert.equal(view.interact(g,action,600),false)
-    view.dispose()
+  for(const [phase,choice,campReady] of [['play',null,false],['forge',null,false],['forge',0,false],['forge',-2,true]]){
+    for(const action of ['take','salvage','share']){
+      const {g,pins,s,inv,sent}=sample()
+      s.phase=phase;Object.assign(g.me,{choice,campReady})
+      const view=new FieldCard()
+      view.present(g,100,pins)
+      g.menu.mode='smithy';assert.equal(view.interact(g,action,105),false)
+      g.menu.mode=''
+      assert.equal(view.interact(g,action,120),true)
+      assert.equal(view.interact(g,action,140),true)
+      assert.equal(sent.length,1)
+      assert.deepEqual(sent[0],{id:1,kit:3,epoch:2,run:1,...(action==='take'?{type:'claim',slot:0}:{type:'market',action})})
+      inv.offers.length=0
+      assert.equal(view.interact(g,action,600),false)
+      view.dispose()
+    }
   }
 })
 

@@ -1,0 +1,64 @@
+/* These cards share a single camp confirmation. The element tint follows the
+   weapon, while the amber border and check always follow the player's choice. */
+.engraving{container-type:inline-size;text-align:left;color:var(--paper);margin:9px 0}
+.engraving .etch-intro{display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap;font-size:13px;line-height:1.4;color:#bdcfd7;margin-bottom:8px}
+.engraving .etch-intro b{font-size:16px;color:var(--sand)}
+.engraving .etch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.engraving .etch-card{
+  --tone:#82f0da;--glow:#15545141;
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;
+  text-align:left;letter-spacing:0;font-size:14px;line-height:1.5;color:#d3e1e6;
+  padding:12px 14px;background:linear-gradient(118deg,var(--glow),transparent 75%),#0b1c2b;
+  border:1px solid #8ea9b84d;border-radius:5px;min-width:0;touch-action:pan-y;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.engraving [data-rune="1"]{--tone:#ffb283;--glow:#9843293d}
+.engraving [data-rune="2"]{--tone:#b6caff;--glow:#5556ac40}
+.engraving .etch-card:not(.chosen):not(:disabled):hover{color:var(--paper);border-color:var(--tone);filter:brightness(1.08)}
+.engraving .etch-card.chosen{border-color:var(--sand);background-color:#332c25;box-shadow:inset 0 0 0 1px #ffd39265}
+.engraving .etch-card:focus-visible{outline:2px solid var(--paper);outline-offset:1px}
+.engraving .etch-top{display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.25;color:var(--tone)}
+.engraving .etch-top strong{font:800 19px/1.3 var(--serif);color:var(--paper)}
+.engraving .etch-top svg{stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;fill:none;width:19px;height:19px}
+.engraving .etch-top kbd{border:1px solid #d0e0e364;border-radius:3px;color:#f7f3ea;font:600 12px/18px system-ui;text-align:center;width:20px}
+.engraving .etch-tip{font-size:12px;border-left:1px solid #eacc9452;padding-left:7px;margin-left:2px;color:var(--sand)}
+.engraving .etch-top i{position:relative;width:16px;height:16px;flex:none;margin-left:auto;border:1px solid #a2b6c2;border-radius:50%}
+.engraving .chosen i{background:var(--sand);border-color:var(--sand);box-shadow:0 0 9px #ffca8240}
+.engraving .chosen i:after{content:"";position:absolute;width:7px;height:3px;left:3px;top:4px;transform:rotate(-45deg);border:solid #33250e;border-width:0 0 2px 2px}
+.engraving .etch-line{text-wrap:pretty}
+.engraving .etch-line b{font-weight:700;color:var(--tone)}
+.engraving .etch-line b span{white-space:nowrap}
+.engraving .etch-line+.etch-line{border-top:1px solid #a1b4be3d;padding-top:5px}
+.engraving .etch-gain{color:var(--paper);font-weight:650}
+.engraving .chosen .etch-gain{color:#ffdb9e}
+.engraving .etch-top+.etch-line:last-child .etch-gain{display:block;margin-top:4px;font-size:1.07em}
+.engraving .etch-later{font-size:13px;color:#ffd7b2}
+.engraving .etch-card:disabled{opacity:.68}
+@container (max-width:820px){
+  .engraving .etch-card{font-size:13px;padding:9px;gap:5px}
+  .engraving .etch-top{gap:4px;font-size:12px}
+  .engraving .etch-top strong{font-size:16px}
+  .engraving .etch-tip{padding-left:5px;margin:0}
+}
+@media (max-height:560px){
+  .engraving{margin:5px 0}
+  .engraving .etch-intro,.engraving .etch-later{font-size:12px}
+  .engraving .etch-intro{margin-bottom:4px}
+  .engraving .etch-intro b{font-size:14px}
+  .engraving .etch-grid{gap:6px}
+  .engraving .etch-card{font-size:12px;padding:6px 8px;gap:4px;line-height:1.36}
+  .engraving .etch-top strong{font-size:16px}
+  .engraving .etch-line+.etch-line{padding-top:3px}
+}
+@container (min-width:510px) and (max-width:685px){
+  .engraving .etch-tip span{display:none}
+  .engraving .etch-top:has(kbd) svg{display:none}
+  .engraving .etch-card{padding:6px}
+  .engraving .etch-card .etch-top{gap:3px}
+}
+@container (max-width:509px){
+  .engraving .etch-grid{grid-template-columns:1fr;gap:6px}
+  .engraving .etch-card{padding:7px 10px;gap:4px}
+  .engraving .etch-intro{gap:2px;font-size:12px}
+  .engraving .etch-top+.etch-line:last-child .etch-gain{display:inline;margin:0;font-size:inherit}
+}

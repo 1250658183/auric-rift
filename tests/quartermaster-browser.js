@@ -7,9 +7,9 @@ import {build} from 'esbuild'
 import {maps} from '../shared/maps.js'
 import {boons,guns} from '../shared/rules.js'
 import {replayArmory} from '../src/quartermaster.js'
-import {initKit,beginLootZone,grantCoins,lootState,lootRevision,marketAction} from '../server/loot.js'
+import {initKit,beginLootZone,grantCoins,lootState,lootRevision,marketAction,smith} from '../server/loot.js'
 import {acceptBoon} from '../server/confluence.js'
-import {affixPool} from '../shared/loot.js'
+import {affixPool,smithPrice} from '../shared/loot.js'
 
 const styles=await Promise.all(['game','quartermaster'].map(name=>readFile('src/'+name+'.css','utf8')))
 const avatar=await readFile('media/squad-start.webp','base64')
@@ -57,7 +57,7 @@ try{
       assert.equal(list.length,1)
       const [m]=list
       assert.equal(m.action,expected);assert.equal(m.kit,p.kit);assert.equal(m.epoch,room.epoch)
-      assert.equal(marketAction(room,p,m),true,expected)
+      assert.equal(m.type==='smith'?smith(room,p,m.action,m.slot,m.other):marketAction(room,p,m),true,expected)
       await sync()
     }
     const shot=async name=>{
@@ -82,6 +82,22 @@ try{
     await page.getByText('刷新货架').click();await action('refresh')
     await page.evaluate(()=>workshop.smithy(menu))
     await shot('smithy')
+    // Eligibility, price, replacement and acknowledgement must agree with
+    // the authority even after a player has claimed the camp reward.
+    p.choice=0;p.campReady=true
+    await sync()
+    for(const mode of ['element','reload']){
+      const balance=p.coins,button=page.locator('[data-action='+mode+']')
+      await button.click()
+      await action(mode)
+      assert.equal(p.resonance.mode,mode)
+      assert.deepEqual(p.resonance.slots,[0,1])
+      assert.equal(p.coins,balance-smithPrice(p,mode))
+      assert.equal(await button.isDisabled(),true)
+      const active=page.locator('.qm-lesson[data-state=active]')
+      assert.match(await active.innerText(),mode==='element'?/无需切枪/:/后台装满/)
+      await shot(mode)
+    }
     await page.getByText('重铸词缀').first().click()
     await action('recast');assert.equal(await page.locator('.qm-choice:visible').count(),2)
     await page.getByText('保留原词缀',{exact:true}).click();await action('keep')

@@ -22,6 +22,7 @@ import {noticeTime,passRoad,firstShotRange} from '../shared/pass.js'
 import {activeAwakening,awakeningRank,tiers} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {gearAltAmmo,gearItem,rarities} from '../shared/loot.js'
+import {resonanceCue} from './resonance.js'
 import {stationNames,focusStation} from '../shared/camp.js'
 import {wallContact} from '../shared/rules.js'
 import {disciplines,ultimateLevel} from '../shared/disciplines.js'
@@ -92,7 +93,10 @@ export function hud(g,p){
     walking?s.travel.length>1?'任选一路，依次清剿':'前往'+m.points[s.travel[0]].name:
     s.lootLeft?'战利品整理　'+s.lootLeft+' 秒后结算':s.site===4?'击败区域首领':site+'　剩余 '+remain
   const camp=s.phase==='forge',station=camp&&focusStation(p,p.stations,m)
-  txt('objective',camp?'营地休整 · 选择祝福后出发':goal+'　·　'+clock(s.time))
+  const done=camp&&p.choice!==null
+  const statusCamp=!done?'开启圣匣 · 领取祝福':s.solo?'整备完成后点「出发」':
+    (p.campReady?'已准备 · 仍可整备':'可继续整备')+'　'+s.players.filter(q=>q.online&&q.campReady).length+'/'+s.players.filter(q=>q.online).length+' 就绪'
+  txt('objective',camp?statusCamp:goal+'　·　'+clock(s.time))
   txt('storyGoal',objective(s,p))
   txt('reviveCount','复起 × '+s.revives+(s.tier?'　·　'+tiers[s.tier].name:''))
   document.querySelector('[data-key=mark]').hidden=s.solo
@@ -119,7 +123,7 @@ export function hud(g,p){
       boss.ward?'首领抗打断 · 可绕开守卫打'+title.spot:boss.phase==='stun'?'破招 · 集火'+title.spot:(s.bossStage===3?'狂暴　':'')+'弱点 · '+title.spot
   }
   const team=s.players.filter(q=>q.id!==p.id)
-  html('team',team.map(q=>'<div style="--c:'+heroes[q.hero].color+'"><i class="portrait h'+q.hero+'"></i><span>'+esc(q.name)+'<b>'+(!q.online?'离线':q.hp?'':s.revives&&q.down?'倒地 '+Math.ceil(q.down)+'s':'等待救援')+'</b><em><i style="width:'+(q.hp/lifeMax(q)*100)+'%"></i></em></span></div>').join(''))
+  html('team',team.map(q=>'<div style="--c:'+heroes[q.hero].color+'"><i class="portrait h'+q.hero+'"></i><span>'+esc(q.name)+'<b>'+(!q.online?'离线':camp?q.campReady?'已准备':q.choice===null?'选卡中':'整备中':q.hp?'':s.revives&&q.down?'倒地 '+Math.ceil(q.down)+'s':'等待救援')+'</b><em><i style="width:'+(q.hp/lifeMax(q)*100)+'%"></i></em></span></div>').join(''))
   $('vitals').firstElementChild.className='portrait h'+p.hero
   txt('life',Math.ceil(p.hp)+' / '+lifeMax(p))
   html('armor',icon('shield')+Math.ceil(p.sh))
@@ -150,7 +154,8 @@ export function hud(g,p){
   const model=gear?.level?'Lv. '+gear.level:w.type
   const spent=ammo<altCost||hive&&!hive.hasTarget
   const mode=hive?' data-mode="'+hive.mode+'"':''
-  html('gun','<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
+  const pair=resonanceCue(p)
+  html('gun',(pair?'<small class="pairCue">'+pair+'</small>':'')+'<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
     '<small class="altCue"'+mode+(spent?' data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+altName+' · '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
   const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>
@@ -164,9 +169,10 @@ export function hud(g,p){
       near.state==='fog'?'等雾开'+timer(near):near.state==='closing'?'雾将合拢 · 下一次再同步':nearInfo.hint):''
   const prompt=!p.hp?(s.players.some(q=>q.online&&q.hp)?'等待救援　'+(p.revive?Math.round(p.revive*100)+'%':s.revives?Math.ceil(p.down)+' 秒后复起':'需要队友靠近救起'):'正在复起'):
     ally?'长按 '+(touch?'救援':'E')+' 救起 '+ally.name+'　'+Math.round(ally.revive*100)+'%':
-    !touch&&!g.controls.locked&&!g.controls.failed?'点击画面捕获鼠标':
+    !camp&&!touch&&!g.controls.locked&&!g.controls.failed?'点击画面捕获鼠标':
     star?.button?(touch?'':star.prompt+(star.step===3?' · '+expeditionPrompt(reader.id,p):'')):
-    loot?'':camp?(station?(touch?'点按十字':'E')+' · '+stationNames[station.kind]:touch?'点击上方营地入口':'H 圣匣　J 行商　K 工匠　B 背包'):
+    loot?'':camp?(station?(touch?'点按十字':'E')+' · '+(done&&station.kind==='blessing'?'回顾本次选择':stationNames[station.kind]):
+      touch?'点击上方营地入口':done?'J 行商　K 工匠　B 背包　P '+(s.solo?'出发':p.campReady?'取消准备':'准备出发'):'H 圣匣　J 行商　K 工匠　B 背包'):
     wallContact(p,m)?(touch?'跳跃':'空格')+' · 蹬墙':
     pad?'风跃台　'+(touch?'点按跳跃':'按空格')+'飞往'+m.points[pad.to].name:
     fieldCue|| (p.reload?'换弹　'+Math.max(.1,p.reload).toFixed(1)+'s':

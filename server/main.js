@@ -162,15 +162,17 @@ function receive(ws,m){
     }
     return
   }
+  if(m.type==='campReady'){
+    // Mid-zone and post-boss camps share an epoch, but never a draft.
+    if(m.run===r.run&&m.epoch===r.epoch&&m.rev===p.offerRev)r.setCampReady(p,m.ready)
+    return
+  }
   if(m.type==='choice'||m.type==='reroll'){
     // Draft revisions are seat-local and independent of weapon kit changes.
     if(m.run!==r.run||m.epoch!==r.epoch||m.rev!==p.offerRev||r.phase!=='forge'||
       !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null)return
     if(m.type==='reroll')r.reroll(p,m.paid===true)
-    else{
-      r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive,m.fork)
-      if(p.choice!==null)r.dirty=true
-    }
+    else r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive,m.fork,m.stay)
     return
   }
   if(m.type==='ready'&&r.wait&&m.epoch===r.epoch){p.ready=true;r.dirty=true;return}
@@ -181,14 +183,14 @@ function receive(ws,m){
   }
   if(m.epoch!==r.epoch||m.kit!==p.kit||r.wait)return
   if(m.type==='relic'){
-    if(m.run!==r.run||r.paused||!p.hp||r.phase==='forge'&&p.choice!==null)return
+    if(m.run!==r.run||r.paused||!p.hp)return
     const accepted=m.action==='share'?r.shareRelic(p,m.boon,m.rank):r.claimRelic(p,m.id,m.boon,m.confirm)
     if(accepted)r.dirty=true
     return
   }
   if(m.type==='claim'||m.type==='smith'||m.type==='market'){
     if(m.type==='smith'&&m.action==='recast')return
-    if(r.phase==='forge'&&p.choice!==null)return
+    if((m.run!==undefined&&m.run!==r.run)||r.paused||!p.online||!Number.isFinite(p.hp)||p.hp<=0)return
     const kit=p.kit,accepted=m.type==='market'?marketAction(r,p,m):m.type==='claim'?claimOffer(r,p,m.id,m.slot):smith(r,p,m.action,m.slot,m.other,m.mode)
     if(accepted){if(p.kit!==kit)flushCommands(s);r.dirty=true}
     return

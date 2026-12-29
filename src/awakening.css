@@ -1,0 +1,233 @@
+/* The camp scene remains behind the dimmed glass. Keep both action rails
+   visible when the player opens details, inscriptions or a weapon branch. */
+#curtain[data-mode=forge]{
+  --aw-gold:#dcba84;--aw-mint:#8debd9;--aw-line:#c0e3ea25;
+  --aw-inset:clamp(16px,2.35vw,32px);--aw-gap:clamp(10px,1.65vh,18px);
+  background:radial-gradient(ellipse at center,#1540515c,#030d18ce 85%);
+}
+#curtain[data-mode=forge] #panel.awakening{
+  width:min(1136px,100%);max-width:none;display:flex;flex-direction:column;
+  overflow:hidden;padding:0;color:var(--paper);outline:none;border:1px solid #b99b6ca1;
+  background:
+    radial-gradient(ellipse at 50% -10%,#58918a33,transparent 58%),
+    linear-gradient(117deg,#122d3afa,#0d2230fa 43%,#0b1b28fa 78%,#102839fa);
+  box-shadow:inset 0 1px #ffe59b2b,inset 0 -1px #ffe59b2b,0 30px 95px #010b14bf;
+}
+#panel.awakening:before,#panel.awakening:after{
+  position:absolute;left:0;right:0;height:3px;z-index:2;pointer-events:none;content:"";
+  background:linear-gradient(90deg,#ffd58f,transparent 8% 35%,#ffe0a8 50%,transparent 65% 92%,#ffd58f);
+}
+#panel.awakening:before{top:0}
+#panel.awakening:after{bottom:0}
+#panel.awakening button:focus-visible,#awDetail summary:focus-visible{outline:2px solid var(--paper);outline-offset:-3px}
+#awBar,#awFoot{
+  position:relative;inset:auto;justify-content:flex-start;display:flex;align-items:center;gap:clamp(10px,1.35vw,20px);flex:none;
+  padding:var(--aw-gap) var(--aw-inset);background:#08152170;
+}
+#awBar{border-bottom:1px solid var(--aw-line);white-space:nowrap;position:relative}
+#awBar:after{
+  content:"";position:absolute;bottom:-5px;left:50%;width:8px;height:8px;
+  border:1px solid var(--aw-gold);background:#132c36;transform:rotate(45deg)
+}
+#awBar .awCrest{width:45px;height:45px;color:var(--sand);filter:drop-shadow(0 1px 9px #ffd2686b)}
+#panel.awakening #dialogTitle{margin:0;letter-spacing:.1em;text-indent:0;color:#fff0ce;font:800 30px/1.2 var(--serif)}
+#awKeys{font-size:13px;letter-spacing:.04em;border-left:1px solid #c5d5d249;padding-left:17px;color:#bfced5}
+.touch #awKeys{display:none}
+#panel.awakening #timer{margin:0 0 0 auto;color:var(--aw-mint);font:700 15px system-ui;font-variant-numeric:tabular-nums}
+#panel.awakening #timer.urgent{color:#ff9988}
+#panel.awakening #rerollHint{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--sand)}
+#rerollHint:before{
+  content:"";display:block;width:12px;height:12px;transform:rotate(45deg);background:#ffd59c;
+  outline:1px solid #ffd59c;outline-offset:2px;box-shadow:0 0 9px #cc8c3c55
+}
+#panel.awakening #reroll,#panel.awakening #revise{
+  margin:0;border:1px solid #cfb37e75;background:#efbc5210;padding:0 16px;
+  color:#ffe7b5;font-size:14px;letter-spacing:.025em;font-weight:600
+}
+#awBar #reroll[aria-busy=true] svg{animation:awRoll 1s linear infinite}
+@keyframes awRoll{to{transform:rotate(-360deg)}}
+#panel.awakening #close{position:static;margin-right:-8px;color:#d5d7cd;font-size:15px}
+#panel.awakening #close:hover{color:var(--sand)}
+#awBody{
+  min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;overscroll-behavior:contain;
+  padding:var(--aw-gap) var(--aw-inset);scroll-padding-block:var(--aw-gap);scrollbar-width:thin;
+  scrollbar-color:#a98a58 #071827;
+}
+#awBody #forgeForks{
+  margin:0 0 var(--aw-gap);background:linear-gradient(90deg,#37786c29,#0b182964,#17353f75);
+  border-color:#67d9cc44;
+}
+#awBody #forgeForks[data-pending]{border-color:var(--pending)}
+#awBody #forkToggle strong{margin-left:auto}
+#awBody .forgeRefresh{display:block;padding:0;border:0}
+#awBody .gifts{
+  display:grid;grid-template-columns:repeat(var(--cards),minmax(0,1fr));
+  margin:0 auto;gap:clamp(10px,1.5vw,20px);max-width:calc(var(--cards) * 370px);
+}
+#awBody .hiveFork{margin:var(--aw-gap) 0 0}
+#awBody .forgeEmpty{margin:0}
+#awDetail{
+  --accent:var(--aw-mint);margin-top:var(--aw-gap);text-align:left;overflow-wrap:anywhere;
+  border-left:2px solid var(--accent);background:linear-gradient(100deg,#09202dba,#0a18274d);
+}
+#awBody .awRisk{--accent:#ff9d87;background:linear-gradient(105deg,#67282c85,#311c2780)}
+#awDetail summary{
+  display:flex;gap:12px;align-items:center;cursor:pointer;list-style:none;min-height:44px;
+  padding:8px 15px;color:var(--accent);
+}
+#awDetail summary::-webkit-details-marker{display:none}
+#awIcon svg{width:22px;height:22px}
+#awName{font:800 18px/1.25 var(--serif);white-space:nowrap}
+#awLink{font-size:14px;line-height:1.45}
+.awMore{color:var(--muted);font-size:13px;white-space:nowrap;margin-left:auto;display:flex;align-items:center;gap:10px}
+.awMore:after{content:"";width:7px;height:7px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0}
+#awDetail[open] .awMore:after{transform:rotate(225deg)}
+#awEffect{font-size:15px;color:#dce7e9;line-height:1.65;letter-spacing:.02em;padding:0 18px 12px 49px}
+#awDetail.awRisk #awEffect{color:#ffdbd3}
+#awFoot{
+  border-top:1px solid var(--aw-line);gap:clamp(12px,2vw,28px);
+  background:linear-gradient(100deg,#071520c2,#112634a8 75%,#181e27ad);
+}
+#panel.awakening #skipDraft{
+  flex:none;margin:0;color:#cfdbdf;font-size:14px;letter-spacing:.04em;gap:8px;
+  border:1px solid #aac9c746;padding:0 17px;
+}
+#skipDraft b{color:var(--sand);font-weight:600}
+#awReview{margin-left:auto;display:grid;gap:3px;text-align:right}
+#awSelection{font-size:15px;font-weight:650;color:var(--paper)}
+#awAfter{font-size:13px;color:var(--muted);line-height:1.4}
+#curtain[data-mode=forge] .awakening #pick{
+  margin:0;width:clamp(240px,26vw,300px);min-height:56px;
+  letter-spacing:.055em;text-indent:0;font-size:17px;flex:none;gap:10px;
+}
+#pick svg{width:16px;height:16px}
+#panel.awakening #pick.awRisk{background:linear-gradient(110deg,#ff937a,#ffb58e 54%,#ff856f);border-color:#ffb9a6;color:#39140f}
+#panel.awakening #pick[aria-busy=true]{opacity:.85}
+#awBody .ballot{background:linear-gradient(90deg,#142c36a1,#0a17278a,#142c36a1);margin:0 auto var(--aw-gap);border:1px solid #839bad42}
+#awBody .ballot>b{font-size:19px;letter-spacing:.03em}
+#awBody .ballot .routes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+#awBody .ballot button{padding:10px;background:#122330;color:#cce1e3;border-color:#9dc1cc57;font-size:17px}
+#awBody .ballot button.chosen{background:linear-gradient(105deg,#4b382c,#40322a70);color:var(--sand);border-color:var(--sand)}
+#awBody .ballot small{font-size:14px}
+
+
+/* Reserve room for multi-rank comparisons so switching cards leaves the
+   selected target and the confirmation button in place. */
+@media (min-width:780px) and (min-height:720px){
+  #draftPage:has([data-boon-kind=awakening]) #awEffect{min-height:calc(2lh + 12px)}
+}
+@media (max-width:950px),(max-height:760px){
+  #curtain[data-mode=forge]{--aw-inset:16px;--aw-gap:10px}
+  #awBar,#awFoot{gap:12px;padding-block:9px}
+  #panel.awakening #dialogTitle{font-size:25px}
+  #awBar .awCrest{width:34px;height:34px}
+  #awBody .gifts{gap:11px}
+  #awEffect{font-size:14px;line-height:1.5}
+  #curtain[data-mode=forge] .awakening #pick{min-height:48px;font-size:16px}
+}
+@media (max-width:830px){
+  #awKeys{display:none}
+  #panel.awakening #skipDraft{padding-inline:10px;letter-spacing:0}
+  #curtain[data-mode=forge] .awakening #pick{width:210px;font-size:15px}
+  #awBody .gifts{gap:8px}
+  #awBody .ballot>b{font-size:16px}
+  #awBody .ballot small{font-size:12px}
+  #awLink{font-size:13px}
+  #awEffect{font-size:13px;padding-left:14px}
+}
+@media (max-height:560px){
+  #curtain[data-mode=forge]{
+    --aw-inset:12px;--aw-gap:6px;
+    padding-block:max(3px,env(safe-area-inset-top)) max(3px,env(safe-area-inset-bottom))
+  }
+  #curtain[data-mode=forge] #panel.awakening{
+    max-height:calc(100dvh - max(3px,env(safe-area-inset-top)) - max(3px,env(safe-area-inset-bottom)));
+    padding-block:0
+  }
+  #awBar,#awFoot{gap:10px;padding-block:3px}
+  #awBar:after{display:none}
+  #panel.awakening #dialogTitle{font-size:21px}
+  #awBar .awCrest{width:27px;height:27px}
+  #awBody #forkToggle{padding-block:0}
+  #awBody #forkToggle b,#awBody #awName,#awBody .ballot button{font-size:15px}
+  #awBody #forkToggle svg{width:21px;height:21px}
+  #awBody #forkSummary,#awKeys,#awAfter{font-size:12px}
+  #curtain[data-mode=forge] .awakening #pick{min-height:44px;font-size:15px}
+  #panel.awakening #skipDraft{font-size:13px}
+  #awReview{gap:0}
+  #awSelection{font-size:14px}
+  #awBody .ballot{padding:4px 8px}
+  #awBody .ballot>b{font-size:15px;margin-bottom:4px}
+  #awBody .ballot button{padding:3px 6px;line-height:1.4}
+  #awBody .ballot small{font-size:12px}
+}
+@media (max-width:619px){
+  #curtain[data-mode=forge]{
+    --aw-inset:10px;--aw-gap:7px;padding-inline:max(4px,env(safe-area-inset-left)) max(4px,env(safe-area-inset-right))
+  }
+  #awBar,#awFoot{gap:7px;padding-block:6px}
+  #awBar .awCrest,#awBar:after{display:none}
+  #panel.awakening #dialogTitle{font-size:19px;letter-spacing:.02em}
+  #panel.awakening #timer{font-size:12px}
+  #panel.awakening #rerollHint{font-size:12px;gap:5px}
+  #rerollHint:before{display:none}
+  #panel.awakening #reroll,#panel.awakening #revise{padding:0 8px;letter-spacing:0;font-size:12px}
+  #awBar #reroll svg{display:none}
+  #awBody .gifts{grid-template-columns:minmax(0,1fr);gap:7px;max-width:none}
+  #awBody #forkToggle{padding:5px 9px;gap:5px 9px}
+  #awBody #forkToggle b{font-size:15px}
+  #awBody #forkSummary{font-size:12px}
+  #awBody #forkToggle strong{font-size:13px}
+  #awBody #forkToggle svg{width:21px;height:21px}
+  #awDetail summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;padding:7px 10px;gap:4px 7px}
+  #awName{font-size:16px}
+  #awIcon svg{width:18px;height:18px}
+  #awLink{grid-column:1/-1;grid-row:2;font-size:12px}
+  #awEffect{padding:2px 10px 8px}
+  #awFoot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 9px}
+  #awReview{grid-column:1/-1;grid-row:1;display:flex;justify-content:space-between;gap:4px;margin:0;align-items:center;text-align:left}
+  #awSelection{font-size:13px}
+  #awAfter{font-size:12px;text-align:right}
+  #panel.awakening #skipDraft{font-size:12px;gap:4px;padding-inline:7px}
+  #curtain[data-mode=forge] .awakening #pick{width:100%;font-size:14px;letter-spacing:0;gap:4px}
+  #awReview:first-child+#pick,#awFoot:has(#skipDraft[hidden]) #pick{grid-column:1/-1}
+  #awBody .ballot{padding:7px}
+  #awBody .ballot .routes{gap:5px}
+  #awBody .ballot button{font-size:14px;letter-spacing:0;line-height:1.5;padding:5px}
+}
+@media (max-width:370px){
+  #panel.awakening #rerollHint{display:none}
+  #awFoot #skipDraft{flex-direction:column;gap:0}
+  #awSelection,#awAfter{font-size:11px}
+  #pick svg{display:none}
+}
+
+
+/* A landscape phone has room for two utility controls side by side. An
+   expanded branch or details row takes the whole width, never the cards. */
+@media (min-width:620px) and (max-height:540px){
+  #awBar,#awFoot{padding-block:1px}
+  #awBody{padding-block:4px}
+  #draftPage:has(#forgeForks){
+    display:grid;grid-template-columns:minmax(180px,32%) minmax(0,1fr);align-items:start;gap:6px
+  }
+  #draftPage:has(#forgeForks) .forgeRefresh{grid-column:1/-1;order:2}
+  #awBody #forgeForks{margin-bottom:0}
+  #awBody:has(#routePage:not([hidden])) #forgeForks{margin-bottom:5px}
+  #draftPage:has(#awDetail[open]) #forgeForks,
+  #awBody #forgeForks:has(#forkToggle[aria-expanded=true]),
+  #awBody:not(:has(#awDetail)) #forgeForks{grid-column:1/-1}
+  #awBody #awDetail{margin:0}
+  #awBody #awDetail summary{gap:8px;padding:6px 9px}
+  #awBody #awDetail[open],#awBody:has(#forkToggle[aria-expanded=true]) #awDetail{grid-column:1/-1}
+  #awBody #awDetail #awLink{font-size:12px}
+  #awBody #forkToggle{padding:0 10px;gap:7px}
+  #awBody #forkToggle strong{grid-column:4}
+  #draftPage:has(#awDetail:not([open])) #forkToggle[aria-expanded=false] #forkSummary{display:none}
+  #awBody:has(#draftPage:not([hidden])) #forgeForks[data-pending] #forkToggle[aria-expanded=false] strong{font-size:0}
+  #awBody:has(#draftPage:not([hidden])) #forgeForks[data-pending] #forkToggle[aria-expanded=false] strong:before{content:"已选";font-size:13px}
+  #awBody .ballot{padding:3px 6px;margin-bottom:4px}
+  #awBody .ballot>b{margin:0 0 2px;font-size:14px}
+  #awBody #ballotCount{margin:1px 0 0}
+  #awBody .engraving{margin-block:0}
+}

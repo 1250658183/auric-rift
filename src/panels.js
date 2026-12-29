@@ -11,6 +11,9 @@ export {expeditionEndings}
 import {storyArchive} from './chronicle.js'
 export {dispatch,cleanArchive,ballot,tally,epilogue} from './chronicle.js'
 export {hud} from './hud.js'
+export {boonCard} from './boon-card.js'
+export {engraving} from './engraving.js'
+export {openAwakening} from './awakening.js'
 export {mountForks,forkChoice} from './forge-forks.js'
 export {hiveTrial,hiveConnection,mountHive,hiveChoice} from './hive-trial.js'
 export {armory,spoils,peddler,smithy,talents,refreshQuartermaster} from './quartermaster.js'
@@ -22,7 +25,7 @@ const help=touch?[
   ['左侧摇杆','移动'],['滑动屏幕右侧','瞄准'],['按住大准星并拖动','射击转向'],['轻触小准星','开镜或收镜'],['战术 / 终式','点按侧上方战技键'],['按住小地图','全图'],['靠近异象 / 倒地同伴','点按十字交互 / 长按十字救援'],['定位图标','标记目标或求救']
 ]:[
   ['移动 / 跳跃','WASD　空格'],['主射 / 瞄准 / 副射','左键　右键　V'],['换弹 / 切枪','R　1–3 或滚轮'],['冲刺 / 职业技能','Shift　F'],['战术技 / 终式','G　X'],
-  ['交互 / 救援 / 全图','E　长按 E　长按 Tab'],['背包 / 拾取 / 分解 / 分享','B　E　G　Q'],['营地 · 圣匣 / 行商 / 工匠','H　J　K'],['组队标记 / 倒地求救','Q 或鼠标中键'],['战斗菜单 / 静音','Esc　M'],['性能信息 / 重新捕获鼠标','F3　L']
+  ['交互 / 救援 / 全图','E　长按 E　长按 Tab'],['背包 / 拾取 / 分解 / 分享','B　E　G　Q'],['营地 · 圣匣 / 行商 / 工匠','H　J　K'],['领取后出发 / 取消准备','P'],['组队标记 / 倒地求救','Q 或鼠标中键'],['战斗菜单 / 静音','Esc　M'],['性能信息 / 重新捕获鼠标','F3　L']
 ]
 
 export function settings(menu){
