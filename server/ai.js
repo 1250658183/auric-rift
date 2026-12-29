@@ -1,3 +1,5 @@
+import {attackBudget} from './tempo.js'
+import {investigate,marketMate} from './coordination.js'
 import {orderRelay} from './relay.js'
 import {formationAction,formationWind,advanceCharge} from './formations.js'
 import {DT,dist,angle,diff,clamp,line,point,aim,beasts,moves,slide,mix} from '../shared/rules.js'
@@ -31,10 +33,19 @@ function select(e,room){
   const hunt=(room.group>1||room.act)&&!e.bounty&&!e.post&&e.kind!=='titan'&&room.players.length>1
   const ready=hunt&&e.cool<=.3&&!e.pair&&!(e.tauntUntil>room.time)
   const eye=ready&&point(e,torsoHeight(e))
+  const mate=hunt&&e.market&&e.cool<=.35&&marketMate(room,e)
+  const relay=mate&&!(e.tauntUntil>room.time)&&room.enemies.find(f=>f.hp&&f.role===mate&&
+    f.pair===e.pair&&f.squad===e.squad&&f.phase==='move'&&dist(f,e)<20)
+  const crossfire=relay&&line(point(e,torsoHeight(e)),point(relay,torsoHeight(relay)),room.map)
   for(const p of room.players){
     if(!p.hp||!p.online)continue
     const bias=threatBias(room,e,p)
     let cost=dist(e,p)+bias+(p.hide?32:0)+Math.sin(e.seed+p.slot*71)*3.9
+    if(e.market&&e.aggro===p.id&&e.until>room.time&&!p.hide&&!(e.tauntUntil>room.time)&&
+      line(point(e,torsoHeight(e)),point(p,1.13),room.map))cost-=16
+    if(crossfire&&!p.hide&&!p.flight&&p.inv<.6&&dist(p,e)<enemyRoles[e.role].range&&
+      !room.danger.some(h=>h.to===p.id&&h.life>0)&&line(point(e,torsoHeight(e)),point(p,1.13),room.map)&&
+      line(point(relay,torsoHeight(relay)),point(p,1),room.map))cost-=23
     if(ready){
       if(!line(eye,point(p,1.13),room.map))cost+=7
       let incoming=0
@@ -161,18 +172,21 @@ function pursue(e,p,room){
   const kind=e.kind,form=guardian(e),b=form||enemyRoles[e.role||kind],t=room.time,d=dist(e,p)
   const r=b.r
   const boss=!!form,ranged=(form?.kind||kind)==='wing'||kind==='ray'||kind==='hawk'
-  const los=line(point(e,torsoHeight(e)),point(p,1.13),room.map)
+  const field=!boss&&!e.bounty&&!e.post&&!e.link&&room.site!==4&&(room.group>1||room.act>0)
+  const los=!(field&&p.hide)&&line(point(e,torsoHeight(e)),point(p,1.13),room.map)
+  const search=field&&investigate(room,e,p,los,r)
   let active=0,anotherHawk=false
   for(const f of room.enemies)if(f.hp&&f.victim===p.id&&(f.phase==='wind'||f.phase==='strike')){
     active++
     if(kind==='hawk'&&f.kind==='hawk')anotherHawk=true
   }
-  const order=e.bounty?courierOrder(room,e,p):e.role==='conch'&&los?tideOrder(room,e,p):squadOrder(room,e,p,los)
+  const order=search?{position:search,canAttack:false}:e.bounty?courierOrder(room,e,p):e.role==='conch'&&los?tideOrder(room,e,p):squadOrder(room,e,p,los)
   const goal=order?.position||p,tactical=goal!==p
   const close=boss||d<b.range
   const canHit=boss||los&&(!ranged||d>1.4||order?.shield)
   const aligned=Math.abs(diff(e.yaw,angle(e,p)))<(boss?.34:.4)
-  if(e.cool<=0&&close&&canHit&&aligned&&active<(boss?10:4)&&!anotherHawk&&!p.hide&&order?.canAttack!==false){
+  if(e.cool<=0&&close&&canHit&&aligned&&active<(boss?10:4)&&!anotherHawk&&!p.hide&&order?.canAttack!==false&&
+     (!field||e.squad<0||active<attackBudget(room,e,p))){
     const action=e.role==='conch'&&!order?.shield?'shot':chooseAttack(e,d,los,room)
     prepare(e,p,action,room);return
   }

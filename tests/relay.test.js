@@ -4,6 +4,7 @@ import {Run} from '../server/run.js'
 import {harm} from '../server/arsenal.js'
 import {stepEnemy} from '../server/ai.js'
 import {reply,stepThreats} from '../server/fields.js'
+import {assistLabel} from '../src/formation-cues.js'
 import {orderRelay} from '../server/relay.js'
 import {exposedToRelay} from '../shared/factions.js'
 import {DT} from '../shared/rules.js'
@@ -77,6 +78,45 @@ test('direct weak hit, death or stun cuts a telegraph, ordinary damage does not'
     step(r,110)
     assert.equal(life(p),before-(reason==='body'?30:0))
     assert.equal(r.events.filter(ev=>ev.type==='relay').at(-1).intent,['body','wall'].includes(reason)?'impact':'cancel')
+    assert.equal(r.danger.length,0)
+  }
+})
+
+test('an ally gets credit only if the interrupted order still exposes its target',()=>{
+  for(const outcome of ['weak','death','self','moved','immune','wall','offline']){
+    const {r,p,q,e}=arena(0,2)
+    assert.ok(orderRelay(r,e))
+    assert.equal(r.danger[0].to,q.id)
+    if(outcome==='moved')q.x=-20
+    if(outcome==='wall')r.map.blocks.push(wall)
+    if(outcome==='immune')q.inv=3
+    if(outcome==='offline')q.online=false
+    const death=outcome==='death'
+    harm(r,outcome==='self'?q:p,e,death?1e5:1,!death)
+    step(r,3)
+    const ev=r.events.filter(x=>x.type==='relay')
+    assert.deepEqual(ev.map(x=>x.intent),['start','cancel'])
+    const end=ev[1],credit=death||outcome==='weak'
+    assert.equal(end.reason,death?'death':'weak')
+    assert.equal(end.covered,credit?q.id:undefined,outcome)
+    assert.equal(assistLabel(end,p.id,r.players),credit?'替 P1 打断追击':'')
+    assert.equal(assistLabel(end,q.id,r.players),credit?'P0 替你打断追击':'')
+    assert.equal(assistLabel(end,999,r.players),'')
+  }
+})
+
+test('a killing volley clears each outstanding order once without an assist or late damage',()=>{
+  for(const lost of [false,true]){
+    const {r,b,e,p}=arena()
+    assert.ok(orderRelay(r,e))
+    if(lost){p.hp=0;r.revives=0}else b.hp=0
+    const hp=life(p)
+    r.step(new Map());r.step(new Map())
+    const ev=r.events.filter(x=>x.type==='relay')
+    assert.deepEqual(ev.map(x=>x.intent),['start','cancel'])
+    assert.equal(ev[1].id,ev[0].id);assert.equal(ev[1].reason,'end')
+    assert.equal(ev[1].covered,undefined)
+    assert.equal(life(p),hp)
     assert.equal(r.danger.length,0)
   }
 })

@@ -5,7 +5,7 @@ import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,is
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=29
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=30
 // Keep the original six saved bits. Every element has two inscriptions.
 // The starter weapons retain their original effects.
 export const runes=[

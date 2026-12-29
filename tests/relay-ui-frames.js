@@ -40,7 +40,8 @@ const browser=await chromium.launch({headless:true,
   executablePath:process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined),
   args:['--disable-background-networking','--disable-sync','--enable-unsafe-swiftshader','--use-angle=swiftshader']})
 try{
-  for(const touch of [true,false]){
+  // --touch-only reruns the phone proof without overwriting desktop captures.
+  for(const touch of process.argv.includes('--touch-only')?[true]:[true,false]){
     const device=touch?'phone':'desktop'
     const viewport=touch?{width:844,height:390}:{width:1280,height:720}
     const page=await browser.newPage({viewport,hasTouch:touch,isMobile:touch,serviceWorkers:'block'})
@@ -67,7 +68,7 @@ try{
       const {dispatch}=await import('/src/chronicle.js')
       const el=id=>document.getElementById(id)
       el('home').hidden=true;el('play').hidden=false;decorate()
-      const opts={quality:touch?'basic':'high',shake:0,fov:68,archive:[],endings:[],letters:0}
+      const opts={quality:touch?'low':'high',shake:0,fov:68,archive:[],endings:[],letters:0}
       const view=new Renderer(el('scene'),el('overlay'),opts)
       const g={opts,view,ping:20,active:()=>true,save(){},menu:{}}
       g.controls=new Controls(g);g.controls.failed=true
@@ -80,6 +81,7 @@ try{
         const p=s.players.find(p=>p.id===id)
         Object.assign(g,{state:s,me:p,gun:p.gun,yaw:p.yaw,pitch:p.pitch})
         labels.length=0
+        for(const ev of s.events)if(ev.type==='relay')view.ui.event(ev,id)
         hud(g,p);dispatch(g,s,s,p);view.frame(s,p,1/60,s.time)
         const box=key=>el(key).getBoundingClientRect()
         const a=box('alert')
@@ -89,13 +91,14 @@ try{
         })
         return {touch,hint:el('hint').textContent,alert:el('alert').textContent,boss:el('boss').innerText,chip:el('relayClock').textContent,
           labels,underControl,overlap:box('boss').bottom>box('dispatch').top&&!el('dispatch').hidden,
-          gl:view.renderer.getContext().getError(),marks:view.formation.floors.filter(m=>m.visible).length}
+          basic:view.post.basic,gl:view.renderer.getContext().getError(),marks:view.formation.floors.filter(m=>m.visible).length}
       }
     })
     for(let zone=0;zone<4;zone++){
       const {r,p,q,e}=prepare(zone)
       async function capture(name,who=p){
         const info=await page.evaluate(args=>window.frame(args),{s:r.snapshot(),id:who.id})
+        assert.equal(info.basic,touch,'expected '+(touch?'low':'high')+' renderer path')
         await page.screenshot({path:out+'/'+device+'-'+name+'.png'})
         console.log(device,name,info.alert,info.chip)
         assert.deepEqual(errors,[])
@@ -119,10 +122,11 @@ try{
         const ally=await capture('assist',q)
         assert.match(ally.chip,/队友/)
         assert.equal(ally.alert,'')
-        assert.ok(interruptRelay(r,e))
+        assert.ok(interruptRelay(r,e,q.id))
         r.danger=r.danger.filter(h=>resolveRelay(r,h,r.alive))
         const clear=await capture('cancel')
-        assert.equal(clear.alert,'')
+        assert.equal(clear.alert,'夜雨 替你打断追击')
+        assert.equal((await capture('protected',q)).alert,'替 云舟 打断追击')
         assert.ok(!clear.labels.some(t=>t.includes('断追击')))
         const b=r.enemies[0]
         reply(r,b,p);r.time+=1.56;reply(r,b,p)
@@ -133,6 +137,7 @@ try{
         Object.assign(s,{site:1,group:2,mobs:[],events:[],hazards:[],hunt:{leader:e.id,site:1},
           drops:[{id:501,kind:'core',mob:e.id,life:13.8,x:p.x+8,y:p.y,z:p.z}]})
         const info=await page.evaluate(args=>window.frame(args),{s,id:p.id})
+        assert.equal(info.basic,touch,'expected '+(touch?'low':'high')+' renderer path')
         assert.match(info.hint,/猎钟核心 · 8 米　14 秒/)
       }
     }

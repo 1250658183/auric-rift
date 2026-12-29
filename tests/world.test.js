@@ -54,9 +54,12 @@ function vault(map,b,hero){
 
 for(const [index,map] of maps.entries()){
   test(map.name+' has open flanks, connected sites and traversable slopes',()=>{
-    const original=map.blocks.filter(q=>!q.pass)
+    const original=map.blocks.filter(q=>!q.pass&&!q.market)
+    const market=map.blocks.filter(q=>q.market)
+    assert.equal(market.length,index===0?15:0)
+    if(!index)assert.deepEqual(market,map.bazaar.blocks)
     assert.ok(original.length>=46&&original.length<=96)
-    assert.equal(map.blocks.length-original.length,index===3?20:19)
+    assert.equal(map.blocks.filter(q=>q.pass).length,index===3?20:19)
     assert.ok(map.spawns.length>=62)
     assert.ok(map.d*2>=180&&map.w*2>=85&&map.peak>9)
     assert.equal(map.points.length,5)
@@ -80,7 +83,13 @@ for(const [index,map] of maps.entries()){
       assert.ok(Math.abs(a.x)+a.w<map.w&&Math.abs(a.z)+a.d<map.d)
       assert.ok(a.w>0&&a.d>0&&a.h>0)
       for(const b of map.blocks.slice(i+1)){
-        assert.ok(Math.abs(a.x-b.x)>a.w+b.w||Math.abs(a.z-b.z)>a.d+b.d)
+        const gap=Math.max(Math.abs(a.x-b.x)-(a.w+b.w),Math.abs(a.z-b.z)-(a.d+b.d))
+        // The shop's four corners and the two fitted counters join flush.
+        // No overlap (or new pairing) is permitted even inside the market.
+        if(a.market==='wall'&&['frontWest/west','frontEast/sideSouth','backWest/west','backEast/sideNorth',
+          'frontEast/shelf','sideSouth/shelf','west/counter'].includes(a.part+'/'+b.part)){
+          assert.ok(b.market&&Math.abs(gap)<1e-9)
+        }else assert.ok(gap>0)
       }
     }
   })

@@ -26,14 +26,23 @@ function footprint(room,guard,player,aspect){
   return {...target,...start,end,shape:'lane',r:aspect===3?1.55:1.82,span:aspect===3?1.46:1.32}
 }
 
-function finish(room,h,intent){
-  room.event('relay',{id:h.id,owner:h.owner,to:h.to,aspect:h.aspect,intent})
+function finish(room,h,intent,reason,by){
+  const p=by&&by!==h.to&&room.alive.find(q=>q.id===h.to)
+  const covered=p&&p.inv<Math.max(h.life,1e-6)&&exposedToRelay(h,p,room.map)?p.id:undefined
+  room.event('relay',{id:h.id,owner:h.owner,to:h.to,aspect:h.aspect,intent,reason,by,covered})
 }
 
-export function interruptRelay(room,e){
+// A lethal shot and a pending telegraph may share one tick. Closing the
+// encounter bypasses stepThreats, so settle its outstanding orders here.
+export function clearRelays(room){
+  for(const h of room.danger)if(h.type==='relay')finish(room,h,'cancel','end')
+  room.danger=room.danger.filter(h=>h.type!=='relay')
+}
+
+export function interruptRelay(room,e,by){
   const hazard=room.danger.find(h=>h.type==='relay'&&h.owner===e.id&&!h.cancelled)
   if(!hazard)return false
-  hazard.cancelled=true
+  hazard.cancelled=true;hazard.by=by
   return true
 }
 
@@ -67,10 +76,13 @@ export function orderRelay(room,e){
 }
 
 export function resolveRelay(room,h,alive){
-  const guard=room.enemies.find(q=>q.id===h.owner&&q.link&&q.hp)
+  const owner=room.enemies.find(q=>q.id===h.owner&&q.link)
+  const guard=owner?.hp?owner:null
   if(h.cancelled||!guard||guard.phase==='stun'||!room.enemies.some(e=>e.hp&&e.kind==='titan')){
     if(guard)guard.relayBusy=0
-    finish(room,h,'cancel')
+    const reason=h.cancelled?'weak':!owner?'missing':!guard?'death':guard.phase==='stun'?'stun':'end'
+    const by=h.cancelled?h.by:reason!=='end'&&owner?.stoppedBy?.t===room.t?owner?.stoppedBy?.by:undefined
+    finish(room,h,'cancel',reason,by)
     return false
   }
   if(h.life>0)return true

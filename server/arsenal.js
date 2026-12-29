@@ -147,7 +147,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
       e.stress=0;stun=true;change(e,'stun',e.kind==='titan'?(team?1.61:1.23):.7);p.breaks++
     }
   }
-  if(e.link&&e.hp&&direct&&critical&&dealt&&interruptRelay(room,e)){
+  if(e.link&&e.hp&&direct&&critical&&dealt&&interruptRelay(room,e,p.id)){
     change(e,'stun',.74);stun=true;p.breaks++
   }
   if(hit.interrupt&&e.hp&&dealt&&!stun){stun=true;p.breaks++}
@@ -159,6 +159,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   const pos=critical?weak(e):center(e),kill=!e.hp,origin=hit.origin||point(p,EYE)
   const distance=Math.hypot(pos.x-origin.x,pos.y-origin.y,pos.z-origin.z)
   const direction=distance>.001?{x:(pos.x-origin.x)/distance,y:(pos.y-origin.y)/distance,z:(pos.z-origin.z)/distance}:undefined
+  if(kill||stun)e.stoppedBy={by:p.id,t:room.t}
   room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill,stun,pos,direction,source,lucky,element,reaction,
     layer:split.layer,broken:split.broken||undefined,health,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak,
     weapon:hit.weapon,gun:hit.slot,kit:hit.kit,activation:hit.activation?.id,mechanism:hit.mechanism||undefined,target:hit.activation?.target})

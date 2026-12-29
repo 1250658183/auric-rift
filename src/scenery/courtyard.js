@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {shared} from './materials.js'
+import {bazaarRoads,bazaarFloor} from './bazaar-materials.js'
 
 // Wind the roads around the actual landmarks. Bake distance to their centre
 // into the spare alpha channel so mobile GPUs do no curve work per fragment.
@@ -106,15 +107,29 @@ export function courtyard(root,map,{globals,light}){
   const markings=new Float32Array(map.terrain.length)
   const field=floorField(map,light.position,markings)
   const deck=new T.MeshPhongMaterial({specular:0x191114,shininess:23})
+  if(map.bazaar)deck.defines={BAZAAR:1}
   deck.onBeforeCompile=s=>{
     Object.assign(s.uniforms,globals,{uMask:{value:field},uSize:{value:new T.Vector2(w,d)},
       uSites:{value:map.points.map(p=>new T.Vector2(p.x,p.z))}})
+    if(map.bazaar){
+      const {shop,doors,gate}=map.bazaar
+      s.uniforms.uShop={value:new T.Vector4(shop.x,shop.z,shop.w,shop.d)}
+      s.uniforms.uDoors={value:new T.Vector4(doors.front.x,doors.back.x,doors.side.z,doors.front.width*.5)}
+      s.uniforms.uGate={value:new T.Vector2((gate[0].x+gate[1].x)*.5,gate[0].z)}
+    }
     s.vertexShader=`varying vec3 worldPoint;
       attribute float road;
       varying float route;
+      #ifdef BAZAAR
+      attribute vec3 corridors;
+      varying vec3 bazaar;
+      #endif
     `+s.vertexShader.replace('#include <begin_vertex>',`
       vec3 transformed=position;
       route=road;
+      #ifdef BAZAAR
+      bazaar=8.*corridors;
+      #endif
       worldPoint=(modelMatrix*vec4(position,1.)).xyz;
     `)
     s.fragmentShader=shared+`
@@ -123,6 +138,11 @@ export function courtyard(root,map,{globals,light}){
       uniform sampler2D uMask;
       uniform vec2 uSize;
       uniform vec2 uSites[5];
+      #ifdef BAZAAR
+      varying vec3 bazaar;
+      uniform vec4 uShop,uDoors;
+      uniform vec2 uGate;
+      #endif
       float band(float r,float radius,float halfWidth,float soft){
         return 1.-smoothstep(halfWidth,halfWidth+soft,abs(r-radius));
       }
@@ -240,6 +260,7 @@ export function courtyard(root,map,{globals,light}){
         mosaic=mix(mosaic,uTrim*(.33+slab.g),dark*.84);
         mosaic=mix(mosaic,uRim*(.33+.68*slab.g),band(r,14.,.061,soft));
       }
+      ${bazaarFloor}
       diffuseColor.rgb=mosaic;
     `).replace('#include <opaque_fragment>',`
       vec3 view=normalize(cameraPosition-worldPoint);
@@ -252,6 +273,11 @@ export function courtyard(root,map,{globals,light}){
         vec3 glint=skySample(lobe);
         float spec=pow(max(0.,dot(lobe,uSunDir)),17.);
         float fresnel=graze*graze*(uWet+.12*metal)*(1.-dust*.85);
+        #ifdef BAZAAR
+        // The hand-woven runner absorbs glare, glazed thresholds keep it.
+        fresnel*=1.-.94*nap;
+        spec*=1.-.92*nap;
+        #endif
         outgoingLight+=fresnel*mix(glint,uHorizon,.24)*(.25+relief*.5);
         outgoingLight+=spec*uSunTint*(.09+metal*.25)*(1.-dust)*(.3+relief);
       }
@@ -264,6 +290,10 @@ export function courtyard(root,map,{globals,light}){
       outgoingLight+=thread*pathEdge*(.083+.24*braid+.12*metal);
       outgoingLight+=mask.g*uShine*(.045+.12*heat)*(.72+.28*sin(p.x+uTime*1.3));
       outgoingLight*=contact;
+      #ifdef BAZAAR
+      outgoingLight*=mix(vec3(1.),vec3(.64,.73,.81),shelter);
+      outgoingLight*=mix(vec3(1.),vec3(1.21,1.02,.83),weight*(.56+.44*nap));
+      #endif
       vec3 indirectFloor=reflectedLight.indirectDiffuse;
       float shade=1.-smoothstep(.014,.083,reflectedLight.directDiffuse.g-.39*indirectFloor.g);
       outgoingLight*=mix(vec3(1.),vec3(.74,.85,.99),shade*.91);
@@ -272,6 +302,7 @@ export function courtyard(root,map,{globals,light}){
   }
   const surface=new T.PlaneGeometry(2*w,2*d,2*w,2*d)
   surface.setAttribute('road',new T.BufferAttribute(markings,1))
+  if(map.bazaar)surface.setAttribute('corridors',new T.BufferAttribute(bazaarRoads(map),3,true))
   const position=surface.getAttribute('position')
   for(let i=0;i<position.count;i++)position.setZ(i,map.terrain[i])
   surface.computeVertexNormals()

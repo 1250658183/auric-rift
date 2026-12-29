@@ -1,5 +1,6 @@
 import {starObjective} from './star-objective.js'
 import {drawHiveSight,forkedHive,hiveCue} from './hive-cues.js'
+import {marketPlace} from '../shared/bazaar.js'
 import {formationRole,threat,breakTarget,formationMap,relayCue} from './formation-cues.js'
 import {factions} from '../shared/factions.js'
 import {stationNames} from '../shared/camp.js'
@@ -82,7 +83,7 @@ export class Overlay{
   }
   reset(){
     this.numbers=[];this.side=1;this.pulse=0;this.hit=0;this.hitColor=null;this.impact=null
-    this.hurt=0;this.dirs=[];this.dash=0;this.spotted=0;this.warning='';this.comboBroken=0;this.combo=null;this.vaultCue=false
+    this.hurt=0;this.dirs=[];this.dash=0;this.spotted=0;this.warning='';this.comboBroken=0;this.combo=null;this.assist=null;this.assistLeft=0;this.vaultCue=false
   }
   // Show local recoil immediately. Only an accepted server hit can
   // light the centre cross, even if a predicted ray touched a body.
@@ -109,6 +110,9 @@ export class Overlay{
     if(e.type==='dash'&&e.id===id)this.dash=.29
     if(e.type==='formation'&&e.intent==='cancel'&&e.partner&&this.combo?.owner===e.owner&&this.combo.partner===e.partner)
       this.comboBroken=.75
+    if(e.covered&&e.by&&e.intent==='cancel'&&(id===e.covered||id===e.by)){
+      this.assist=e;this.assistLeft=1.55
+    }
     if(e.type==='squad'&&e.role==='spotter'&&e.target===id)this.spotted=2.8
     if((e.type==='intercept'||e.type==='chip'||e.type==='shatter')&&e.by===id){
       this.hit=.205;this.crit=e.type!=='chip';this.kill=e.type==='shatter';this.hitColor=null
@@ -125,6 +129,7 @@ export class Overlay{
     this.hurt=Math.max(0,this.hurt-dt);this.hit=Math.max(0,this.hit-dt)
     this.dash=Math.max(0,this.dash-dt);this.pulse=Math.max(0,this.pulse-7*dt)
     this.spotted=Math.max(0,this.spotted-dt)
+    if(this.assist&&(this.assistLeft-=dt)<=0)this.assist=null
     this.comboBroken=Math.max(0,this.comboBroken-dt)
     const impact=this.impact
     if(impact){
@@ -277,7 +282,8 @@ export class Overlay{
       const color=mark.kind==='help'?amber:heroes[author.hero].color
       const label=({here:'集合',focus:'集火',help:'求援'})[mark.kind]
       if(!pt){ping(pos,'◆ '+label,color);continue}
-      const message='◆ '+label+'  '+(mark.by===p.id?'我':author.name)+'  '+Math.round(dist(pos,p))+' m'
+      const place=marketPlace(map,pos)
+      const message='◆ '+label+(place?' · '+place:'')+'  '+(mark.by===p.id?'我':author.name)+'  '+Math.round(dist(pos,p))+' m'
       const at=slot(message,...pt,mark.kind==='help')
       if(!at)continue
       c.globalAlpha=clamp((mark.until-state.time)*3,0,1)
@@ -592,6 +598,22 @@ export class Overlay{
     c.strokeStyle='#d9deca99';c.strokeRect(-m.w*k,-m.d*k,2*m.w*k,2*m.d*k)
     c.fillStyle='#cec7b467'
     for(const b of m.blocks)c.fillRect((b.x-b.w)*k,(b.z-b.d)*k,b.w*2*k,b.d*2*k)
+    // Reinforce the three openings at radar scale. Keep the actual gaps
+    // transparent so hard cover and navigable floor remain distinct.
+    if(m.bazaar&&(full||dist(m.points[1],p)<58)){
+      c.fillStyle='#ffd997cc'
+      for(const b of m.bazaar.blocks){
+        c.fillRect((b.x-b.w)*k,(b.z-b.d)*k,Math.max(1,b.w*2*k),Math.max(1,b.d*2*k))
+      }
+      c.save()
+      c.lineCap='round'
+      c.strokeStyle='#69e8dbc0';c.lineWidth=full?1.6:1.2
+      for(const [key,q] of Object.entries(m.bazaar.doors)){
+        const dx=key==='side'?0:1.45*k,dz=key==='side'?1.45*k:0
+        c.beginPath();c.moveTo(q.x*k-dx,q.z*k-dz);c.lineTo(q.x*k+dx,q.z*k+dz);c.stroke()
+      }
+      c.restore()
+    }
     for(const route of m.trails){
       if(!full&&p.x*route.side<m.heart-53)continue
       const tint=route.high?'#ffbc68':'#7beae5'

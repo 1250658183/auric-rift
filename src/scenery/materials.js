@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {primeMetal} from '../metal.js'
 import {stagedTexture} from '../textures.js'
+import {bazaarSkin,bazaarFinish} from './bazaar-materials.js'
 
 // All scenes share the same three images. The 1-pixel maps are valid samplers
 // while a slow connection is loading. A missing sheet preserves the shapes.
@@ -78,7 +79,7 @@ export function workshop(index,root,high) {
       tool=brush;
       stagePos=(modelMatrix*vec4(transformed,1.)).xyz;
     `)
-    shader.fragmentShader=shared+`
+    shader.fragmentShader=shared+bazaarSkin+`
       varying vec4 tool;
       varying vec3 stagePos;
     `+shader.fragmentShader
@@ -110,6 +111,8 @@ export function workshop(index,root,high) {
           vec3 brocade=tile>11.5?vec3(2.38,2.07,1.78)*cloth:cloth;
           sampleColor=mix(cloth.rrr*dye,brocade,smoothstep(.043,.15,cloth.g));
         }
+        if(tile>13.5&&tile<19.5)
+          sampleColor=bazaarTile(tile,tool.xy,stagePos,inverseTransformDirection(normalize(vNormal),viewMatrix));
         diffuseColor.rgb*=sampleColor;
       `)
       .replace('#include <normal_fragment_maps>',`
@@ -130,7 +133,7 @@ export function workshop(index,root,high) {
         float fres=1.-max(0.,dot(viewDir,worldNorm));
         vec3 ray=reflect(-viewDir,worldNorm);
         float roughness=clamp(dot(sampleColor,vec3(.31,.5,.19))*.55,.15,1.);
-        if(isMetal>.5){
+        ${bazaarFinish}if(isMetal>.5){
           float line=pow(max(0.,1.-abs(ray.y-.27)),14.)+.63*pow(max(0.,1.-abs(ray.y+.16)),17.);
           float edge=pow(fres,3.);
           vec3 horizon=mix(vec3(.15,.087,.061),uSkyTint*.68,smoothstep(.03,.4,ray.y));

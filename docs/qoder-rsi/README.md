@@ -4,6 +4,8 @@
 
 后续进展见 [0.20 一枪两路](expedition-forks.md)，包括常规远征改造与 D 版正式接入。
 
+新一轮调研见 [16 个 3D 与 FPS 仓库](fps-references.md) · [离线图文版](fps-review.html) · [来源明细](fps-sources.csv)。对应实现与测试见 [0.23 西风集市](westwind.md)，含 [玩家战术图](westwind-map.svg) 与 [同机位对照](westwind/index.html)。
+
 ## 建议先做的事
 
 让玩家在捡到武器的那一刻就能想到一个新打法，并在下一场验证它。**把第一笔研发投入放在拾取时的理解和同一把枪的玩法分支上。** 同时选一把枪和一只怪做美术对照，暂缓全量换模和扩大枪械目录。

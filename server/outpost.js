@@ -5,7 +5,8 @@ import {maps,ground} from '../shared/maps.js'
 // existing guard rig and ordinary bullet collision with hostile guards.
 const d=Math.SQRT1_2
 export const tracks=[
-  [null,[-35,34,d,d],[37,20,1,0]],
+  // Patrol the west alley, visible end to end from the Red Sail overlook.
+  [null,[-40,30,0,1],[37,20,1,0]],
   [null,[43,44,d,-d],[-40,9,1,0]],
   [null,[-41,42,0,1],[38,-1,1,0]],
   [null,[39,46,0,1],[-31,-14,1,0]]

@@ -50,8 +50,10 @@ function draft(room,style){
 }
 
 function section(){return {hurt:0,downs:0,peakHurt:0,saves:0}}
+function interruptions(){return {reasons:{},assists:0,credited:0,covered:0}}
 function startZone(r){
   return {act:r.act,zone:r.zone,start:r.t,field:section(),bossFight:section(),mobs:new Map(),
+    beats:{},focusTicks:0,maxIncoming:0,formation:interruptions(),relay:interruptions(),
     links:new Map(),relays:new Map(),nearReplies:new Set(),opening:{ticks:0,hurt:0,downs:0,damage:0,nearReplies:0}}
 }
 // A real attack can miss or be dodged. Count the first contact frame of a
@@ -64,6 +66,12 @@ function release(m,t,action){
 }
 function record(zone,r){
   const t=r.t
+  if(r.tempo&&r.phase==='play'&&!r.travel.length&&r.alive.length){
+    const {beat,focus,incoming}=r.tempo
+    zone.beats[beat]=(zone.beats[beat]||0)+1
+    if(focus!=null)zone.focusTicks++
+    zone.maxIncoming=Math.max(zone.maxIncoming,incoming)
+  }
   for(const e of r.enemies){
     // Inactive lookouts (including the boss on the pass) are not fighting.
     if(e.post)continue
@@ -116,7 +124,20 @@ function record(zone,r){
       // hazard. Count the outcome of that ID only, not its extra fragments.
       const marks=e.type==='formation'?zone.links:zone.relays
       if(e.intent==='link'||e.intent==='start')marks.set(e.id,'pending')
-      else if(marks.has(e.id))marks.set(e.id,e.intent)
+      else if(marks.get(e.id)==='pending'){
+        marks.set(e.id,e.intent)
+        if(e.intent==='cancel'){
+          const stats=zone[e.type]
+          const reason=e.reason??'unknown'
+          stats.reasons[reason]=(stats.reasons[reason]||0)+1
+          if(e.by!=null){
+            stats.credited++
+            if(e.to!=null&&e.by!==e.to)stats.assists++
+          }
+          // Only the authority can confirm the targeted ally was still exposed.
+          if(e.covered!=null)stats.covered++
+        }
+      }
       if(e.type==='formation'&&e.intent==='impact')release(zone.mobs.get(e.owner),t,e.role)
     }
     if(e.type==='regional')release(zone.mobs.get(e.owner),t,e.role)
@@ -175,7 +196,8 @@ function pack(zone){
     const statuses=[...marks.values()]
     return {warnings:marks.size,impacts:statuses.filter(v=>v==='impact').length,cancels:statuses.filter(v=>v==='cancel').length}
   }
-  return {act,zone:map,field,combos:outcomes(zone.links),relays:outcomes(zone.relays),
+  return {act,zone:map,field,combos:{...outcomes(zone.links),...zone.formation},relays:{...outcomes(zone.relays),...zone.relay},
+    tempo:{ticks:zone.beats,focusTicks:zone.focusTicks,maxIncoming:zone.maxIncoming},
     mobs:cohort('mob'),elite:cohort('elite'),hunt:cohort('hunt'),
     boss:b?{...bossFight,hp:b.hp,damage:b.damage,stages:b.stages,
       nearReplies:zone.nearReplies.size,

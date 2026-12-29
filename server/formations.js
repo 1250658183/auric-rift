@@ -1,5 +1,6 @@
 // The geometry in a formation warning is immutable. Movement, target changes
 // and interpolation can never quietly relocate a second hit after the tell.
+import {marketMate} from './coordination.js'
 import {factions,exposedToFormation} from '../shared/factions.js'
 import {DT,RADIUS,aim,angle,clamp,dist,free,line,moves,point,slide} from '../shared/rules.js'
 import {deck,onBridge} from '../shared/terrain.js'
@@ -14,12 +15,17 @@ const live=e=>e?.hp>0&&e.phase!=='stun'&&e.phase!=='spawn'&&!e.bounty&&!e.link&&
 const clear=(room,e,f)=>live(f)&&dist(e,f)<=20&&line(centre(e),centre(f),room.map)
 
 function partner(room,e,p){
-  const f=factions[room.zone]
-  if(f?.roles[1]!==e.role||!live(e)||room.site===4||dist(e,p)<4)return
+  const f=factions[room.zone],mate=marketMate(room,e)
+  if(!f||!mate&&f.roles[1]!==e.role||!live(e)||room.site===4||dist(e,p)<4)return
+  // The target can finish a short dash before either lock lands. Keep
+  // the longer protection on actual revives and airborne entry.
+  if(mate&&(p.hide||p.flight||p.inv>e.duration||room.players.some(q=>q.online&&!q.hp)||
+    room.danger.some(h=>h.life>0&&(h.to===p.id||h.type==='feather'&&dist(p,h)<h.r+3))))return
   // No double link on one rider. A lone primary is still a real attack.
   if(room.danger.some(h=>h.type==='formation'&&h.partner&&h.life>0&&h.to===p.id))return
   const other=room.enemies.filter(b=>b!==e&&b.role!==e.role&&f.roles.includes(b.role)&&
     dist(b,p)>=4&&(!e.squad||!b.squad||e.squad===b.squad)&&
+    (!mate||b.role===mate&&b.market===e.market&&b.pair===e.pair&&b.phase==='move')&&
     clear(room,e,b)&&line(centre(b),point(p,1),room.map)&&!relaying(room,b))
   // Prefer a planned pair, then a real crossing angle over stacked beams.
   const score=b=>dist(e,b)-Math.abs(Math.sin(angle(p,b)-angle(p,e)))*12-
@@ -35,9 +41,9 @@ export function maintainingAttack(room,e){
   return room.danger?.some(h=>h.type==='formation'&&h.life>0&&
     (h.partner===e.id||h.owner===e.id))
 }
-function notify(room,h,intent){
+function notify(room,h,intent,detail){
   const {id,owner,to,role,partner,shape,r,inner,end}=h
-  room.event('formation',{id,owner,to,role,partner,shape,r,inner,pos:point(h),end,intent})
+  room.event('formation',{id,owner,to,role,partner,shape,r,inner,pos:point(h),end,intent,...detail})
 }
 // Recede from blocked endpoints. Do not send a charge over a ledge or
 // through a pillar: a body is wider than the beam that marked its course.
@@ -78,7 +84,10 @@ export function formationWind(room,e,p){
     if(origin!==start)h.origin=origin
     strikes.set(h,{dmg,force,origin})
     room.danger.push(h)
-    if(duo&&!linked){linked=true;notify(room,h,'link')}
+    if(duo&&!linked){
+      if(market)peer.vx=peer.vz=0
+      linked=true;notify(room,h,'link')
+    }
   }
   const lane=(start,end,r,opts)=>add('lane',start,r,{...opts,end})
   const echo=(target,r,lag,dmg)=>add('disc',target,r,{duo:true,lag,dmg})
@@ -90,6 +99,7 @@ export function formationWind(room,e,p){
   // rider's current crossing direction once, never steer after the warning.
   // A move-phase helper starts its own cast on the next beat, not on top
   // of the leader. Stagger, cover and killing either end can still cancel.
+  const market=peer&&marketMate(room,e)
   const coordinated=peer&&e.pair&&(room.act||room.group>1||e.squad<0)
   if(coordinated&&peer.phase==='move')peer.cool=Math.max(peer.cool,.47)
   const trail=coordinated?predict(.34,2.4):b
@@ -97,15 +107,38 @@ export function formationWind(room,e,p){
   switch(role){
     case 'banner':
       lane(a,forward(),1.25)
-      if(ally)lane(ally,toward(room,ally,coordinated?predict(.72,5.2):b,2.8),1.2,{duo:true,lag:.26,dmg:21})
+      if(market==='kestrel'){
+        // The flag pins the old lane. The bird aims across the next one,
+        // then holds its own fan so the player can reverse out of the X.
+        for(const seconds of [.68,.34,0]){
+          const cross=predict(seconds,4.8),finish=toward(room,ally,cross,2.2)
+          if(Math.abs(Math.sin(angle(ally,cross)-yaw))<.2||dist(ally,finish)+.1<dist(ally,cross))continue
+          lane(ally,finish,1.02,{duo:true,lag:.43,dmg:moves.kestrel.dmg})
+          peer.cool=Math.max(peer.cool,delay+.64)
+          break
+        }
+      }else if(ally)lane(ally,toward(room,ally,coordinated?predict(.72,5.2):b,2.8),1.2,{duo:true,lag:.26,dmg:21})
       break
     case 'kestrel':
       for(const side of [-1,0,1])lane(a,offset(room,a,aim(yaw+side*.205),d+3),.72)
       break
     case 'jackal':case 'wheelhound':{
-      const end=toward(room,a,b,2.6,.47)
+      // Stop the coordinated rush at the lock point. Overshooting it
+      // would double-hit the trap and break sight of the scorpion.
+      const end=toward(room,a,b,market==='sapper'?0:2.6,.47)
       charges.set(e,{start:a,end})
       lane(a,end,1.42)
+      if(market==='sapper'){
+        // A second tell behind the charge punishes a straight backpedal.
+        // There is no follow-up if a wall cuts off the retreat.
+        for(const shift of [0,.38,-.38,.72,-.72]){
+          const trap=offset(room,b,aim(yaw+shift),3.5,RADIUS)
+          if(dist(b,trap)<=3||!line(centre(peer),point(trap,.87),room.map))continue
+          echo(trap,2.28,.46,moves.burrow.dmg)
+          peer.cool=Math.max(peer.cool,delay+.72)
+          break
+        }
+      }
       if(role==='wheelhound')lane(a,end,1.22,{lag:.48,dmg:15})
       break
     }
@@ -183,9 +216,25 @@ export function resolveFormation(room,h,alive){
   const owner=room.enemies.find(e=>e.id===h.owner)
   const peer=h.partner&&room.enemies.find(e=>e.id===h.partner)
   const effect=strikes.get(h)
-  if(!effect||!live(owner)||owner.action!==h.role||h.partner&&!clear(room,owner,peer)){
-    if(owner&&!live(owner))charges.delete(owner)
-    notify(room,h,'cancel')
+  // Endpoints resolve independently. A vanished actor, natural action
+  // change or broken sight line is never evidence of a player interrupt.
+  let reason,broken,by
+  if(!effect||!owner||h.partner&&!peer)reason='missing'
+  else if(!live(owner)||peer&&!live(peer)){
+    const actor=!live(owner)?owner:peer
+    reason=actor.hp<=0?'death':actor.phase==='stun'?'stun':'expired'
+    if(reason!=='expired'){
+      broken=actor.id
+      if(actor.stoppedBy?.t===room.t)by=actor.stoppedBy?.by
+    }
+    if(actor===owner)charges.delete(owner)
+  }else if(owner.action!==h.role)reason='expired'
+  else if(peer&&dist(owner,peer)>20)reason='distance'
+  else if(peer&&!line(centre(owner),centre(peer),room.map))reason='cover'
+  if(reason){
+    const p=by&&h.partner&&by!==h.to&&alive.find(p=>p.id===h.to&&p.online&&p.hp>0)
+    const covered=p&&!p.hide&&(!p.inv||p.inv<h.life)&&exposedToFormation(h,p,room.map)?p.id:undefined
+    notify(room,h,'cancel',{reason,broken,by,covered})
     return false
   }
   if(h.life>1e-8)return true

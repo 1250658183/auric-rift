@@ -2,6 +2,7 @@ import {Feedback} from './detail-feedback.js'
 import * as T from 'three'
 import {createWorld,warmWorldAssets} from './world.js'
 import {createArms,createAlly} from './arms.js'
+import {WeaponLight} from './weapon-light.js'
 import {warmFauna} from './beasts/fauna.js'
 import {factions} from '../shared/factions.js'
 import {createMonster,warmMonster} from './monsters.js'
@@ -68,10 +69,9 @@ export class Renderer{
     this.hands=new T.Scene()
     this.cam=new T.PerspectiveCamera(72,1,.05,280)
     this.eye=new T.PerspectiveCamera(62,1,.01,8)
-    const key=new T.DirectionalLight(0xffedcf,2.25),rim=new T.DirectionalLight(0xb0eaff,1.2)
-    key.position.set(-3,4,1);rim.position.set(2,1,-3)
     this.arms=createArms()
-    this.hands.add(this.arms.root,key,rim,new T.HemisphereLight(0xf2fbff,0xffbe88,1.6))
+    this.hands.add(this.arms.root)
+    this.weaponLight=new WeaponLight(this.hands,this.arms.root)
     this.fx=new Effects(this.world,this.hands)
     this.loot=new GroundLoot(this.world)
     this.formation=new FormationWarnings(this.world)
@@ -288,6 +288,7 @@ export class Renderer{
       this.tracer=null
     }
     env.update(dt,time,cam,s)
+    this.weaponLight.update(env,maps[this.zone],cam,dt,post.basic)
     this.loot.update(this.lootOffers??[],state.time,!state.wait,state.drops)
     this.hammer=this.camp.update(state.phase==='forge'?p.stations:null,time,cam.position)
     // Generic FX treats unknown hazards as red strikes. A tide ward is

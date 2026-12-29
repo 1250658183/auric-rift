@@ -2,7 +2,8 @@ import {starObjective} from './star-objective.js'
 import {branch} from '../shared/forks.js'
 import {sightData} from './field-sights.js'
 import {forkedHive,hiveCue} from './hive-cues.js'
-import {formationRole,threat,warning as formationWarning,relayCue,relayWarning} from './formation-cues.js'
+import {marketPlace} from '../shared/bazaar.js'
+import {assistLabel,formationRole,threat,warning as formationWarning,relayCue,relayWarning} from './formation-cues.js'
 import {objective} from './chronicle.js'
 import {heroes,school,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
 import {maps} from '../shared/maps.js'
@@ -78,16 +79,18 @@ export function hud(g,p){
   const sun=channeling(boss),safe=sun&&covered(m,boss,p)
   const remain=Math.max(0,s.total-s.fallen)
   const upper=onBridge(m,p.x,p.z,p.y,.37),route=sideRoute(m,p)
-  const place=p.flight?'风跃中':upper?m.bridge.street:road?.name||route?.name
+  const place=p.flight?'风跃中':upper?m.bridge.street:marketPlace(m,p)||road?.name||route?.name
   txt('location',('0'+(s.act+1))+'　'+m.name+(place?' · '+place:''))
   const walking=s.travel?.length
   const leader=s.hunt&&s.mobs.find(e=>e.id===s.hunt.leader&&e.hp)
   const core=huntCore(s)
+  const tactic=s.tempo?.market
+  const site=tactic==='slope'?'侧坡斜射':tactic==='low'?'低路诱冲':m.points[s.site]?.name
   const goal=lookout?'接近'+m.points[4].name+'　'+Math.round(dist(p,lookout))+' m':
     walking&&leader?'猎钟 · 讨伐'+(leader.kind==='ray'?'精英逐光鳐':'精英刃卫'):
     walking&&core?'太阳核心 · '+Math.round(dist(p,core))+' 米　'+Math.ceil(core.life)+' 秒':
     walking?s.travel.length>1?'任选一路，依次清剿':'前往'+m.points[s.travel[0]].name:
-    s.lootLeft?'战利品整理　'+s.lootLeft+' 秒后结算':s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
+    s.lootLeft?'战利品整理　'+s.lootLeft+' 秒后结算':s.site===4?'击败区域首领':site+'　剩余 '+remain
   const camp=s.phase==='forge',station=camp&&focusStation(p,p.stations,m)
   txt('objective',camp?'营地休整 · 选择祝福后出发':goal+'　·　'+clock(s.time))
   txt('storyGoal',objective(s,p))
@@ -243,7 +246,7 @@ export function hud(g,p){
     dist(q,p)<expeditionTuning.blast&&Math.abs(q.y-p.y)<expeditionTuning.blastHeight&&line(point(q,1),point(p,1),m))
   const action=cue&&(cue.stage==='jump'||cue.stage==='dash')
   const incoming=relay?.danger&&relayWarning(h,p,g.ping)
-  const alert=$('alert')
+  const alert=$('alert'),assist=assistLabel(g.view.ui.assist,p.id,s.players)
   const remainSun=sun?Math.max(0,secondsLeft(s,boss)-(g.ping||0)/1000):0
   const sight=lookout?.exposed&&lookout.watch>0&&lookout.victim
   const warning=sight&&Math.max(0,(1-lookout.watch)*noticeTime(s.hard)-(g.ping||0)/1000).toFixed(1)
@@ -269,6 +272,6 @@ export function hud(g,p){
     p.ultTarget?'绝影裁决　保持瞄准':g.view.ui.spotted>0?'被斥候标记　切断视线':attack?.action==='strafe'?'掠火　射击额晶打断':
     attack?.action==='lance'?(attack.beam?.locked?'':'发现狙线　击破光瞳'):
     echo?'下一道震波即将袭来':attack&&attack.action!=='shot'&&moves[attack.action]?counter[attack.action]??moves[attack.action].name+'　侧闪':
-    g.view.ui.comboBroken>0?'合击已破':'')
+    assist||(g.view.ui.comboBroken>0?'合击已破':''))
   g.view.ui.warning=alert.textContent
 }

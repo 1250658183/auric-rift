@@ -1,3 +1,4 @@
+import {bazaar} from './scenery/bazaar.js'
 import * as T from 'three'
 import {maps,ground} from '../shared/maps.js'
 import {warmWorldAssets,workshop} from './scenery/materials.js'
@@ -50,6 +51,11 @@ export function createWorld(index,high=true){
   casting(architecture.mesh(context.skin,'Gate and pillars',true))
   if(far.coords.length)root.add(far.mesh(context.skin,'The outer city'))
   const detail=new T.Group()
+  const market=bazaar(map)
+  if(market){
+    casting(market.shell.mesh(context.skin,'Westwind · merchants and arcade',true))
+    detail.add(market.fine.mesh(context.skin,'Westwind · pendants and lighting',false,true))
+  }
   const greens=new Masonry(),fragments=new Masonry()
   greenery(greens,fragments,index,map,dice(315+index))
   align(greens);align(fragments)

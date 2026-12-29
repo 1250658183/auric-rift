@@ -42,7 +42,7 @@ export function metal(){
   shared.map=atlas.value
   primeMetal(t=>{shared.map=t})
   const scars=wear()
-  shared.onBeforeCompile=s=>{
+  shared.onBeforeCompile=(s,renderer,held=false)=>{
     s.uniforms.scars={value:scars}
     s.vertexShader='attribute vec3 finish; varying vec3 vFinish; varying vec4 vPlate;\n'+s.vertexShader.replace('#include <uv_vertex>',`
       #include <uv_vertex>
@@ -91,7 +91,7 @@ export function metal(){
           diffuseColor.rgb*=1.-.073*exposed;
         }
       `)
-      .replace('#include <opaque_fragment>',`
+      .replace('#include <opaque_fragment>',held?handReflection:`
         vec3 v=normalize(vViewPosition);
         vec3 r=reflect(-v,normal);
         float polish=vFinish.x*(.91+.32*(brush.r-.5)+.08*(dust.a-.5))+.069*scratches;
@@ -113,6 +113,70 @@ export function metal(){
   }
   return shared
 }
+
+// A separate program for the view model. Allies and drops share the original
+// metal, its atlas and wear texture, never these per-camera light uniforms.
+export function handMetal(uniforms){
+  const base=metal(),material=base.clone()
+  primeMetal(t=>{material.map=t})
+  material.onBeforeCompile=(s,renderer)=>{
+    base.onBeforeCompile(s,renderer,true)
+    Object.assign(s.uniforms,uniforms)
+    s.fragmentShader=`
+      uniform vec3 handSky,handFloor,handSun,handUp,handGlint;
+      uniform float handFine;
+    `+s.fragmentShader.replace('#include <lights_phong_fragment>',`
+      #include <lights_phong_fragment>
+      float polish=clamp(vFinish.x*(.95+.38*(brush.r-.5))+.085*scratches,0.,1.);
+      float grip=1.-smoothstep(.065,.089,vFinish.x);
+      material.specularShininess=mix(13.,94.,polish*polish);
+      material.specularStrength*=mix(.045,.76,polish)+.09*grip;
+      material.diffuseColor+=grip*vec3(.009,.012,.016);
+      if(handFine>.005){
+        // Fine stippling on rubber fades before the diamonds turn subpixel.
+        vec2 cuts=vec2(vPlate.x+vPlate.y,vPlate.x-vPlate.y)*87.;
+        vec2 cell=abs(fract(cuts)-.5);
+        vec2 footprint=fwidth(cuts);
+        float grainGrip=grip*handFine*(1.-smoothstep(.21,.53,max(footprint.x,footprint.y)));
+        float cut=smoothstep(.22,.48,max(cell.x,cell.y));
+        material.diffuseColor*=1.+grainGrip*(.54-.99*cut);
+        normal=normalize(normal+grip*handFine*.11*vec3(brush.a-.5,dust.b-.5,brush.b-.5));
+      }
+    `)
+  }
+  return material
+}
+
+// Two broad reflected bands pivot with the horizon and narrow towards the
+// polished bevels. A separate key glint follows the sun through a turn.
+const handReflection=`
+  vec3 v=normalize(vViewPosition);
+  vec3 ray=reflect(-v,normal);
+  float elevation=dot(ray,handUp);
+  float side=dot(ray,cross(handSun,handUp));
+  float fresnel=1.-clamp(dot(v,normal),0.,1.);
+  float edge=fresnel*fresnel*fresnel;
+  float sky=smoothstep(-.16,.23,elevation);
+  vec3 ambient=mix(handFloor*.38,handSky,sky);
+  vec3 tint=mix(vec3(.225),sqrt(max(vec3(0.),diffuseColor.rgb)),.75);
+  vec3 reflection=.34*ambient;
+  if(handFine>.005){
+    float width=.22-.142*polish;
+    float upper=1.-smoothstep(.0,width,abs(elevation-.41+.19*side));
+    float lower=1.-smoothstep(.0,.72*width,abs(elevation+.63+.24*side));
+    reflection+=handFine*(.93*upper*handSky+.75*lower*handFloor+
+      handGlint*smoothstep(.82,.995,dot(ray,handSun))*(.32+.66*polish));
+  }
+  vec3 body=reflectedLight.directDiffuse+reflectedLight.indirectDiffuse;
+  body*=mix(1.09,.71,polish)*(1.-.16*frame*(1.-exposed));
+  body+=polish*tint*reflection;
+  body+=edge*(.026+.31*polish)*mix(handSky,handGlint,.28);
+  body+=handGlint*(.09*scratches*frame+.044*exposed)*polish;
+  vec3 spec=reflectedLight.directSpecular*mix(vec3(1.),tint,.62*polish);
+  outgoingLight=body+spec/(1.+spec*.74)+totalEmissiveRadiance+vec3(.003,.004,.006);
+  if(vFinish.y>.0)outgoingLight=diffuseColor.rgb*vFinish.y;
+  #include <opaque_fragment>
+`
 
 const first=vec(),last=vec(),zAxis=vec(0,0,1),point=vec()
 export const vertical=[-half,0,0], side=[0,half,0]

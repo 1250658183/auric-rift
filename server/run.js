@@ -12,6 +12,8 @@ import {branch} from '../shared/forks.js'
 import {equippedGun} from '../shared/weapons.js'
 import {target,between,cast,weak} from '../shared/target.js'
 import {EYE,aim,tip} from '../shared/rules.js'
+import {stepTempo,hurtTempo,tempoSnapshot} from './tempo.js'
+import {clearRelays} from './relay.js'
 import {stepEnemy,stepThreats} from './ai.js'
 import {separate} from './fields.js'
 import {mirrors} from './prism.js'
@@ -43,6 +45,7 @@ export class Run{
     this.code=code;this.solo=solo;this.rand=rng(seed);this.hitRand=rng(seed^0x9e3779b9);this.players=[];this.journal=[]
     this.host=0;this.phase='lobby';this.run=0;this.t=0;this.time=0;this.tier=0;this.hard=false
     this.firstStory=Math.floor(rng(seed^0x96b30d75)()*3)
+    this.marketOffset=seed&1
     this.marketRand=rng(seed^0x4d4b5431)
     this.directorRand=rng(seed^0xc24e720b)
     this.omenRand=rng(seed^0x8fac3e91);this.lootRand=rng(seed^0x2c1b3c6d);this.worldRand=rng(seed^0x5bc16a13)
@@ -63,7 +66,7 @@ export class Run{
   resetScene(){
     this.relicGroup=0
     this.enemies=[];this.projectiles=[];this.weaponEffects=[];this.danger=[];this.history=[];this.drops=[]
-    this.director=null;this.courierSent=false
+    this.director=null;this.tempo=null;this.courierSent=false
     this.queue=[];this.fallen=0;this.total=0;this.group=0;this.next=0;this.nextSpawn=0
     this.bossStage=0;this.paused=false;this.left=0;this.readyAge=0;this.cleared=false
     this.signals=[];this.site=0;this.visited=0;this.travel=[];this.patrol=false;this.hunt=null;this.posted=false;this.response=null
@@ -215,6 +218,7 @@ export class Run{
     this.event('wave',{index:this.group,site,by,opening,answer:this.response?true:undefined})
   }
   depart(){
+    this.tempo=null
     const list=this.group===1?[1,2]:this.group===2?[(this.visited&2)?2:1]:this.group===3?[3]:[4]
     this.travel=list;this.patrol=false
     this.next=0;this.fallen=this.total=0
@@ -371,6 +375,7 @@ export class Run{
     const dmg=Math.round(amount*(this.hard?1.28:1))
     const shield=Math.min(p.sh,dmg)
     p.hp=Math.max(0,p.hp-(dmg-shield));p.sh-=shield
+    hurtTempo(this,p,dmg)
     p.healWait=4.18;p.inv=.19
     this.event('hurt',{id:p.id,heading:angle(p,source),amount:dmg,layer:shield?'shield':'flesh',broken:shield&&!p.sh||undefined,
       hazard:source.type==='wheel'||source.type==='relay'||source.type==='expedition'?source.type:undefined})
@@ -625,11 +630,12 @@ export class Run{
           this.revives--
           for(const p of this.online)this.revive(p)
         }
-      }else this.phase='lost'
+      }else {clearRelays(this);this.phase='lost'}
       return
     }
     stepWeaponActions(this)
     for(const e of this.enemies)ailment(this,e)
+    stepTempo(this)
     // If a shot ends a boss fight this tick, its pending explosions must not
     // trigger a wipe while waiting for the death animation to finish.
     const defeated=this.site===4&&!this.enemies.some(e=>e.hp&&e.kind===boss)
@@ -648,6 +654,7 @@ export class Run{
     if(this.site===4){
       const king=alive.find(e=>e.kind===boss)
       if(!king){
+        clearRelays(this)
         this.queue=[];this.projectiles=[];this.weaponEffects=[];this.danger=[]
         for(const e of alive){e.hp=0;e.phase='dead';e.duration=.68;e.progress=0}
         if(!this.enemies.length){
@@ -730,7 +737,7 @@ export class Run{
     const anomaly=mode==='fog'?.82:mode==='closing'?.42:mode==='armed'?.68:this.zone===0&&markers.length?.24:0
     return {type:'state',code:this.code,solo:this.solo,hiveTrial:this.hiveTrial||undefined,host:this.host,phase:this.phase,t:this.t,time:this.time,
       run:this.run,zone:this.zone,act:this.act,group:this.group,total:this.total,fallen:this.fallen,
-      site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
+      tempo:tempoSnapshot(this),site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
       story:!compact&&this.story?{...this.story,choices:[...this.story.choices]}:undefined,
       expedition:{markers,anomaly},journal:[...this.journal],fork:this.fork,ending:this.ending,
       left:Math.ceil(this.left),lootLeft:Math.ceil(Math.max(0,this.finalLootUntil-this.time)),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,

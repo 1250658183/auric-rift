@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>西风集市 · 实机对照 | 鎏沙裂境</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08171d;color:#f8f0d5;font:16px/1.65 system-ui,sans-serif}
+main{max-width:1390px;margin:auto;padding:clamp(14px,3vw,52px)}
+header,nav,footer,.bar{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+header,footer,.bar{justify-content:space-between}
+h1,h2,p,figure{margin:0}h1{font:700 clamp(1.8rem,3.6vw,3.4rem)/1.35 serif;letter-spacing:.12em}
+h2{font:600 20px/1.5 system-ui}small,.stamp{color:#91d4c7;font:600 13px/1.7 ui-monospace,monospace;letter-spacing:.09em}
+a{color:#efcf92;text-underline-offset:5px}p,footer{color:#a9c3c6;font-size:14px}
+nav{margin:18px 0 12px}button{border:1px solid #30454c;background:#12262d;color:inherit;cursor:pointer;padding:8px 16px;min-height:44px;font:inherit;border-radius:4px}
+button[aria-pressed=true]{background:#e7c68c;color:#10252b;border-color:#e7c68c}
+button:hover,button:focus-visible{border-color:#fff}figure{position:relative;background:#061114;overflow:hidden;border:1px solid #344b52;border-radius:6px}
+figure.adjust{cursor:ew-resize;touch-action:pan-y}img{user-select:none;-webkit-user-drag:none;display:block;width:100%}#old,#blade{position:absolute;inset:0}#old{clip-path:inset(0 50% 0 0)}
+#blade{background:#ffe5ae;width:2px;left:50%;box-shadow:0 0 6px #12262d}
+label{display:flex;gap:.7rem;align-items:center;color:#e7c68c;font:600 14px/1.5 ui-monospace,monospace;padding:.3rem 0}
+input{flex:1;height:36px;min-width:5em;margin:0;accent-color:#f6bb6e;cursor:ew-resize}
+[hidden]{display:none!important}footer{padding-top:12px;margin-top:16px;border-top:1px solid #2d454d}
+.bar{margin-top:10px;margin-bottom:3px}#details{max-width:75ch}
+@media(max-width:550px){nav{gap:4px}button{padding:6px 10px;font-size:14px}footer{font-size:12px}header .stamp{display:none}}
+</style>
+<main>
+<header><div><small>AURIC RIFT　/　晨曦裂谷</small><h1>西风集市</h1></div><span class="stamp">实机对照　0.22 → 0.23</span></header>
+<nav aria-label="取景"></nav>
+<figure>
+<img id="shot" src="street.jpg" alt="主街与彩陶铺">
+<img id="old" src="before-street.jpg" alt="上一版同机位">
+<div id="blade"></div>
+</figure>
+<label>0.22<input aria-label="旧版占画面的比例" type="range" min="0" max="100" value="33">0.23</label>
+<div class="bar"><h2></h2><small id="kind"></small></div>
+<p id="details"></p>
+<footer><span>原始游戏画面　·　独立页面取景　·　无后期调色</span><a href="../westwind-map.svg">战术地图 ↗</a><a href="../fps-review.html">16 个仓库调研 ↗</a></footer>
+</main>
+<script>
+const scenes=[
+ ['street','主街','熔脉 · 看铺口与摊位','拖动滑杆比较同一机位。沿旗帜向前，占主街可以直射，进左侧铺子能绕开正面火力。',true],
+ ['gate','日轮门','蜂巢 · 入口地标','蓝釉双柱中间是主街，门左下坡通向彩陶铺，右侧高处有断墙。柱子能截断射线。',true],
+ ['shelter','彩陶铺','蜂巢 · 进入遮阴','从正门能看穿后门，右手边侧门通向主街。看机匣的高光如何减弱，针仓和数字依然明亮。'],
+ ['crossfire','侧坡斜射','赤帆旗将 × 弩鹞','旗将起手，弩鹞借侧坡截住横移。盯住蓝色弱点提示，也可以退回柱后。'],
+ ['charge','低路诱冲','掠沙豺 × 砂潜蝎','豺在主街发起冲锋，左边的蝎准备截退。先横闪，留意脚边第二处预警。'],
+ ['phone-charge','触控','低画质 · 同一轮冲锋','触控布局模拟。对照桌面同一时刻的地面箭头、弱点提示、侧门和掩体轮廓。'],
+ ['water','水庭','蜂巢 · 冷色天光','和锻炉保持相同枪型、弹量、镜头朝向与俯角。观察转轮边缘与枪身背光面。',true],
+ ['fire','锻炉','蜂巢 · 暖色反射','观察机匣与手甲的暖色反射，以及枪身上数字的对比度。',true]
+]
+const el=s=>document.querySelector(s),range=el('input')
+function split(){
+  el('#blade').style.left=range.value+'%'
+  el('#old').style.clipPath='inset(0 '+(100-range.value)+'% 0 0)'
+}
+function select(item){
+  const [key,tab,title,details,compare]=item
+  for(const b of el('nav').children)b.setAttribute('aria-pressed',b.textContent===tab)
+  el('#shot').src=key+'.jpg'
+  el('#shot').alt=el('h2').textContent=title
+  for(const q of ['label','#blade','#old'])el(q).hidden=!compare
+  el('figure').classList.toggle('adjust',!!compare)
+  if(compare)el('#old').src='before-'+key+'.jpg'
+  el('#details').textContent=details
+  el('#kind').textContent=key.startsWith('phone')?'844 × 390　低':'1600 × 900　极致'
+}
+for(const item of scenes){
+  const b=document.createElement('button')
+  b.textContent=item[1]
+  b.onclick=()=>select(item)
+  el('nav').append(b)
+}
+const panel=el('figure')
+function drag(e){
+  if(!panel.hasPointerCapture(e.pointerId))return
+  const rect=panel.getBoundingClientRect()
+  range.value=100*(e.clientX-rect.left)/rect.width
+  split()
+}
+panel.onpointerdown=e=>{
+  if(range.parentElement.hidden||e.button!==0)return
+  panel.setPointerCapture(e.pointerId)
+  drag(e)
+}
+panel.onpointermove=drag
+range.oninput=split
+split();select(scenes[0])
+</script>
+</html>

@@ -20,7 +20,7 @@ const el=id=>document.getElementById(id)
 el('home').hidden=true
 el('play').hidden=false
 decorate()
-const opts={quality:touch?'basic':'high',shake:0,fov:68,archive:[],endings:[],letters:0}
+const opts={quality:touch?'low':'high',shake:0,fov:68,archive:[],endings:[],letters:0}
 const view=new Renderer(el('scene'),el('overlay'),opts)
 const g={opts,view,ping:20,active:()=>true,interactLoot:()=>false,save(){},menu:{}}
 const controls=g.controls=new Controls(g)
@@ -40,7 +40,7 @@ window.frame=({s,id,map})=>{
   const box=el('team').getBoundingClientRect()
   return {button:btn.hidden?'':btn.dataset.star,goal:el('starGoal').hidden?'':el('starGoal').innerText,
     hint:el('hint').innerText,overlap:goal.bottom>box.top&&goal.left<box.right,overflow:goal.right>innerWidth-8,
-    gl:view.renderer.getContext().getError(),mode:touch?'touch':'key'}
+    basic:view.post.basic,gl:view.renderer.getContext().getError(),mode:touch?'touch':'key'}
 }`
 const bundle=await build({bundle:true,stdin:{contents:source,resolveDir:process.cwd()},write:false})
 const html=readFileSync('src/index.html','utf8').replace(/<link rel="(modulepreload|preload)"[^>]*>/g,'').replace(/<script[^>]*src="game.js"><\/script>/,'')
@@ -50,7 +50,8 @@ const browser=await chromium.launch({headless:true,
   executablePath:process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined),
   args:['--disable-background-networking','--disable-sync','--enable-unsafe-swiftshader','--use-angle=swiftshader']})
 try{
-  for(const touch of [false,true]){
+  // --touch-only reruns the phone proof without overwriting desktop captures.
+  for(const touch of process.argv.includes('--touch-only')?[true]:[false,true]){
     const viewport=touch?{width:844,height:390}:{width:1280,height:720}
     const page=await browser.newPage({viewport,hasTouch:touch,isMobile:touch,serviceWorkers:'block'})
     const errors=[]
@@ -81,6 +82,7 @@ try{
     }
     async function capture(name,button='',who=p){
       const info=await page.evaluate(args=>window.frame(args),{s:r.snapshot(),id:who.id,map:name==='map'})
+      assert.equal(info.basic,touch,'expected '+(touch?'low':'high')+' renderer path')
       r.events=[]
       await page.screenshot({path:out+'/'+(touch?'phone-':'desktop-')+name+'.png'})
       console.log(info.mode,name,info.goal.replaceAll('\n',' '))

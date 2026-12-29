@@ -4,6 +4,21 @@ import {cast,target,weak} from '../shared/target.js'
 import {firstLens} from '../shared/prism.js'
 import {equippedGun} from '../shared/weapons.js'
 
+// A confirmed cancellation is different from protecting an ally who
+// would have been caught. Only the server can credit that second case.
+export function assistLabel(event,id,players){
+  if(!event?.covered||event.by===event.covered||event.intent!=='cancel'||
+    !['weak','stun','death'].includes(event.reason)||
+    !(event.type==='relay'||event.type==='formation'&&event.partner))return ''
+  const own=event.by===id
+  if(!own&&event.covered!==id)return ''
+  const peer=players.find(p=>p.id===(own?event.covered:event.by))
+  if(!peer)return ''
+  const name=Array.from(peer.name).slice(0,6).join('')
+  const what=event.type==='relay'?'追击':'合击'
+  return own?'替 '+name+' 打断'+what:name+' 替你打断'+what
+}
+
 const callouts={
   banner:'横移避风刃',kestrel:'移出箭道',jackal:'侧闪避冲锋',
   angler:'横移避水索',crab:'离开钳线',jelly:'进内圈或退远',
