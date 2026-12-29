@@ -1,3 +1,4 @@
+import {orderRelay} from './relay.js'
 import {formationAction,formationWind,advanceCharge} from './formations.js'
 import {DT,dist,angle,diff,clamp,line,point,aim,beasts,moves,slide,mix} from '../shared/rules.js'
 import {weak} from '../shared/target.js'
@@ -24,10 +25,22 @@ export function change(e,phase,duration){
 }
 function select(e,room){
   let pick=null,min=1e9
+  // After the tutorial, prefer a clear shot to staring at a closer wall.
+  // Keep the established pressure/taunt scores and spread free attackers
+  // away from players who already have two wind-ups pointed at them.
+  const hunt=(room.group>1||room.act)&&!e.bounty&&!e.post&&e.kind!=='titan'&&room.players.length>1
+  const ready=hunt&&e.cool<=.3&&!e.pair&&!(e.tauntUntil>room.time)
+  const eye=ready&&point(e,torsoHeight(e))
   for(const p of room.players){
     if(!p.hp||!p.online)continue
     const bias=threatBias(room,e,p)
-    const cost=dist(e,p)+bias+(p.hide?32:0)+Math.sin(e.seed+p.slot*71)*3.9
+    let cost=dist(e,p)+bias+(p.hide?32:0)+Math.sin(e.seed+p.slot*71)*3.9
+    if(ready){
+      if(!line(eye,point(p,1.13),room.map))cost+=7
+      let incoming=0
+      for(const f of room.enemies)if(f.hp&&f.victim===p.id&&(f.phase==='wind'||f.phase==='strike'))incoming++
+      if(incoming>=2)cost+=9
+    }
     if(cost<min){pick=p;min=cost}
   }
   return pick
@@ -215,7 +228,7 @@ export function stepEnemy(e,room){
   const high=onBridge(room.map,e.x,e.z,e.base,b.r+.58)
   const level=high?room.map.bridge.y:-1
   if(e.phase==='move'){
-    pursue(e,p,room)
+    if(!orderRelay(room,e))pursue(e,p,room)
   }else{
     e.vx*=.815;e.vz*=.815
     const a=e.action,m=moves[a]
@@ -252,6 +265,10 @@ export function stepEnemy(e,room){
       if(e.progress>=1)change(e,'recover',m.recover)
     }else if(e.progress>=1){
       e.cool=(boss?(room.bossStage>=2?.30:.52):e.kind==='wing'?.84:e.kind==='ray'?1.07:e.kind==='hawk'?1.26:.31)+room.rand()*(boss?.24:.31)
+      // Remove dead time between consecutive attacks, never shorten the
+      // telegraph, recovery animation, or player-earned stagger window.
+      if(e.phase==='recover'&&(room.act||room.group>1&&(room.online.length>1||room.hard))&&
+         room.players.every(q=>!q.online||q.hp))e.cool*=boss?.50:.57
       if(e.affix==='fury'&&e.hp<=e.max*.5)e.cool*=.45
       change(e,'move',1)
     }

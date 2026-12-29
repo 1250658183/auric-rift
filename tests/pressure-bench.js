@@ -1,6 +1,7 @@
 // Accelerated normal runs, unchanged Run.step. No network or build needed.
 // SEEDS=42,43,44 PARTIES=1,4 STYLES=standard,forge,focus node tests/pressure-bench.js [--json]
 // HUNT=both alternates bell routes. --json emits one record per run.
+// HOLD=1 suppresses movement inputs for each boss's opening eight seconds.
 // To measure an extracted git archive with
 // this same script: cd <archive>/tests && node --input-type=module - --json < <script>
 import assert from 'node:assert/strict'
@@ -14,6 +15,7 @@ const seeds=(process.env.SEEDS||'42,43,44').split(',').map(Number)
 const parties=(process.env.PARTIES||'1,4').split(',').map(Number)
 const styles=(process.env.STYLES||'standard,forge').split(',')
 const hunt=process.env.HUNT||''
+const hold=process.env.HOLD==='1',openingTicks=8*HZ
 const json=process.argv.includes('--json')
 assert.ok(seeds.every(Number.isSafeInteger))
 assert.ok(parties.every(n=>Number.isInteger(n)&&n>=1&&n<=4))
@@ -47,9 +49,18 @@ function draft(room,style){
   assert.equal(room.phase,'play')
 }
 
-function section(){return {hurt:0,downs:0,peakHurt:0}}
+function section(){return {hurt:0,downs:0,peakHurt:0,saves:0}}
 function startZone(r){
-  return {act:r.act,zone:r.zone,start:r.t,field:section(),bossFight:section(),mobs:new Map()}
+  return {act:r.act,zone:r.zone,start:r.t,field:section(),bossFight:section(),mobs:new Map(),
+    links:new Map(),relays:new Map(),nearReplies:new Set(),opening:{ticks:0,hurt:0,downs:0,damage:0,nearReplies:0}}
+}
+// A real attack can miss or be dodged. Count the first contact frame of a
+// swing/volley or the authority's release event, not the start of an animation.
+function release(m,t,action){
+  if(!m||m.released)return
+  m.released=true
+  m.releaseAt??=t
+  if(m.group==='boss')m.releases.push(action)
 }
 function record(zone,r){
   const t=r.t
@@ -59,11 +70,11 @@ function record(zone,r){
     let m=zone.mobs.get(e.id)
     if(!m){
       const group=e.kind==='titan'?'boss':r.site===4?'escort':r.hunt?.leader===e.id?'hunt':e.elite?'elite':'mob'
-      m={group,at:t,hits:0,winds:0,strikes:0}
+      m={group,at:t,hits:0,winds:0,strikes:0,passive:!!e.bounty}
       zone.mobs.set(e.id,m)
       if(group==='boss'){
         zone.boss=m
-        Object.assign(m,{hp:e.max,stages:0,actions:[],interrupts:0,damage:0,
+        Object.assign(m,{hp:e.max,stages:0,actions:[],releases:[],interrupts:0,damage:0,
           tick:0,peakTick:0,peakSecond:0,window:[],best:{d:0}})
       }
     }
@@ -71,30 +82,55 @@ function record(zone,r){
     // before transition never counts, nor does each pellet of a volley.
     if(e.phase==='strike'&&m.phase!=='strike'){
       m.strikes++
+      m.released=false
       if(m.group==='boss')m.actions.push(e.action)
     }
+    // Tide needs a live shield event. A solo conch may never create one.
+    if(e.phase==='strike'&&e.contact>0&&e.action!=='tide')release(m,t,e.action)
     if(m.group==='boss'&&e.hp)m.lastState=[e.phase,e.action]
     m.phase=e.phase
   }
   const b=zone.boss
   const phase=b?zone.bossFight:zone.field
+  const opening=b&&!b.finished&&t>b.at&&t-b.at<=openingTicks
+  if(opening)zone.opening.ticks++
+  if(b)for(const h of r.danger)if(h.type==='storm'&&h.reply===3&&!zone.nearReplies.has(h.id)){
+    zone.nearReplies.add(h.id)
+    if(opening)zone.opening.nearReplies++
+  }
   for(const e of r.events){
     if(e.type==='hurt'){
       // Server damage after mitigation, including shields and lethal excess.
       // Encounter total includes escorts and hazards, not only direct attacks.
       phase.hurt+=e.amount
       phase.peakHurt=Math.max(phase.peakHurt,e.amount)
+      if(opening)zone.opening.hurt+=e.amount
     }
-    if(e.type==='down')phase.downs++
+    if(e.type==='down'){
+      phase.downs++
+      if(opening)zone.opening.downs++
+    }
+    if(e.type==='revive'&&e.by)phase.saves++
+    if(e.type==='formation'||e.type==='relay'){
+      // Multi-part combos announce one link, keyed to its first paired
+      // hazard. Count the outcome of that ID only, not its extra fragments.
+      const marks=e.type==='formation'?zone.links:zone.relays
+      if(e.intent==='link'||e.intent==='start')marks.set(e.id,'pending')
+      else if(marks.has(e.id))marks.set(e.id,e.intent)
+      if(e.type==='formation'&&e.intent==='impact')release(zone.mobs.get(e.owner),t,e.role)
+    }
+    if(e.type==='regional')release(zone.mobs.get(e.owner),t,e.role)
     const m=zone.mobs.get(e.mob)
     if(!m)continue
+    if(e.type==='wheel')release(m,t,'wheel')
     if(e.type==='encounter'&&e.beat==='counter')m.answered=true
-    if(e.type==='wind')m.winds++
+    if(e.type==='wind'){m.winds++;m.windAt??=t}
     if(e.type!=='hit'||!e.d)continue
     m.first??=t
     m.hits++
     if(e.kill)m.dead=t
     if(m!==b)continue
+    if(opening)zone.opening.damage+=e.d
     if(e.stun)b.interrupts++
     b.damage+=e.d
     b.tick+=e.d
@@ -120,18 +156,33 @@ function pack(zone){
   const all=[...zone.mobs.values()]
   function cohort(key){
     const seen=all.filter(m=>m.group===key),dead=seen.filter(m=>m.dead)
+    const fighters=seen.filter(m=>!m.passive)
+    const winds=fighters.filter(m=>m.windAt!==undefined),released=fighters.filter(m=>m.releaseAt!==undefined)
     return {seen:seen.length,killed:dead.length,attacked:seen.filter(m=>m.strikes).length,
       counters:seen.filter(m=>m.answered).length,active:seen.filter(m=>m.strikes||m.answered).length,
+      fighters:fighters.length,started:winds.length,released:released.length,
+      firstWindSeconds:median(winds.map(m=>seconds(m.windAt-m.at))),
+      firstReleaseSeconds:median(released.map(m=>seconds(m.releaseAt-m.at))),
+      // Summed ticks allow a weighted mean across maps without re-averaging medians.
+      firstReleaseTicks:released.reduce((s,m)=>s+m.releaseAt-m.at,0),
       winds:seen.reduce((s,m)=>s+m.winds,0),strikes:seen.reduce((s,m)=>s+m.strikes,0),
+      sameTick:dead.filter(m=>m.first===m.dead).length,
       oneHit:dead.filter(m=>m.hits===1).length,under1s:dead.filter(m=>m.dead-m.first<HZ).length,
       aliveSeconds:median(dead.map(m=>seconds(m.dead-m.at))),
       combatSeconds:median(dead.map(m=>seconds(m.dead-m.first)))}
   }
-  return {act,zone:map,field,mobs:cohort('mob'),elite:cohort('elite'),hunt:cohort('hunt'),
+  function outcomes(marks){
+    const statuses=[...marks.values()]
+    return {warnings:marks.size,impacts:statuses.filter(v=>v==='impact').length,cancels:statuses.filter(v=>v==='cancel').length}
+  }
+  return {act,zone:map,field,combos:outcomes(zone.links),relays:outcomes(zone.relays),
+    mobs:cohort('mob'),elite:cohort('elite'),hunt:cohort('hunt'),
     boss:b?{...bossFight,hp:b.hp,damage:b.damage,stages:b.stages,
+      nearReplies:zone.nearReplies.size,
       start:seconds(b.at-zone.start),seconds:b.dead?seconds(b.dead-b.at):null,
       fromFirst:b.dead?seconds(b.dead-b.first):null,lastState:b.lastState,
-      winds:b.winds,strikes:b.strikes,actions:b.actions,interrupts:b.interrupts,
+      winds:b.winds,strikes:b.strikes,actions:b.actions,releases:b.releases,interrupts:b.interrupts,
+      opening:zone.opening,firstReleaseSeconds:b.releaseAt===undefined?null:seconds(b.releaseAt-b.at),
       singlePct:pct(b.best.d,b.hp),tickPct:pct(b.peakTick,b.hp),secondPct:pct(b.peakSecond,b.hp),best:b.best}:null}
 }
 
@@ -160,6 +211,13 @@ function play(seed,n,style){
         c.skill=false
         if(c.yaw!==angle(p,chooseTrail(r.map,hunt).bell))c.fire=c.held=false
       }
+      // Keep aiming, shooting, skill use and all server physics intact. No
+      // teleport or immobilisation: knockback and a dash in progress still work.
+      const boss=zones.at(-1).boss
+      if(hold&&boss&&!boss.dead&&r.t-boss.at<openingTicks){
+        c.f=c.r=0
+        c.jump=c.dash=false
+      }
       if(c.jump)c.pad=padAt(p,r.map)?.site??0
       commands.set(p.id,c)
     }
@@ -168,7 +226,7 @@ function play(seed,n,style){
     r.events=[]
   }
   const result=['won','lost'].includes(r.phase)?r.phase:'timeout'
-  return {style,n,seed,hunt,result,seconds:seconds(r.t),heroes:r.players.map(p=>p.hero),zones:zones.map(pack)}
+  return {style,n,seed,hunt,hold,hz:HZ,result,seconds:seconds(r.t),heroes:r.players.map(p=>p.hero),zones:zones.map(pack)}
 }
 
 for(const style of styles)for(const n of parties)for(const seed of seeds){
@@ -176,8 +234,10 @@ for(const style of styles)for(const n of parties)for(const seed of seeds){
   if(json)console.log(JSON.stringify(run))
   else{
     console.log(style,n+'P',seed,run.result,run.seconds+'s')
-    console.table(run.zones.map(({zone,field,mobs,elite,hunt:h,boss:b})=>({
+    console.table(run.zones.map(({zone,field,mobs,elite,combos,hunt:h,boss:b})=>({
       zone,fieldHurt:field.hurt,fieldDown:field.downs,mobCastPct:pct(mobs.attacked,mobs.seen),
+      mobWindPct:pct(mobs.started,mobs.fighters),mobReleasePct:pct(mobs.released,mobs.fighters),
+      mobFirstSec:mobs.firstReleaseSeconds,comboReleases:combos.impacts+'/'+combos.warnings,
       eliteCastPct:pct(elite.attacked,elite.seen),eliteSec:elite.combatSeconds,
       ...(hunt?{huntSeconds:h.aliveSeconds,huntStrikes:h.strikes}:{}),
       bossSec:b?.seconds,afterHit:b?.fromFirst,stage:b?.stages,winds:b?.winds,strikes:b?.strikes,

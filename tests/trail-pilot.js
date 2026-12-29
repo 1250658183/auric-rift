@@ -8,7 +8,7 @@ import {pilot,toward} from './pilot.js'
 export function chooseTrail(m,route){
   return m.trails[route==='both'?m.index%2:route==='low'?1:0]
 }
-export function withHunt(route){
+export function withHunt(route,collectAfterEntry=false){
   if(!route)return pilot
   if(!['high','low','both','watch'].includes(route))throw Error('Specify HUNT=high, low, both or watch')
   const watch=route==='watch'
@@ -17,6 +17,17 @@ export function withHunt(route){
     const m=maps[s.zone],trail=chooseTrail(m,route)
     if(s.travel?.length!==2){
       const c=pilot(s,p,n,perfect)
+      // The front player may enter the next site before the slower
+      // ground scout reaches the fallen hunter. Finish the live pickup.
+      if(collectAfterEntry&&p.slot===3&&!watch&&!p.flight&&!c.use&&s.hunt&&s.site!==4){
+        const core=s.drops.find(d=>d.kind==='core'&&d.mob===s.hunt.leader&&d.life>0)
+        if(core){
+          const turn=angle(p,toward(m,p,core,n))-c.yaw
+          c.f=Math.cos(turn);c.r=Math.sin(turn)
+          c.jump=false;c.dash=!p.dash&&dist(p,core)>11
+          return c
+        }
+      }
       // Don't let a scout chasing an enemy during the opening fight finish
       // inside one of the two outposts before the team can take the fork.
       if(s.group===1&&!c.use&&p.z<trail.path[0][1]+1){

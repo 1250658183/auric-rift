@@ -101,10 +101,6 @@ export function noteThreat(room,p,e,dealt,{source='gun'}={}){
   if(!tracked(e)||!e.hp||!(dealt>0))return
   const s=memory(e),a=s.pressure,t=room.time
   if(e.affix==='barrier'&&!s.restored)s.shieldAt=t+3
-  if(e.bracedUntil>t&&room.hunt?.leader===e.id&&!s.answered){
-    s.challenger=p.id
-    s.respondBy=t+1.75
-  }
   if(e.role==='stalker'){s.revealUntil=t+1.15;s.cloaked=false}
   if(source!=='gun')return
   const previous=a?.by===p.id?a.damage*Math.max(0,1-(t-a.at)/1.1):0
@@ -406,7 +402,21 @@ export function roleWind(room,e){
 export function pursuitRate(room,e){
   if(e.bounty)return 1.25
   if(e.affix==='fury'&&e.hp<=e.max*.5)return 1.42
-  if(!(e.rallyUntil>room.time))return 1
+  if(!(e.rallyUntil>room.time)){
+    // A standing shooter gives an elite time to close the gap or strafe
+    // across the sights. Yield to revives, cover, and the normal wind-up.
+    if(!e.elite||e.role||!ordinary(e)||e.phase!=='move'||room.hunt?.leader===e.id)return 1
+    const p=room.players.find(q=>q.id===e.target),s=memory(e)
+    const d=p&&dist(e,p),reach=kit(e).range
+    if(!visible(p)||p.flight||Math.hypot(p.vx||0,p.vz||0)>1.8||
+      d<Math.min(reach+1,9)||d>28||room.players.some(q=>q.online&&!q.hp)||
+      !line(centre(e),point(p,1.13),room.map)){
+      s.pressTarget=undefined
+      return 1
+    }
+    if(s.pressTarget!==p.id){s.pressTarget=p.id;s.pressAt=room.time+.34}
+    return room.time>=s.pressAt&&room.time<s.pressAt+1.35?1.29:1
+  }
   if(e.biome===0&&e.role==='stalker'){
     const caller=memories.get(e)?.call?.from
     if(!caller?.hp||!line(centre(caller),centre(e),room.map))return 1
@@ -414,21 +424,52 @@ export function pursuitRate(room,e){
   return 1.32
 }
 
+// A hunt has one designated caller. The mark is fixed once announced.
+// Keep the reference private so a kill or a real stun can cut its fuse.
+function cancelCall(room,e){
+  const call=e.huntCall
+  if(!call)return
+  e.huntCall=undefined
+  const i=call.mark?room.danger.indexOf(call.mark):-1
+  if(i>=0)room.danger.splice(i,1)
+}
+function huntCall(room,e){
+  const call=e.huntCall,t=room.time
+  if(!e.hp||e.phase==='stun'||room.site===4||!room.hunt||e.squad!==-room.hunt.leader)return cancelCall(room,e)
+  if(call.mark){
+    if(call.mark.life<=0)e.huntCall=undefined
+    return
+  }
+  if(t<call.at||e.phase==='spawn')return
+  if(t>call.at+.55||room.players.some(q=>q.online&&!q.hp))return cancelCall(room,e)
+  if(e.phase!=='move'||taunted(room,e))return
+  const p=room.players.find(q=>q.id===call.target)
+  if(!visible(p)||p.flight||p.inv>0||dist(p,e)>32)return
+  const from=weak(e)
+  if(!line(from,point(p,1.1),room.map))return
+  // The sniper's escort flushes a stationary shooter. The blade party
+  // cuts off a straight retreat and leaves both lateral exits open.
+  let at=p
+  if(!call.high){
+    const dir=aim(angle(e,p))
+    const x=p.x+dir.x*3.55,z=p.z+dir.z*3.55
+    at={x,z,y:deck(room.map,x,z,p.y,.37)}
+    if(Math.abs(at.y-p.y)>1.45||!line(point(p,.7),point(at,.7),room.map))return
+  }
+  if(room.danger.some(h=>h.life>0&&((h.type==='formation'&&h.to===p.id)||
+    (h.type==='storm'||h.type==='feather')&&dist(at,h)<h.r+3.15)))return
+  if(!firePatch(room,e,at,{r:3.15,span:1.38,dmg:32,rise:1.7},from))return
+  call.mark=room.danger.at(-1)
+  // Leave time between this impact and the captain's first ordinary cast.
+  e.cool=Math.max(e.cool,1.12)
+  const label=call.high?'高地压制 · 横移避开狙线与火圈':'谷地截退 · 侧闪，别直退'
+  room.event('encounter',{beat:'counter',label,pos:point(at),mob:e.id})
+}
+
 export function eliteStep(room,e){
+  if(e.huntCall)huntCall(room,e)
   if(!e.affix||!ordinary(e)||e.phase==='stun')return
   const s=memory(e),t=room.time
-  // A burst into the portal does not trigger an invisible attack. After
-  // arrival the hunter can lob ONE visible counter at the firer's feet.
-  // Respect cover, the arc's actual path, and the existing fire-patch cap.
-  if(!s.answered&&s.respondBy>t&&e.phase==='move'&&room.hunt?.leader===e.id){
-    const target=room.players.find(q=>q.id===s.challenger&&visible(q)&&!q.flight)
-    const from=weak(e)
-    if(target&&dist(target,e)<32&&line(from,point(target,1.1),room.map)&&
-      firePatch(room,e,target,{r:3.15,span:1.38,dmg:32,rise:1.7},from)){
-      s.answered=true
-      room.event('encounter',{beat:'counter',label:'猎钟反击 · 移出火圈或起跳',pos:point(target),mob:e.id})
-    }
-  }
   switch(e.affix){
     case 'barrier':
       if(!s.restored&&s.shieldAt<=t&&e.sh<e.shMax){
@@ -496,6 +537,7 @@ export function roleDefense(room,p,e,{source='gun',critical=false,pose=e}={}){
 
 // Call exactly on the real death branch; no immediate damage or extra mob.
 export function eliteDeath(room,e){
+  if(!e.hp&&e.huntCall)cancelCall(room,e)
   if(e.hp||!ordinary(e)||room.site===4||!e.elite||e.affix!=='volatile'||spentFuses.has(e))return false
   spentFuses.add(e)
   const at=feet(e)

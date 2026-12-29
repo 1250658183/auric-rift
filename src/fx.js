@@ -754,11 +754,6 @@ export class Effects{
     }
     const king=state.mobs.find(e=>e.kind==='titan'&&e.hp&&e.ward)
     const core=king&&weak(king)
-    if(king){
-      const r=2.4+.12*Math.sin(t*5)
-      glow(core,r*1.65,WARD,1.12)
-      circle(v.set(king.x,king.base+.081,king.z),r,WARD,2.3)
-    }
     for(const m of state.mobs){
       if(!m.hp)continue
       this.ballistics.sigils(m,p,cam,t)
@@ -785,15 +780,16 @@ export class Effects{
       if(m.link&&core){
         const pin=weak(m)
         let old=pin
-        glow(pin,2.65,WARD,1.45)
-        circle(v.set(m.x,base+.095,m.z),1.12,WARD,2.2)
+        glow(pin,1.14,WARD,.73)
         for(let i=1;i<=16;i++){
           const u=i/16
           const end={x:pin.x+(core.x-pin.x)*u,z:pin.z+(core.z-pin.z)*u,
             y:pin.y+(core.y-pin.y)*u+Math.sin(pi*u)*(1.53+.13*Math.sin(t*6+u*4))}
-          const pulse=Math.max(0,Math.cos((u*2-t*1.14)*2*pi))**4
-          this.line(old,end,.042+.072*pulse,WARD,1.75+pulse*2)
-          if(pulse>.35)glow(end,1.32,WARD,pulse*1.9)
+          // The attack flows from the guardian to the guard. Leave the
+          // guardian's own weak point unobstructed for a direct finish.
+          const pulse=Math.max(0,Math.cos((u*2+t*1.14)*2*pi))**4
+          this.line(old,end,.025+.042*pulse,WARD,1.25+pulse*1.52)
+          if(pulse>.35&&i<15)glow(end,.86,WARD,pulse*1.32)
           old=end
         }
       }

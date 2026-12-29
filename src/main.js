@@ -408,11 +408,12 @@ class Game{
       if(e.type==='enrage'){
         if(e.phase===3&&s.zone===3&&s.hazards.some(h=>h.type==='prism'))
           announce('追日镜阵',s.solo?'瞄准镜心　转红后横移':'分散站位　可替队友击碎镜心',1190)
-        else announce(e.phase===3?'狂暴阶段':'灵链护阵',s.mobs.some(e=>e.link&&e.hp)?'击败紫色灵链守卫，解除首领减伤':'攻击加速，小心连续招式',1770)
+        else if(s.mobs.some(e=>e.link&&e.hp))toast('灵链协攻 · 避开紫纹，或射守卫弱点打断',1500)
+        else if(s.mobs.some(e=>e.kind==='titan'&&e.hp))announce('狂暴阶段','攻击加速，小心连续招式',1450)
       }
       if(e.type==='relic'&&own&&boons[e.boon])toast(boons[e.boon].name+' · 触发',1600)
       if(e.type==='expeditionGift'&&own)toast(e.boon===undefined?'探索奖励 · 铸币 +'+e.coins:'探索遗物 · '+boons[e.boon].name,1600)
-      if(e.type==='unbound')toast('灵链断裂 · 首领减伤已解除',1650)
+      if(e.type==='unbound'&&s.mobs.some(m=>m.kind==='titan'&&m.hp&&!m.ward))toast('灵链已断 · 留意首领破招时机',1450)
       if(e.type==='eclipsed')toast('胸核破招 · 蚀日裁决已打断',1900)
       if(e.type==='quenched')toast('面甲破招 · 焚轮已打断',1600)
       if(e.type==='shatter'){

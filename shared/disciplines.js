@@ -20,7 +20,7 @@ export const disciplines=Object.freeze([
       range:10.8,rise:3.25,max:6,damage:185,taunt:3.75,immune:.75}),
   kit({name:'掠影步',info:'出步最快，较快恢复，但移动及免伤窗口最短。',seconds:.128,speed:39,cd:2.22,immune:.22},
     {name:'影幕',info:'短暂隐匿，出手时获得一瞬免伤；不刷新冲刺或觉醒。',cd:9.5,hide:.72,immune:.16},
-    {name:'绝影裁决',info:'锁定一名近处敌人，短蓄力后斩击；显著加重对无灵链残血目标的伤害。保持瞄准，冲刺或失去视线会使斩击落空。',
+    {name:'绝影裁决',info:'锁定一名近处敌人，短蓄力后斩击；显著加重对残血目标的伤害。保持瞄准，冲刺或失去视线会使斩击落空。',
       range:9,rise:3.2,cone:Math.cos(Math.PI/10),wind:.36,damage:310,executeAt:.36,finisher:680})
 ])
 const kitFor=p=>disciplines[Number.isInteger(p?.hero)?p.hero:0]??disciplines[0]

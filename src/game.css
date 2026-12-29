@@ -215,10 +215,13 @@ input:focus{border-color:var(--sand)}
 #boss span,#alert{color:#ffe0a6}
 #boss>div{position:relative}
 #boss>div::after{content:"";position:absolute;inset:0 2px;pointer-events:none;background:linear-gradient(to right,transparent calc(34% - 1px),#fff5cc calc(34% - 1px) calc(34% + 1px),transparent calc(34% + 1px) calc(70% - 1px),#fff5cc calc(70% - 1px) calc(70% + 1px),transparent calc(70% + 1px))}
-#boss.braced:not(.warded) i{background:repeating-linear-gradient(120deg,#ff923d 0 7px,#ffbc61 7px 11px)}
-#boss.warded i{background:linear-gradient(90deg,#9263ff,#f7bcff)}
-#boss.warded span{color:#f9d4ff}
+#relayClock:not(:empty){display:inline-block;vertical-align:middle;white-space:nowrap;letter-spacing:.05em;font-size:.89em;margin:-.25em 0 0 .7em;padding:.18em .55em;color:#e8cdff;background:#231231cc;border-inline:2px solid #c790fa}
+#relayClock.incoming:not(:empty){color:#fff4fa;border-color:#ff80bb;background:#651c49e0}
+#boss.relaying span{padding:.2em .7em;background:linear-gradient(90deg,transparent,#160f25cc 16% 84%,transparent);color:#fce0ff}
+#boss.relaying:not([hidden])~#announce,.touch #boss.relaying:not([hidden])~#dispatch{visibility:hidden}
 #alert{top:63%;left:50%;transform:translateX(-50%);letter-spacing:.16em;font-size:16px;color:#ffdd99}
+/* Keep the reaction countdown between the two centre thumb buttons. */
+@media (orientation:landscape){.touch #alert{top:calc(66% + 4px)}}
 #alert:not(:empty){padding:.25em 1.3em;white-space:nowrap;background:linear-gradient(90deg,transparent,#210d0bbb 22%,#210d0bbb 78%,transparent)}
 #alert.react{color:#fff6ca;text-shadow:0 0 8px #ed7422,0 1px 2px #000;font-weight:800}
 #alert.react:before,#alert.react:after{content:'';position:absolute;top:20%;height:60%;width:.6em;border-block:2px solid #ffcd71;transform:skew(-20deg)}

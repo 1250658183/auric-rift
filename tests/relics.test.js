@@ -257,7 +257,7 @@ test('breaker multiplies shield/armor force after sunder, but reduces only initi
   }
   const {r,p,mob,hits,select}=arena();select('breaker')
   harm(r,p,mob(0,-6,{ward:1}),100,false,'arc')
-  assert.deepEqual([hits()[0].layer,hits()[0].d],['shield',23])
+  assert.deepEqual([hits()[0].layer,hits()[0].d],['flesh',90])
 })
 
 test('breaker does not impose the flesh penalty midway through a shield/armor overflow hit',()=>{
@@ -306,7 +306,7 @@ test('capacitor scales actual gain before 10000-precision rounding, preserving t
 })
 
 test('capacitor credits resolved shield, mitigated and overkill damage, not requested raw damage',()=>{
-  for(const [attrs,critical,expected] of [[{hp:7},true,7],[{sh:1000},false,100],[{kind:'titan',ward:1},false,16]]){
+  for(const [attrs,critical,expected] of [[{hp:7},true,7],[{sh:1000},false,100],[{kind:'titan',ward:1},false,69]]){
     const {r,p,mob,hits,select}=arena();select('capacitor')
     harm(r,p,mob(0,-6,attrs),100,critical,'gun')
     assert.equal(hits()[0].d,expected)

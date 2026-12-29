@@ -6,10 +6,12 @@ import {clamp} from '../shared/rules.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {Strips} from './region-warnings.js'
 
-export const formation=h=>h?.type==='formation'
+// Both own their complete mark; keep them out of the generic red-disc FX.
+export const formation=h=>h?.type==='formation'||h?.type==='relay'
 const zoneOf=new Map(factions.flatMap((f,i)=>f.roles.map(role=>[role,i])))
 const dyes=[[2.6,.22,.014],[.018,.31,2.15],[2.4,.036,.009],[.92,.099,2.4]]
 const inks=[[2.5,1.65,.32],[.21,2.6,1.85],[2.5,.76,.046],[1.78,.78,2.65]]
+const violet=[1.76,.065,2.25],pearl=[2.45,1.23,2.55]
 const tau=Math.PI*2
 const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z)
 const shapes=h=>h.r>0&&h.r<=30&&(h.shape==='disc'||
@@ -20,7 +22,7 @@ const shapes=h=>h.r>0&&h.r<=30&&(h.shape==='disc'||
 // No pigment, including the moving timing lines, enters a ring's safe centre.
 const fragmentShader=`
   varying vec2 v;
-  uniform float axis,hole,mode,charge,clock,linked;
+  uniform float axis,hole,mode,charge,clock,linked,relay;
   uniform vec3 dye,ink;
   float pen(float d,float w,float aa){return 1.-smoothstep(w,w+aa,abs(d));}
   void main(){
@@ -65,6 +67,16 @@ const fragmentShader=`
       col=mix(vec3(.01,.018,.16),col,max(.08,lines));
       wash=.37;
     }
+    if(relay>0.){
+      // A pearl-white second edge retracts along a lane or around a ring.
+      // The violet outer boundary stays fixed even as the clock expires.
+      float progress=axis>0.?(v.y+1.)/(axis+2.):fract(phase*.1);
+      float rail=step(charge,progress)*pen(k-.84,.039,aa);
+      lines=max(lines,rail);
+      col=mix(vec3(.062,.004,.092),col,max(.06,lines));
+      col=mix(col,vec3(2.35,1.19,2.),max(rail,edge*rush));
+      wash=.36;
+    }
     gl_FragColor=vec4(col,min(.97,wash+.14*rush+.72*lines));
     #include <colorspace_fragment>
   }`
@@ -72,7 +84,7 @@ const fragmentShader=`
 function footprint(){
   const m=new T.Mesh(new T.PlaneGeometry(1,1,14,36),new T.ShaderMaterial({
     uniforms:{axis:{value:0},hole:{value:0},mode:{value:0},charge:{value:0},
-      clock:{value:0},linked:{value:0},dye:{value:new T.Vector3()},ink:{value:new T.Vector3()}},
+      clock:{value:0},linked:{value:0},relay:{value:0},dye:{value:new T.Vector3()},ink:{value:new T.Vector3()}},
     transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,fragmentShader,
     vertexShader:`varying vec2 v;
       attribute vec2 localCoord;
@@ -139,6 +151,7 @@ function tether(b,a,c,mode,t,u){
 
 function spines(b,h,mode,u,t,map,impact=false){
   const lane=h.shape==='lane',end=lane?h.end:h
+  const color=h.type==='relay'?violet:dyes[mode],light=h.type==='relay'?pearl:inks[mode]
   const dx=end.x-h.x,dz=end.z-h.z,len=Math.hypot(dx,dz)
   const n=len?clamp(Math.ceil(len*1.4),10,40):20
   const upper=onBridge(map,h.x,h.z,h.y),bridge=map.bridge
@@ -154,22 +167,34 @@ function spines(b,h,mode,u,t,map,impact=false){
     const w=impact?.126*(1-u):.049
     const bend=mode===0||mode===1?.46*lift:0
     const px=X+bend*(len?dx/len:Math.sin(a)),pz=Z+bend*(len?dz/len:-Math.cos(a))
-    b.ribbon(X,Y,Z,px,Y+lift,pz,w,.004,dyes[mode],impact?.96:.78,0)
+    b.ribbon(X,Y,Z,px,Y+lift,pz,w,.004,color,impact?.96:.78,0)
     if(mode===1||mode===0&&i%2){
       const ex=X-.48*(px-X),ez=Z-.48*(pz-Z)
-      b.ribbon(ex,Y,ez,px,Y+lift*.63,pz,w*.72,.007,inks[mode],.7,.19)
+      b.ribbon(ex,Y,ez,px,Y+lift*.63,pz,w*.72,.007,light,.7,.19)
     }
     if(mode===3){
       const len=Math.hypot(b.eye.x-px,b.eye.z-pz)||1
       const i=(b.eye.z-pz)*w*1.56/len,j=(px-b.eye.x)*w*1.56/len
-      b.ribbon(px-i,Y+lift*.81,pz-j,px+i,Y+lift*.81,pz+j,.012,.012,inks[mode],.94,.66)
+      b.ribbon(px-i,Y+lift*.81,pz-j,px+i,Y+lift*.81,pz+j,.012,.012,light,.94,.66)
     }
     if(mode===3||impact||h.partner!=null){
-      b.ribbon(px,Y+lift*.81,pz,px,Y+lift*1.21,pz,w*.79,0,inks[mode],.94,.32)
+      b.ribbon(px,Y+lift*.81,pz,px,Y+lift*1.21,pz,w*.79,0,light,.94,.32)
     }
   }
   if(impact&&lane){
     b.ribbon(h.x,h.y+.29,h.z,end.x,end.y+.29,end.z,.12*(1-u),.055*(1-u),inks[mode],1-u)
+  }
+}
+
+// Converging chevrons flank the active guard's torso. These are depth
+// tested, and never pass through the weak point or across the reticle.
+function relaySource(b,{x,y,z},u){
+  const theta=Math.atan2(b.eye.x-x,b.eye.z-z),dx=Math.cos(theta),dz=-Math.sin(theta)
+  for(const side of [-1,1])for(const sign of [-1,1]){
+    const a=side*(1.29-.34*u),d=a+side*.35
+    const X=x+dx*a,Z=z+dz*a,Y=y+sign*.45
+    b.ribbon(x+dx*d,Y,z+dz*d,X,y,Z,.025,.088,violet,.45,.94)
+    b.ribbon(x+dx*d,Y,z+dz*d,X,y,Z,.011,.023,pearl,.8,1)
   }
 }
 
@@ -212,8 +237,10 @@ export class FormationWarnings{
     b.count=0;b.eye=cam.position;this.links.clear()
     let used=0
     for(const h of s.hazards??[]){
-      if(!formation(h)||!zoneOf.has(h.role)||!valid(h)||!shapes(h)||!(h.life>0&&h.span>0&&Number.isFinite(h.life+h.span)))continue
-      const mode=zoneOf.get(h.role),u=clamp(1-h.life/h.span,0,1)
+      const relay=h.type==='relay',mode=relay?h.aspect:zoneOf.get(h.role)
+      if(!formation(h)||!dyes[mode]||!valid(h)||!shapes(h)||!(h.life>0&&h.span>0&&Number.isFinite(h.life+h.span)))continue
+      if(relay&&(h.cancelled||!valid(h.from)))continue
+      const u=clamp(1-h.life/h.span,0,1)
       // Grow only to the maximum number of simultaneous locks encountered.
       if(used===this.floors.length){
         const m=footprint()
@@ -223,8 +250,10 @@ export class FormationWarnings{
       anchor(m,h,map)
       v.mode.value=mode;v.charge.value=u;v.clock.value=time
       v.hole.value=h.shape==='ring'?h.inner/h.r:0;v.linked.value=Number(h.partner!=null)
-      v.dye.value.fromArray(dyes[mode]);v.ink.value.fromArray(inks[mode])
+      v.relay.value=Number(relay)
+      v.dye.value.fromArray(relay?violet:dyes[mode]);v.ink.value.fromArray(relay?pearl:inks[mode])
       m.visible=true
+      if(relay)relaySource(b,h.from,u)
       if(h.partner!=null&&!this.links.has(h.owner)){
         const a=s.mobs?.find(e=>e.id===h.owner&&e.hp),c=s.mobs?.find(e=>e.id===h.partner&&e.hp)
         if(valid(a)&&valid(c)){

@@ -32,7 +32,7 @@ function campPath(p,index){
   const gun=p.loadout[(p.hero+index)%3]
   return {gun,id:forks.branches(gun)[(p.slot+Math.floor(index/3))%2].id,kit:p.kit}
 }
-const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt)),watch=hunt==='watch'
+const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt,true)),watch=hunt==='watch'
 const market=process.env.MARKET==='1'
 const volley=process.env.VOLLEY==='1'?await import('./volley-party.js'):null
 const chronicles=process.env.CHRONICLES==='1'
@@ -57,7 +57,7 @@ async function until(condition,ms=8500){
 async function client(m){
   const ws=new WebSocket(url,{origin:base.origin})
   const a={ws,n:0,cache:[],gifts:[],flights:[],arrivals:[],inAir:new Map(),warnings:[],stars:new Set(),moves:[],hunts:[],wheel:[],send(msg){if(ws.readyState===1)ws.send(JSON.stringify(msg))}}
-  a.hawks=new Set();a.volley=[];a.lenses=[];a.approach=[]
+  a.hawks=new Set();a.volley=[];a.relays=[];a.lenses=[];a.approach=[]
   all.push(a)
   ws.on('message',raw=>{
     const p=JSON.parse(raw)
@@ -110,6 +110,10 @@ async function client(m){
         if(['mirrors','chip','shatter','fixed','sunline'].includes(event.type)){
           assert.equal(p.zone,3)
           a.lenses.push([p.t,event])
+        }
+        if(event.type==='relay'){
+          assert.equal(event.aspect,p.zone)
+          a.relays.push([p.zone,event.id,event.owner,event.to,event.intent,p.t])
         }
         if(event.type==='wind'&&event.action==='strafe'&&a.hawks.has(event.mob))a.volley.push(['start',p.zone,p.t,event.mob,event.to])
         if(event.type==='ember'&&a.hawks.has(event.owner))a.volley.push(['hit',p.zone,p.t,event.pos.x,event.pos.z])
@@ -359,6 +363,13 @@ try{
     console.log('Hawks',b.hawks.size,'volleys',totals[0],'impacts',totals[1],'cancelled',totals[2])
     assert.ok(b.hawks.size>0&&totals[0]>0&&totals[1]>0)
     assert.ok(!b.volley.some(q=>q[1]===0))
+    const orders=b.relays.filter(e=>e[4]==='start')
+    for(const [zone,id,owner,target,intent,t] of b.relays){
+      const order=orders.find(e=>e[1]===id)
+      assert.deepEqual(order.slice(0,4),[zone,id,owner,target])
+      if(intent==='impact')assert.ok(t-order[5]>=75)
+    }
+    console.log('Linked orders',orders.length,'impacts',b.relays.filter(e=>e[4]==='impact').length)
     const lensEvents=b.lenses.map(([,event])=>event)
     const mirrors=lensEvents.filter(e=>e.type==='mirrors')
     console.log('Mirrors',JSON.stringify(lensEvents.map(e=>[e.type,e.count??e.id,e.cut??e.left,e.to,e.by??e.hit])))
@@ -375,6 +386,7 @@ try{
       assert.deepEqual(q.arrivals,b.arrivals)
       assert.deepEqual(q.moves,b.moves)
       assert.deepEqual(q.hawks,b.hawks)
+      assert.deepEqual(q.relays,b.relays)
       assert.deepEqual(q.volley,b.volley)
       assert.deepEqual(q.lenses,b.lenses)
       assert.deepEqual(q.approach,b.approach)

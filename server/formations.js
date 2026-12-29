@@ -15,10 +15,15 @@ const clear=(room,e,f)=>live(f)&&dist(e,f)<=20&&line(centre(e),centre(f),room.ma
 
 function partner(room,e,p){
   const f=factions[room.zone]
-  if(f?.roles[1]!==e.role||!live(e)||room.site===4)return
+  if(f?.roles[1]!==e.role||!live(e)||room.site===4||dist(e,p)<4)return
+  // No double link on one rider. A lone primary is still a real attack.
+  if(room.danger.some(h=>h.type==='formation'&&h.partner&&h.life>0&&h.to===p.id))return
   const other=room.enemies.filter(b=>b!==e&&b.role!==e.role&&f.roles.includes(b.role)&&
+    dist(b,p)>=4&&(!e.squad||!b.squad||e.squad===b.squad)&&
     clear(room,e,b)&&line(centre(b),point(p,1),room.map)&&!relaying(room,b))
-  const score=b=>dist(e,b)-(e.pair&&b.pair===e.pair?25:0)
+  // Prefer a planned pair, then a real crossing angle over stacked beams.
+  const score=b=>dist(e,b)-Math.abs(Math.sin(angle(p,b)-angle(p,e)))*12-
+    (e.pair&&b.pair===e.pair?25:0)
   return other.sort((a,b)=>score(a)-score(b))[0]
 }
 function relaying(room,e){
@@ -77,15 +82,22 @@ export function formationWind(room,e,p){
   }
   const lane=(start,end,r,opts)=>add('lane',start,r,{...opts,end})
   const echo=(target,r,lag,dmg)=>add('disc',target,r,{duo:true,lag,dmg})
-  const predict=seconds=>{
-    const length=Math.min(4,Math.hypot(p.vx||0,p.vz||0)*seconds)
+  const predict=(seconds,cap=4)=>{
+    const length=Math.min(cap,Math.hypot(p.vx||0,p.vz||0)*seconds)
     return length?offset(room,b,aim(Math.atan2(p.vx,-p.vz)),length):b
   }
+  // Keep the old lead on the first lesson. Established pairs call the
+  // rider's current crossing direction once, never steer after the warning.
+  // A move-phase helper starts its own cast on the next beat, not on top
+  // of the leader. Stagger, cover and killing either end can still cancel.
+  const coordinated=peer&&e.pair&&(room.act||room.group>1||e.squad<0)
+  if(coordinated&&peer.phase==='move')peer.cool=Math.max(peer.cool,.47)
+  const trail=coordinated?predict(.34,2.4):b
   e.yaw=yaw
   switch(role){
     case 'banner':
       lane(a,forward(),1.25)
-      if(ally)lane(ally,toward(room,ally,b,2.8),1.2,{duo:true,lag:.26,dmg:21})
+      if(ally)lane(ally,toward(room,ally,coordinated?predict(.72,5.2):b,2.8),1.2,{duo:true,lag:.26,dmg:21})
       break
     case 'kestrel':
       for(const side of [-1,0,1])lane(a,offset(room,a,aim(yaw+side*.205),d+3),.72)
@@ -98,9 +110,10 @@ export function formationWind(room,e,p){
       break
     }
     case 'angler':{
-      lane(a,forward(),1.12,{force:true})
+      e.yaw=angle(a,trail)
+      lane(a,toward(room,a,trail,1.8),1.12,{force:true})
       if(ally){
-        const trap=offset(room,b,aim(angle(b,a)),clamp(d-1.4,0,2.4),RADIUS)
+        const trap=offset(room,trail,aim(angle(trail,a)),clamp(dist(trail,a)-1.4,0,2.4),RADIUS)
         echo(trap,2.28,.56,21)
       }
       break
@@ -116,9 +129,10 @@ export function formationWind(room,e,p){
     case 'bellows':
       lane(a,forward(3),1.85)
       if(ally){
-        const spread=aim(angle(ally,b))
-        echo(b,2.48,.27,17)
-        echo(offset(room,b,spread,3.55),2.46,.57,19)
+        const moving=dist(trail,b)>.85
+        const spread=aim(moving?angle(b,trail):angle(ally,b))
+        echo(trail,2.48,.27,17)
+        echo(offset(room,trail,spread,3.55),2.46,.57,19)
       }
       break
     case 'kiln':
@@ -127,7 +141,7 @@ export function formationWind(room,e,p){
     case 'prismid':
       lane(a,forward(3),.99)
       if(ally){
-        const q=predict(.48)
+        const q=coordinated?predict(.86,6):predict(.48)
         lane(ally,toward(room,ally,q,2.5),1.18,{duo:true,lag:.31,dmg:24})
       }
       break

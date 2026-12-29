@@ -1,3 +1,4 @@
+import {resolveRelay} from './relay.js'
 import {resolveFormation} from './formations.js'
 import {DT,angle,aim,diff,dist,clamp,line,point,moves,xyz} from '../shared/rules.js'
 import {ground,deck} from '../shared/terrain.js'
@@ -30,16 +31,29 @@ export function storm(room,e,p,n){
 export function reply(room,e,p){
   const records=e.nests??=new Map()
   let a=records.get(p.id)
-  if(p.hide||p.flight||dist(p,e)<38){
+  const near=dist(p,e)<38
+  if(p.hide||p.flight||p.boost||!p.hp){
     records.delete(p.id)
     return
   }
-  if(!a||dist(a,p)>3.18||room.time-a.last>1.57){
-    records.set(p.id,{x:p.x,z:p.z,first:room.time,last:room.time,next:a?.next||0})
+  if(!a||near!==a.near||dist(a,p)>(near?1.95:3.18)||room.time-a.last>1.57){
+    records.set(p.id,{x:p.x,z:p.z,near,first:room.time,last:room.time,next:a?.next||0})
     return
   }
   a.last=room.time
-  if(room.time-a.first<.88||room.time<a.next||e.phase==='stun'||e.action==='eclipse')return
+  if(room.time-a.first<(near?1.55:.88)||room.time<a.next||e.phase==='stun'||e.action==='eclipse')return
+  if(near){
+    // Punish a sustained firing position, not a single powerful opener.
+    // Lock a single patch with time to walk out. Respect rescue windows
+    // and yield to the larger arena attacks or existing local warnings.
+    if(room.online.some(q=>!q.hp)||!line(weak(e),point(p,1.15),room.map)||
+      room.danger.some(h=>['relay','wheel','prism','brand'].includes(h.type)||
+        (h.type==='storm'||h.type==='feather')&&dist(p,h)<h.r+3.1))return
+    const {x,z}=p,y=deck(room.map,x,z,p.y,.37),span=1.35
+    a.next=room.time+5.2
+    room.danger.push({type:'storm',id:room.uid(),x,y,z,r:3.15,life:span,span,dmg:30,reply:3,to:p.id})
+    return
+  }
   if(room.danger.some(h=>h.reply&&dist(h,p)<4.35))return
   a.next=room.time+(room.hard?3.9:4.56)
   const {x,z}=p,y=deck(room.map,x,z,p.y,.37)
@@ -191,6 +205,7 @@ export function stepThreats(room){
   const echoes=[]
   room.danger=room.danger.filter(h=>{
     h.life-=DT
+    if(h.type==='relay')return resolveRelay(room,h,alive)
     if(h.type==='formation')return resolveFormation(room,h,alive)
     if(h.type==='regional')return resolveRegional(room,h,alive)
     if(h.type==='prism')return stepMirror(room,h,alive)

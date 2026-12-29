@@ -41,3 +41,14 @@ export function exposedToFormation(h,p,map){
   const chest=point(p,1)
   return line(point(h,1),chest,map)&&(!h.origin||line(point(h.origin,1),chest,map))
 }
+
+// Linked attacks are projected onto a fixed patch of ground. Both the
+// source and impact must have sight of the victim, including on bridges.
+export function exposedToRelay(h,p,map){
+  if(!inFormation(h,p))return false
+  const floor=deck(map,p.x,p.z,p.y,RADIUS)
+  const y=h.shape==='lane'?h.y+laneFraction(h,p)*(h.end.y-h.y):h.y
+  if(Math.abs(floor-y)>2.4||p.y-floor>(h.aspect===2?.88:3.8))return false
+  const chest=point(p,1)
+  return line(h.from,chest,map)&&line(point(h,1),chest,map)
+}

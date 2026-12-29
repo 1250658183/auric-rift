@@ -41,15 +41,19 @@ function defer(room,trail,label){
 // route, where the remaining hunters are counted in the next encounter.
 export function ring(room,p,trail){
   if(room.hunt)return false
-  const count=huntSize(room)
+  const count=huntSize(room),wide=count>=6&&room.alive.length>=3
   if(count<3)return defer(room,trail,'猎钟 · 先清理附近守军，再射钟')
   const {map}=room,candidates=[],selected=[]
   const party=huntingParty(room.zone,trail.high),players=room.online,eye=point(p,EYE)
-  for(const sign of [-1,1])for(const dz of [0,2,4,6,10,14,18,22,26,29])for(const dx of [0,-3.6,3.6]){
+  // A full party can cover both shoulders of the trail. Only escorts
+  // may take the outer lanes, and only on the same shelf as the bell path.
+  const lanes=wide?[0,-3.6,3.6,-7.2,7.2]:[0,-3.6,3.6]
+  for(const sign of [-1,1])for(const dz of [0,2,4,6,10,14,18,22,26,29])for(const dx of lanes){
     if(!dz&&sign<0)continue
     const x=trail.x+dx,z=trail.bell.z+dz*sign
     if(!free(x,z,1.22,map))continue
     const q={x,z,y:ground(map,x,z)}
+    if(Math.abs(dx)>4&&Math.abs(q.y-ground(map,trail.x,z))>1.1)continue
     if(players.some(p=>dist(p,q)<8.5)||room.enemies.some(m=>m.hp&&dist(m,q)<3.3))continue
     const distance=dist(p,q)
     const facing=Math.cos(angle(p,trail.bell)-angle(p,q))
@@ -59,10 +63,14 @@ export function ring(room,p,trail){
   for(let i=0;i<count;i++){
     const {range,family}=enemyRoles[party[i]]
     const height=family==='ray'?3.12:family==='wing'?2.3:1.3
-    const ideal=i?Math.min(20,Math.max(12,range-6)):trail.high?22:12
+    // Keep the high-ground caller in a second rank behind its charging
+    // partner, so one short-range opener cannot sweep the whole relay.
+    const rear=i===2&&trail.high
+    const ideal=rear?21:i?Math.min(20,Math.max(12,range-6)):trail.high?22:12
     let best=-Infinity,pick
     for(const {q,distance,facing,dx} of candidates){
       const spacing=Math.min(14,...selected.map(a=>dist(a,q)))
+      if(!i&&Math.abs(dx)>4)continue
       if(spacing<3.5||!i&&distance<10)continue
       const visible=line(eye,point(q,height),map)
       if(!i&&!visible)continue
@@ -70,9 +78,20 @@ export function ring(room,p,trail){
       // shoulders for its escorts, with a clear interruptible relay.
       const sight=i?(visible?9:0)+dx*(i%2?1:-1):facing*25
       let value=sight-Math.abs(distance-ideal)+spacing*.47
-      if(i===2){
+      if(wide){
+        // Space the caller away from chain hits on the front line. Never
+        // force a distant candidate if cover or the map offer no clear lane.
+        if(i===1)value-=2*Math.abs(distance-15)
+        if(i===2){
+          const partner=selected[1],gap=dist(partner,q)
+          if(gap<19&&line(point(partner,1.3),point(q,1.3),map))value+=7
+          if(visible&&distance<32)value+=35-4*Math.abs(distance-30)
+          if(spacing>13)value+=12
+        }
+        if(i>2&&dist(q,selected[2])<13.3)value-=20
+      }else if(i===2){
         const partner=selected[1],gap=dist(partner,q)
-        if(gap<18&&line(point(partner,1.3),point(q,1.3),map))value+=17-Math.abs(gap-7)
+        if(gap<18&&line(point(partner,1.3),point(q,1.3),map))value+=17-Math.abs(gap-(rear?12:7))
       }
       if(value>best){best=value;pick=q}
     }
@@ -89,6 +108,9 @@ export function ring(room,p,trail){
     // A private squad never shares an assigned pair with a queued wave.
     e.squad=-room.hunt.leader
     if(i===1||i===2)e.pair=e.squad
+    // The captain calls the opening shot even when a concentrated volley
+    // has already killed the elite. This order never goes on the wire.
+    if(i===2)e.huntCall={target:p.id,high:!!trail.high,at:room.time+breachTime+(wide?.05:.55)}
     if(i){
       // Generic flankers share the hunt, not the regional support role.
       const region=factions[room.zone]

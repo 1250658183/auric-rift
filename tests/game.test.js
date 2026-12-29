@@ -66,14 +66,14 @@ test('cooperative blessings and route voting resolve deterministically with a ho
   assert.equal(p.sh,shieldMax(p))
   assert.equal(p.ammo[0],cap(p,0))
 })
-test('guardian links across both boss transitions count living guards and block damage',()=>{
+test('guardian links across both boss transitions count living guards without reducing damage',()=>{
   const r=room(4),p=r.players[0]
   r.act=3;r.begin();r.wave(4)
   const king=r.enemies[0]
   king.hp=king.max*.66;r.step(new Map())
   assert.equal(king.ward,2)
   const hp=king.hp;harm(r,p,king,100)
-  assert.equal(hp-king.hp,16)
+  assert.equal(hp-king.hp,69)
   king.hp=king.max*.31;r.step(new Map())
   assert.equal(king.ward,4)
   for(const e of r.enemies.filter(e=>e.link)){

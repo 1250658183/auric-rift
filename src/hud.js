@@ -2,7 +2,7 @@ import {starObjective} from './star-objective.js'
 import {branch} from '../shared/forks.js'
 import {sightData} from './field-sights.js'
 import {forkedHive,hiveCue} from './hive-cues.js'
-import {formationRole,threat,warning as formationWarning} from './formation-cues.js'
+import {formationRole,threat,warning as formationWarning,relayCue,relayWarning} from './formation-cues.js'
 import {objective} from './chronicle.js'
 import {heroes,school,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
 import {maps} from '../shared/maps.js'
@@ -69,6 +69,7 @@ function showStar(cue,button){
 export function hud(g,p){
   const s=g.state,m=maps[s.zone],stats=g.opts.stats
   const boss=s.mobs.find(e=>e.kind==='titan'&&e.hp&&!e.post)
+  const relay=relayCue(s,p,m),h=relay?.h
   const lookout=s.mobs.find(e=>e.post===4&&e.hp),road=passRoad(m,p)
   const lenses=s.hazards.filter(a=>a.type==='prism'&&a.facets)
   const ownLens=lenses.find(q=>q.to===p.id)
@@ -99,15 +100,20 @@ export function hud(g,p){
   if(boss){
     const title=guardians[s.zone]
     $('boss').querySelector('b').textContent=title.name
-    $('boss').classList.toggle('warded',!!boss.ward)
-    $('boss').classList.toggle('braced',!!boss.braced)
+    const ally=h&&h.to!==p.id
+    const inside=h?.shape==='ring'&&dist(h,p)<h.inner
+    const mark=relay?.danger?'协攻':ally?'队友被点名':inside?'内圈':'灵链'
+    txt('relayClock',h?mark+' '+Math.max(0,h.life-(g.ping||0)/1000).toFixed(1)+' s':boss.ward?'灵链 × '+boss.ward:'')
+    $('relayClock').classList.toggle('incoming',!!relay?.danger)
+    $('boss').classList.toggle('relaying',!!h)
     $('boss').querySelector('i').style.transform='scaleX('+boss.hp/boss.max+')'
     $('boss').querySelector('span').textContent=sun?'蚀日裁决　射击胸核破招 '+Math.floor(100*(boss.disruption||0))+'%':
       forging(boss)&&boss.phase==='strike'?'焚轮　射击面甲破招 '+Math.floor(100*(boss.disruption||0))+'%':
       lenses.length?'追日镜 × '+lenses.length+'　击碎镜心或闪出红带':
       boss.phase==='wind'?(boss.steadfast||boss.ward?'霸体 · ':'')+moves[boss.action].name+'　'+
         (boss.landing?'落点已锁定':boss.action==='seek'&&boss.aspect===1?'优先击落金弹':callouts[boss.action]):
-      boss.ward?'优先击败灵链守卫 × '+boss.ward:boss.phase==='stun'?'防御瓦解 · 集火'+title.spot:boss.braced?'护心减伤 · 蓄力时打'+title.spot+'破招':(s.bossStage===3?'狂暴　':'')+'弱点 · '+title.spot
+      h?(inside?'留在内圈':ally&&!relay.danger?'掩护队友':'灵链协攻')+' · 命中守卫弱点可打断':
+      boss.ward?'首领抗打断 · 可绕开守卫打'+title.spot:boss.phase==='stun'?'破招 · 集火'+title.spot:(s.bossStage===3?'狂暴　':'')+'弱点 · '+title.spot
   }
   const team=s.players.filter(q=>q.id!==p.id)
   html('team',team.map(q=>'<div style="--c:'+heroes[q.hero].color+'"><i class="portrait h'+q.hero+'"></i><span>'+esc(q.name)+'<b>'+(!q.online?'离线':q.hp?'':s.revives&&q.down?'倒地 '+Math.ceil(q.down)+'s':'等待救援')+'</b><em><i style="width:'+(q.hp/lifeMax(q)*100)+'%"></i></em></span></div>').join(''))
@@ -167,7 +173,8 @@ export function hud(g,p){
       '金旗高路可远射　青旗低路有补给　中路直达'):
     bell?'射击钟心　挑战'+(bell.high?'远程精英':'近战精英')+'，夺取太阳核心':
     walking&&leader?'击败猎钟精英，拾取太阳核心':
-    walking&&core?'靠近金色核心　全队基础伤害 +9.5%':
+    core&&s.site!==4?(walking?'靠近金色核心　全队基础伤害 +9.5%':
+      '猎钟核心 · '+Math.round(dist(p,core))+' 米　'+Math.ceil(core.life)+' 秒'):
     star?.timer&&!star.teammate?'':
     walking&&route?.high&&s.mobs.some(e=>e.post===route.site)?p.ads?'':'俯瞰'+m.points[route.site].name+'　命中哨兵可远程开战':
     walking&&s.travel.length===1&&m.pads.some(q=>q.to===s.travel[0]&&dist(p,q)<23)?'踏上青色风跃台，跳跃飞往对岸':
@@ -215,7 +222,11 @@ export function hud(g,p){
   const cue=ringCue(s,p,g.ping,g.pending?.at(-1))
   const echo=s.hazards.some(a=>a.type==='echo')
   const brand=s.hazards.find(a=>a.type==='brand'&&a.owner!==p.id&&dist(p,a)<a.r&&Math.abs(p.y-a.y)<4.4)
-  const danger=s.hazards.find(a=>a.type==='storm'&&dist(p,a)<a.r+.14&&Math.abs(p.y-a.y)<4.5)
+  let danger,stationary
+  for(const a of s.hazards)if(a.type==='storm'&&dist(p,a)<a.r+.14&&Math.abs(p.y-a.y)<4.5){
+    if(a.reply===3)stationary=a
+    else if(!danger||a.life<danger.life)danger=a
+  }
   const ember=s.hazards.find(a=>a.type==='feather'&&burnsFeet(a,p,m))
   const track=s.shots.some(a=>a.seek===p.id&&dist(a,p)<15&&approaching(a,p))
   const gold=s.shots.find(a=>a.seek===p.id&&a.cutoff&&dist(a,p)<20&&approaching(a,p))
@@ -231,15 +242,16 @@ export function hud(g,p){
   const vent=markers.find(q=>q.id==='forge-vent'&&q.state==='armed'&&q.by===p.id&&
     dist(q,p)<expeditionTuning.blast&&Math.abs(q.y-p.y)<expeditionTuning.blastHeight&&line(point(q,1),point(p,1),m))
   const action=cue&&(cue.stage==='jump'||cue.stage==='dash')
+  const incoming=relay?.danger&&relayWarning(h,p,g.ping)
   const alert=$('alert')
   const remainSun=sun?Math.max(0,secondsLeft(s,boss)-(g.ping||0)/1000):0
   const sight=lookout?.exposed&&lookout.watch>0&&lookout.victim
   const warning=sight&&Math.max(0,(1-lookout.watch)*noticeTime(s.hard)-(g.ping||0)/1000).toFixed(1)
   if(action&&!g.view.ui.vaultCue)g.audio?.action('vault')
   g.view.ui.vaultCue=!!action
-  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply||!!vent||!!formation)
+  alert.classList.toggle('react',!!action||!!cut||!!sight||!!danger?.reply||!!vent||!!formation||!!incoming||!!stationary)
   const concealed=lookout?.watch>0&&!lookout.exposed
-  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember&&!vent&&!formation)
+  alert.classList.toggle('shelter',(!!safe||concealed)&&!action&&!cut&&p.hp>0&&!brand&&!danger&&!lane&&!sniper&&!ember&&!vent&&!formation&&!incoming&&!stationary)
   txt('alert',!p.hp?'':action?cue.stage==='dash'?(touch?'立即冲刺':'Shift　立即冲刺'):(touch?'现在起跳':'空格　现在起跳'):
     cut?(cuts.length>1?'交叉光带　':'闪出红带　')+Math.max(0,cutLeft(cut)-(g.ping||0)/1000).toFixed(1)+' s':
     sight?(sight===p.id?'首领警觉':'队友暴露')+'　'+warning+' s':
@@ -253,6 +265,7 @@ export function hud(g,p){
     sun?(safe?'已遮蔽　':'躲到柱后　')+remainSun.toFixed(1)+' s':track?'击落追踪弹':
     ownLens&&!ownLens.locked?(ownLens.cut===1?'预判追踪　准备变向':s.solo?'追日镜　瞄准镜心':'击碎镜心　可替队友解围'):
     cue?(cue.wheel?'火刃将至　':'震波将至　')+cue.t.toFixed(1)+' s':
+    incoming?incoming:stationary?'换位 · 移出红圈　'+Math.max(0,stationary.life-(g.ping||0)/1000).toFixed(1)+' s':
     p.ultTarget?'绝影裁决　保持瞄准':g.view.ui.spotted>0?'被斥候标记　切断视线':attack?.action==='strafe'?'掠火　射击额晶打断':
     attack?.action==='lance'?(attack.beam?.locked?'':'发现狙线　击破光瞳'):
     echo?'下一道震波即将袭来':attack&&attack.action!=='shot'&&moves[attack.action]?counter[attack.action]??moves[attack.action].name+'　侧闪':

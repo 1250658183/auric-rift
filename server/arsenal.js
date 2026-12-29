@@ -1,4 +1,4 @@
-import {resolveDamage,breakResolve} from './resolve.js'
+import {interruptRelay} from './relay.js'
 import {maintainingAttack} from './formations.js'
 import {aim,point,tip,EYE,guns,cap,engraved,school,shieldMax,lifeMax,line,skillCD,angle} from '../shared/rules.js'
 import {weak,cast} from '../shared/target.js'
@@ -38,7 +38,7 @@ function splitDamage(e,raw,element,reaction,breaker,piercing=false){
   const [s,a,h]=affinity[element]||neutral
   const [,toShield,toArmor]=response[reaction]||neutral
   let remaining=raw,shield=0,armor=0,diverted=0
-  const layer=e.sh||e.ward?'shield':e.ar?'armor':'flesh'
+  const layer=e.sh?'shield':e.ar?'armor':'flesh'
   if(e.sh&&remaining>0){
     const force=Math.max(1,Math.round(remaining*s*toShield*breaker)),bound=Math.min(e.sh,force)
     // Spend the original shield-bound budget once. The diverted points bypass
@@ -102,7 +102,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   const weakpoint=direct&&critical?g.crit*(1+.5*p.mods[4])*(weaponDirect&&p.mods[build.hawkeye]?tuning.hawkeyeWeak:1):1
   const mark=direct&&critical&&e.weaponMark?.until>room.time&&!hit.marking?e.weaponMark:null
   if(mark)e.weaponMark=null
-  const defense=roleDefense(room,hit.origin||p,e,{source,critical})*(e.ward?.23:1)*(e.kind==='titan'?(direct?(critical?1.09:.69):.82):1)
+  const defense=roleDefense(room,hit.origin||p,e,{source,critical})*(e.kind==='titan'?(direct?(critical?1.09:.69):.82):1)
   const vulnerable=(linked?1+.5*p.mods[9]:1)*(active?.element==='shock'?1.09:1)*
     (e.brittleUntil>room.time?1.12:1)*(assisted?1+tuning.teamworkPerRank*p.mods[build.teamwork]:1)
   const style=(e.elite||e.kind==='titan'?1+p.mods[10]*.45:1)*(p.hero===1&&range(point(p,1.2),center(e))<10?1.25:1)*
@@ -119,12 +119,12 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   // Direct gun relics live outside the quality ledger and never boost its
   // chain/split derivatives. Check exposure before spending either layer.
   const gunBonus=weaponDirect?(p.mods[build.chamber]?tuning.chamberDamage:1)*(p.mods[build.heavy]?tuning.heavyDamage:1):1
-  const exposedPenalty=p.mods[build.breaker]&&!e.sh&&!e.ar&&!e.ward?tuning.breakerBare:1
+  const exposedPenalty=p.mods[build.breaker]&&!e.sh&&!e.ar?tuning.breakerBare:1
   const relicBonus=gunBonus*(source==='burn'&&p.mods[build.pyre]?tuning.pyreBurn:1)*exposedPenalty
   const raw=(base*weakpoint*(lucky?1.55:1)*vulnerable*style*(response[reaction]?.[0]||1)+(mark?.bonus||0))*defense*relicBonus
   const split=splitDamage(e,raw,element,reaction,(1+tuning.sunderPerRank*p.mods[build.sunder])*(p.mods[build.breaker]?tuning.breakerLayer:1),weaponDirect&&hit.mechanism===9)
   const opening=ambush?Math.round(e.max*.04*exposedPenalty):0
-  const health=resolveDamage(room,e,Math.min(e.hp,split.flesh+opening))
+  const health=Math.min(e.hp,split.flesh+opening)
   e.hp-=health
   const dealt=split.shield+split.armor+health
   p.damage+=dealt;e.aggro=p.id;e.until=room.time+1
@@ -138,18 +138,19 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||maintainingAttack(room,e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
     const team=e.kind==='titan'&&e.breakBy!==p.id&&e.breakUntil>room.time
     if(e.kind==='titan'){e.breakBy=p.id;e.breakUntil=room.time+1.45}
-    // Bracing reduces health loss, never the ability to interrupt a cast.
-    e.stress=(e.stress||0)+(split.shield+split.armor+split.flesh)*(team?1.55:1)
+    e.stress=(e.stress||0)+dealt*(team?1.55:1)
     const threshold=channeling(e)?eclipseLimit(e):forging(e)?wheelLimit(e):e.kind==='titan'?e.max*.049:e.max*(e.kind==='hawk'?.215:.27)
     if(e.stress>=threshold){
       if(channeling(e))room.event('eclipsed',{pos:weak(e)})
       if(forging(e))room.event('quenched',{pos:weak(e)})
       if(e.kind==='titan'){e.guardNext=true;teamBreak=team||undefined}
-      if(e.kind==='titan'||e.elite)breakResolve(e)
       e.stress=0;stun=true;change(e,'stun',e.kind==='titan'?(team?1.61:1.23):.7);p.breaks++
     }
   }
-  if(hit.interrupt&&e.hp&&dealt){stun=true;p.breaks++}
+  if(e.link&&e.hp&&direct&&critical&&dealt&&interruptRelay(room,e)){
+    change(e,'stun',.74);stun=true;p.breaks++
+  }
+  if(hit.interrupt&&e.hp&&dealt&&!stun){stun=true;p.breaks++}
   if(direct){
     chargeUltimate(p,dealt,critical,stun,weaponDirect)
     if(e.kind==='titan'&&e.hp)reply(room,e,p)
@@ -165,7 +166,6 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
     if(e.link){
       const king=room.enemies.find(b=>b.kind==='titan'&&b.hp)
       if(king&&king.ward&&!--king.ward){
-        breakResolve(king)
         room.event('unbound',{pos:center(king)})
       }
     }
@@ -321,7 +321,7 @@ function weaponHit(room,p,e,raw,critical,spec,details={}){
   const rune=direct&&spec.rune
   const distance=rune&&range(rune.eye,center(e))
   if(rune?.boost){
-    if(spec.element==='shock'&&(e.sh||e.ward))raw*=1.2
+    if(spec.element==='shock'&&e.sh)raw*=1.2
     if(spec.element==='ember')raw*=1.15
     if(spec.element==='frost'&&distance>15)raw*=1.22
   }

@@ -142,7 +142,7 @@ function finishExecute(room,p,rule,ops){
   if(!candidate||!aimed(p,o,[candidate],rule.cone))return
   const {e,to}=candidate
   bolt(room,p,o,to,'ultimate')
-  ultimateHit(p,ops,e,!e.ward&&e.hp<=e.max*rule.executeAt?rule.finisher:rule.damage)
+  ultimateHit(p,ops,e,e.hp<=e.max*rule.executeAt?rule.finisher:rule.damage)
 }
 
 // Call once per authority tick (including idle/down ticks), after motor so

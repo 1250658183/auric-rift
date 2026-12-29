@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
 import {ring} from '../server/hunt.js'
+import {eliteStep,pursuitRate} from '../server/squad.js'
+import {stepThreats} from '../server/fields.js'
 import {factions} from '../shared/factions.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
 import {shoot,harm} from '../server/arsenal.js'
@@ -132,8 +134,7 @@ test('a side hunt carries into a site, preserves the objective and rewards the w
   const total=room.enemies.length
   room.wave(2)
   assert.equal(room.total,room.queue.length+total)
-  leader.hp=1;leader.sh=leader.ar=0
-  harm(room,p,leader,1)
+  harm(room,p,leader,1e8)
   for(const e of room.enemies)if(e!==leader)harm(room,p,e,1e8)
   assert.equal(room.drops.filter(d=>d.kind==='core').length,1)
   const core=room.drops.find(d=>d.kind==='core')
@@ -224,10 +225,108 @@ test('all eight ambushes telegraph their first attack and a weak hit cancels the
     const captain=room.enemies.find(e=>e.id===link.owner)
     assert.equal(captain.role,factions[m.index].roles[1])
     assert.ok(room.enemies.some(e=>e.id===link.partner&&e.squad===captain.squad))
+    const mark=room.danger.find(h=>h.type==='feather'&&h.owner===captain.id)
+    if(!m.index)assert.ok(mark&&mark.life>0)
     harm(room,p,captain,captain.max*.24,true,'gun')
     assert.equal(captain.phase,'stun')
     room.step(new Map())
     assert.ok(room.events.some(e=>e.type==='formation'&&e.id===link.id&&e.intent==='cancel'))
+    if(mark)assert.ok(!room.danger.includes(mark))
     assert.ok(p.hp>0)
+  }
+})
+
+test('surviving captains fire once after losing the hunter; high ground flushes and the valley blocks retreat',()=>{
+  for(const which of [0,1])for(const response of ['hold','step','kill','jump']){
+    const {room,p,t}=stage(0,which)
+    room.wave(2);room.queue=[];room.total=0
+    assert.ok(ring(room,p,t))
+    const [leader,,caller]=room.enemies
+    harm(room,p,leader,1e8)
+    assert.equal(leader.hp,0)
+    for(let i=0;i<110;i++)room.step(new Map())
+    const mark=room.danger.find(h=>h.type==='feather'&&h.owner===caller.id)
+    assert.ok(mark&&mark.span>=1.36&&mark.life>1.24)
+    assert.ok(Math.abs(dist(p,mark)-(t.high?0:3.55))<.001)
+    assert.equal(room.events.filter(e=>e.beat==='counter').length,1)
+    if(response==='kill'){
+      harm(room,p,caller,1e7)
+      assert.ok(!room.danger.includes(mark))
+    }
+    if(response==='step'){
+      if(t.high)p.x+=4
+      else{p.x=mark.x;p.z=mark.z}
+      p.y=ground(room.map,p.x,p.z)
+    }
+    if(response==='jump')p.y+=1.5
+    const hp=p.hp+p.sh
+    for(let i=0;i<90;i++)stepThreats(room)
+    const caught=t.high?response==='hold':response==='step'
+    assert.equal(hp-p.hp-p.sh,caught?32:0)
+    eliteStep(room,caller)
+    assert.equal(room.events.filter(e=>e.beat==='counter').length,1)
+  }
+})
+
+test('a captain skips the opening when denied sight, saving a teammate or dodging an existing formation',()=>{
+  for(const block of ['cover','hide','flight','down','formation','stun']){
+    const {room,p,t}=stage(1,0,2)
+    assert.ok(ring(room,p,t))
+    const caller=room.enemies[2]
+    caller.phase='move';room.time=1.8
+    if(block==='hide')p.hide=1
+    if(block==='flight')p.flight=1
+    if(block==='down')room.players[1].hp=0
+    if(block==='formation')room.danger.push({type:'formation',to:p.id,life:1})
+    if(block==='stun')caller.phase='stun'
+    if(block==='cover'){
+      const wall={x:(p.x+caller.x)/2,z:(p.z+caller.z)/2,w:4,d:1,h:50,top:50}
+      Object.defineProperty(room,'map',{value:{...room.map,blocks:[...room.map.blocks,wall]}})
+    }
+    eliteStep(room,caller)
+    assert.ok(!room.danger.some(h=>h.owner===caller.id),block)
+    room.time=2.5;eliteStep(room,caller)
+    assert.equal(caller.huntCall,undefined,block)
+  }
+})
+
+test('ordinary elites close on exposed static players in short bursts and give way to movement or rescues',()=>{
+  const {room,p}=stage(0,0,2)
+  const e=room.spawn('guard',true,{x:p.x,z:p.z-13})
+  e.phase='move';e.target=p.id
+  assert.equal(pursuitRate(room,e),1)
+  room.time=.4
+  assert.ok(pursuitRate(room,e)>1)
+  p.vx=4
+  assert.equal(pursuitRate(room,e),1)
+  p.vx=0
+  assert.equal(pursuitRate(room,e),1)
+  room.time=1
+  assert.ok(pursuitRate(room,e)>1)
+  room.players[1].hp=0
+  assert.equal(pursuitRate(room,e),1)
+  room.players[1].hp=10
+  assert.equal(pursuitRate(room,e),1)
+  room.time=3
+  assert.equal(pursuitRate(room,e),1)
+})
+
+test('the ground scout can finish collecting the hunter core after another player crosses the site boundary',async()=>{
+  const {withHunt}=await import('./trail-pilot.js')
+  for(const map of maps)for(const which of [0,1]){
+    const {room,p,t}=stage(map.index,which,4)
+    assert.ok(ring(room,p,t))
+    const leader=room.enemies.find(e=>e.id===room.hunt.leader)
+    harm(room,p,leader,1e6)
+    const scout=room.players[3],pilot=withHunt(which?'low':'high',true)
+    room.wave(t.site)
+    assert.equal(room.travel.length,0)
+    assert.ok(huntCore(room.snapshot()))
+    for(let n=1;n<600&&!scout.rank;n++){
+      const s=room.snapshot()
+      room.control(scout,{...pilot(s,s.players[3],n),fire:false,held:false,skill:false})
+    }
+    assert.ok(room.players.every(q=>q.rank===1),t.name)
+    assert.deepEqual(room.events.filter(e=>e.type==='loot'&&e.mob===leader.id).map(e=>e.id),[scout.id])
   }
 })

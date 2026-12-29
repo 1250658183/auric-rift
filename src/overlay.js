@@ -1,6 +1,6 @@
 import {starObjective} from './star-objective.js'
 import {drawHiveSight,forkedHive,hiveCue} from './hive-cues.js'
-import {formationRole,threat,breakTarget,formationMap} from './formation-cues.js'
+import {formationRole,threat,breakTarget,formationMap,relayCue} from './formation-cues.js'
 import {factions} from '../shared/factions.js'
 import {stationNames} from '../shared/camp.js'
 import * as T from 'three'
@@ -166,8 +166,12 @@ export class Overlay{
     c.font='bold '+(small?11:14)+'px system-ui'
     const tags=[]
     if(state.players.length>1)tags.push([0,small?104:185,small?136:205,small?65:112])
-    if(this.warning)tags.push([x,h*.63+(small?10:15),c.measureText(this.warning).width*.67+23,small?28:36])
-    if(state.site===4)tags.push([x,h*(small?.17:.04)+(small?22:36),Math.min(w*(small?.325:.19),282)+8,small?40:62])
+    if(this.warning)tags.push([x,(coarse&&w>h?h*.66+4:h*.63)+(small?10:15),c.measureText(this.warning).width*.67+23,small?28:36])
+    if(state.site===4){
+      const portrait=coarse&&w<=610&&w<h
+      tags.push([0,0,small?205:253,small?74:111])
+      tags.push([x,h*(portrait?.17:.04)+(small?22:36),Math.min(w*(portrait?.325:.19),282)+8,small?40:62])
+    }
     // Place short labels in nearby rows; keep the reticle free when
     // multiple players and their focus marks line up at a distance.
     const slot=(label,u,j,important=false)=>{
@@ -302,11 +306,11 @@ export class Overlay{
       c.fillStyle=ink;c.fillRect(u-22,j+4,44,4)
       c.fillStyle=aqua;c.fillRect(u-21,j+5,42*Math.min(1,q.hp/lifeMax(q)),2)
     }
-    const danger=threat(state,p,map)
+    const danger=threat(state,p,map),chain=relayCue(state,p,map),source=danger||chain?.h
     // If both attacks overlap, breaking the caster stops both. A partner
     // alone only stops the extra strike, so never direct base fire to it.
     this.combo=danger?.partner?danger:danger&&state.hazards.find(h=>h.type==='formation'&&h.owner===danger.owner&&h.partner&&h.life>0)
-    const focus=danger&&breakTarget(danger,state,p,map,project,x,y)
+    const focus=source&&breakTarget(source,state,p,map,project,x,y)
     // The break cue claims one existing nameplate, after squad/boss labels.
     const first=focus?.mob
     if(first){
@@ -370,7 +374,7 @@ export class Overlay{
         }
       }
       if(!priority&&!courier&&!wind&&!exposedMask&&!e.elite&&!e.link&&!material&&!status&&e.max===e.hp&&!(role&&d<21))continue
-      if((wind||exposedMask||priority)&&!e.ward&&!e.steadfast&&(priority?focus.interrupt:d<(exposedMask?54:34))&&line(point(p,EYE),weak(e),map)){
+      if((wind||exposedMask||priority)&&!e.ward&&(priority?focus.interrupt:!e.steadfast&&d<(exposedMask?54:34))&&line(point(p,EYE),weak(e),map)){
         const aim=project(weak(e))
         if(aim){
           const rad=clamp((isBoss?540:179)/dist(e,p),7,isBoss?46:19)
@@ -387,10 +391,9 @@ export class Overlay{
       let [u,j]=pt
       const width=clamp(831/(d+1),34,74)
       const name=role?.name??beasts[e.kind].name
-      const order=priority?(focus.interrupt?'射弱点':'集火')+' · '+(this.combo?'断合击':name):''
+      const order=priority?(focus.interrupt?'射弱点':'集火')+' · '+(this.combo?'断合击':source.type==='relay'?'断追击':name):''
       const desc=courier||order||(e.link?'灵链守卫':letter&&!wind?'金标使者':
         wind?roleTelegraph[e.role]??moves[e.action]?.name??name:e.phase==='stun'?'破招':
-        e.elite&&e.braced?'护心 · '+name:
         e.elite||role&&d<21?(state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+name:'')
       const half=Math.max(width*.5+4,desc?c.measureText(desc).width*.5+3:0)
       const overlap=([s,f,a=34,b=20])=>Math.abs(s-u)<a+half&&Math.abs(f-j)<b
@@ -408,7 +411,9 @@ export class Overlay{
         c.beginPath();c.moveTo(k,j-3);c.lineTo(k+4,j+1);c.lineTo(k,j+5);c.lineTo(k-4,j+1);c.closePath()
         c.strokeStyle=ink;c.lineWidth=2;c.stroke();c.fillStyle=status;c.fill()
       }
-      if(wind){c.fillStyle='#ffe378';c.fillRect(u-width*.5,j+5,width*e.progress,1.7)}
+      if(chain?.h.owner===e.id){
+        c.fillStyle=violet;c.fillRect(u-width*.5,j+5,width*chain.h.life/chain.h.span,2)
+      }else if(wind){c.fillStyle='#ffe378';c.fillRect(u-width*.5,j+5,width*e.progress,1.7)}
     }
     const star=starObjective(state,p)
     if(ads<.22&&!p.flight)for(const marker of state.expedition.markers){
@@ -555,7 +560,7 @@ export class Overlay{
       this.full=full
       this.canvas.parentElement?.classList.toggle('chart',full)
     }
-    this.radar(state,p,small,full,danger,focus,star)
+    this.radar(state,p,small,full,danger||(chain?.danger?chain.h:undefined),focus,star)
   }
   radar(state,p,small,full,danger,focus,star){
     const {c,w,h}=this

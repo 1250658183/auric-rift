@@ -283,7 +283,7 @@ test('execute rechecks its locked target and cannot escape a failed commitment b
   }
 })
 
-test('X damage goes through real harm and never treats a warded guardian as an exposed execute',()=>{
+test('X executes low-health targets even during a guardian link',()=>{
   const dealt=[]
   for(const ward of [0,1]){
     const {p,room,enemy,ops,step,advance}=arena(2)
@@ -297,5 +297,5 @@ test('X damage goes through real harm and never treats a warded guardian as an e
     assert.equal(e.ward,ward);assert.equal(p.ult,0);assert.equal(2000-e.hp,hit.d)
     dealt.push(hit.d)
   }
-  assert.ok(dealt[0]>0&&dealt[1]>0&&dealt[1]<dealt[0]*.23)
+  assert.ok(dealt[0]>0&&dealt[1]===dealt[0])
 })
