@@ -1,7 +1,6 @@
 import {PROTOCOL,DT,motor,cycle,FIRE,RELOAD,SWAP,ALT,clamp,skillCD,cap,boons,rescueTarget,IDLE,padAt,cancelTrigger} from '../shared/rules.js'
 import {equippedGun,guns} from '../shared/weapons.js'
 import {validateLoadout} from '../shared/loot.js'
-import {maps} from '../shared/maps.js'
 import {activeAwakening,awakeningRank,build,omens,tierOf} from '../shared/buildcraft.js'
 import {guardians} from '../shared/guardians.js'
 import {advanceDisciplineTimers,localTuning} from '../shared/disciplines.js'
@@ -90,14 +89,15 @@ class Game{
     requestAnimationFrame(t=>this.frame(t))
     setTimeout(()=>this.preload(),this.token?0:350)
   }
+  get map(){return this.menu.panels.maps[this.state.zone]}
   get host(){return this.id===this.state?.host}
   active(){return this.online&&(this.state?.phase==='play'||this.state?.phase==='forge'&&this.me?.choice===null)&&!this.state.wait&&!this.state.paused&&!this.menu.mode&&this.me}
   save(){store(storageKey,{...this.opts,map:false});this.audio.sync()}
   interactLoot(action='take'){
-    if(!this.active()||!this.me.hp||rescueTarget(this.me,this.state.players,maps[this.state.zone]))return false
+    if(!this.active()||!this.me.hp||rescueTarget(this.me,this.state.players,this.map))return false
     if(this.view?.loot.interact(this,action))return true
     if(action==='take'&&this.state.phase==='forge'){
-      const q=focusStation(this.me,this.me.stations,maps[this.state.zone])
+      const q=focusStation(this.me,this.me.stations,this.map)
       if(q){this.menu.station(q.kind);return true}
     }
     return false
@@ -336,7 +336,7 @@ class Game{
         if(s.paused&&s.solo)this.menu.pause()
         if(fresh||old?.wait){
           const omen=omens[s.omen]
-          announce(maps[s.zone].name,omen?'异兆 · '+omen.name+'　'+omen.info:'清剿前哨，沿光柱前进 · 命中发光弱点破招',omen?2900:1800)
+          announce(this.map.name,omen?'异兆 · '+omen.name+'　'+omen.info:'清剿前哨，沿光柱前进 · 命中发光弱点破招',omen?2900:1800)
         }
         else announce('继续深入',summaryLast(incoming,previous),1300)
       }
@@ -390,18 +390,18 @@ class Game{
         const title=guardians[s.zone]
         if(e.site===4)announce(title.name,e.opening==='ambush'?'先手破招 · 首领额外损失 4% 生命':
           e.opening?'追踪弹齐射 · 击落或侧闪':title.lesson,e.opening?1500:2300)
-        else announce(maps[s.zone].points[e.site].name,e.answer?'敌方狙击手出现，注意红色狙线':e.by?'哨兵示警，守卫正在赶来':e.index%2===0?'击败精英，夺取增伤核心':'清剿巡逻守卫',1250)
+        else announce(this.map.points[e.site].name,e.answer?'敌方狙击手出现，注意红色狙线':e.by?'哨兵示警，守卫正在赶来':e.index%2===0?'击败精英，夺取增伤核心':'清剿巡逻守卫',1250)
       }
       if(e.type==='reinforce')toast('另一侧哨兵加入战斗',1600)
       if(e.type==='travel'){
-        if(e.goals[0]===4)announce(maps[s.zone].pass.name,'金旗远射　青旗补给　中路直达',1900)
-        else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+maps[s.zone].points[e.goals[0]].name,1800)
+        if(e.goals[0]===4)announce(this.map.pass.name,'金旗远射　青旗补给　中路直达',1900)
+        else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+this.map.points[e.goals[0]].name,1800)
       }
       if(e.type==='guardianLoot'&&e.final)announce('首领肃清','战利品整理 · 对准掉落按 E 拾取，8 秒后结算',2400)
       if(e.type==='loot'&&e.kind==='core')toast('太阳核心 · 全队伤害提高',1600)
       if(e.type==='loot'&&e.kind==='spring')toast('风泉 · 全队弹匣已满，技能与冲刺就绪',2100)
       if(e.type==='hunt'){
-        const trail=maps[s.zone].trails.find(t=>t.site===e.site)
+        const trail=this.map.trails.find(t=>t.site===e.site)
         announce(trail.name+' · 猎钟响起',trail.high?'避开狙线，射击逐光鳐的光瞳':'避开伏击，击败精英刃卫',1780)
       }
       if(e.type==='revive'&&e.id===this.id)toast('重新归队 · 暂时无敌',1600)
@@ -425,7 +425,7 @@ class Game{
     this.menu.panels.refreshQuartermaster(this.menu);this.menu.panels.hud(this,this.me)
   }
   predict(c,replay=false){
-    const p=this.me,before=p.boost,ground=!p.air,map=maps[this.state.zone]
+    const p=this.me,before=p.boost,ground=!p.air,map=this.map
     if(this.state.phase==='forge'){
       // Keep the last server ack until the next inventory/state pair arrives.
       const ack=p.ack

@@ -1,5 +1,5 @@
 import {attackBudget} from './tempo.js'
-import {investigate,marketMate} from './coordination.js'
+import {investigate,assignedMate,firstElite,openingReach,openingLunge} from './coordination.js'
 import {orderRelay} from './relay.js'
 import {formationAction,formationWind,advanceCharge} from './formations.js'
 import {DT,dist,angle,diff,clamp,line,point,aim,beasts,moves,slide,mix} from '../shared/rules.js'
@@ -33,7 +33,7 @@ function select(e,room){
   const hunt=(room.group>1||room.act)&&!e.bounty&&!e.post&&e.kind!=='titan'&&room.players.length>1
   const ready=hunt&&e.cool<=.3&&!e.pair&&!(e.tauntUntil>room.time)
   const eye=ready&&point(e,torsoHeight(e))
-  const mate=hunt&&e.market&&e.cool<=.35&&marketMate(room,e)
+  const mate=hunt&&(e.market||e.district)&&e.cool<=.35&&assignedMate(room,e)
   const relay=mate&&!(e.tauntUntil>room.time)&&room.enemies.find(f=>f.hp&&f.role===mate&&
     f.pair===e.pair&&f.squad===e.squad&&f.phase==='move'&&dist(f,e)<20)
   const crossfire=relay&&line(point(e,torsoHeight(e)),point(relay,torsoHeight(relay)),room.map)
@@ -41,13 +41,15 @@ function select(e,room){
     if(!p.hp||!p.online)continue
     const bias=threatBias(room,e,p)
     let cost=dist(e,p)+bias+(p.hide?32:0)+Math.sin(e.seed+p.slot*71)*3.9
-    if(e.market&&e.aggro===p.id&&e.until>room.time&&!p.hide&&!(e.tauntUntil>room.time)&&
+    if((e.market||e.district)&&e.aggro===p.id&&e.until>room.time&&!p.hide&&!(e.tauntUntil>room.time)&&
       line(point(e,torsoHeight(e)),point(p,1.13),room.map))cost-=16
     if(crossfire&&!p.hide&&!p.flight&&p.inv<.6&&dist(p,e)<enemyRoles[e.role].range&&
       !room.danger.some(h=>h.to===p.id&&h.life>0)&&line(point(e,torsoHeight(e)),point(p,1.13),room.map)&&
       line(point(relay,torsoHeight(relay)),point(p,1),room.map))cost-=23
     if(ready){
-      if(!line(eye,point(p,1.13),room.map))cost+=7
+      const opening=firstElite(room,e)
+      if(!line(eye,point(p,1.13),room.map))cost+=opening?16:7
+      else if(opening&&!p.hide&&!p.flight&&p.inv<.5&&dist(e,p)<=Math.max(openingReach(e),enemyRoles[e.kind].range))cost-=7
       let incoming=0
       for(const f of room.enemies)if(f.hp&&f.victim===p.id&&(f.phase==='wind'||f.phase==='strike'))incoming++
       if(incoming>=2)cost+=9
@@ -77,7 +79,7 @@ function chooseAttack(e,d,visible,room){
   if((wanted==='leap'||wanted==='rush')&&d>22)return 'seek'
   return wanted
 }
-export function prepare(e,p,action,room){
+export function prepare(e,p,action,room,committed=0){
   e.action=action;e.pattern++;e.side*=-1;e.victim=p.id;e.stress=0
   if(e.kind==='titan'){
     e.breakBy=e.breakUntil=0
@@ -94,7 +96,9 @@ export function prepare(e,p,action,room){
     }
   }
   const {wind}=moves[action]
-  change(e,'wind',wind*(e.elite?.91:1))
+  e.committed=!!committed
+  change(e,'wind',wind*(e.elite&&!committed?.91:1))
+  if(committed){e.yaw=angle(e,p);e.vx=e.vz=0}
   e.dest=point(p)
   if(action==='strafe'){e.route=null;e.roll=0}
   if(action==='lance'){
@@ -102,7 +106,7 @@ export function prepare(e,p,action,room){
     track(e,p,room)
   }
   const reach=({pounce:7.68,slash:5.15,leap:moves.leap.range,rush:19.12})[action]||0
-  e.lunge=clamp(dist(p,e)-(e.kind==='titan'?2.51:.86),0,reach)
+  e.lunge=committed||clamp(dist(p,e)-(e.kind==='titan'?2.51:.86),0,reach)
   formationWind(room,e,p)
   regionalWind(room,e,p)
   roleWind(room,e)
@@ -163,6 +167,7 @@ function attack(e,p,room){
   for(const q of room.alive){
     if(q.hide||dist(e,q)>m.r||Math.abs(diff(e.yaw,angle(e,q)))>m.arc)continue
     if(q.y-e.base>(e.kind==='titan'?5.2:2.7))continue
+    if(e.committed&&(Math.abs(q.y-e.base)>2.7||onBridge(room.map,q.x,q.z,q.y,.37)!==onBridge(room.map,e.x,e.z,e.base)))continue
     if((a==='slam'||a==='pounce')&&q.y-deck(room.map,q.x,q.z,q.y,.37)>1.05)continue
     if(!line(point(e,e.kind==='titan'?2.1:1.03),point(q,1.15),room.map))continue
     room.hurt(q,m.dmg*(e.elite?1.35:1),e)
@@ -182,13 +187,15 @@ function pursue(e,p,room){
   }
   const order=search?{position:search,canAttack:false}:e.bounty?courierOrder(room,e,p):e.role==='conch'&&los?tideOrder(room,e,p):squadOrder(room,e,p,los)
   const goal=order?.position||p,tactical=goal!==p
-  const close=boss||d<b.range
+  const opening=field&&firstElite(room,e)
+  const committed=opening&&los&&d>=b.range&&e.cool<=0&&openingLunge(room,e,p,d,r)
+  const close=boss||d<b.range||committed
   const canHit=boss||los&&(!ranged||d>1.4||order?.shield)
   const aligned=Math.abs(diff(e.yaw,angle(e,p)))<(boss?.34:.4)
   if(e.cool<=0&&close&&canHit&&aligned&&active<(boss?10:4)&&!anotherHawk&&!p.hide&&order?.canAttack!==false&&
      (!field||e.squad<0||active<attackBudget(room,e,p))){
     const action=e.role==='conch'&&!order?.shield?'shot':chooseAttack(e,d,los,room)
-    prepare(e,p,action,room);return
+    prepare(e,p,action,room,committed||0);return
   }
   if(e.pathAt<=t||e.path&&dist(e,e.path)<.52||!!e.order!==tactical||tactical&&dist(e.order,goal)>1){
     e.order=tactical?goal:null
@@ -205,7 +212,7 @@ function pursue(e,p,room){
   if(boss&&!ranged&&los&&d<5.1)advance=-.31
   if(boss&&!ranged&&d>12)advance=1.34
   if(tactical)advance=open?clamp((dist(e,goal)-.36)/1.35,0,1):1
-  const flank=kind==='hound'&&d>10&&d<19?.53*e.side:turn*.29
+  const flank=opening&&d<16?turn*.09:kind==='hound'&&d>10&&d<19?.53*e.side:turn*.29
   const side=!tactical&&open&&los?(ranged?.71*e.side+.26*turn:boss?.27*turn:d<3.7?.54*e.side:flank):0
   const chill=e.status?.element==='frost'&&e.status.until>t
   const s=b.speed*pursuitRate(room,e)*(e.elite?1.16:1)*(1+.074*Math.sin(t*3+e.seed))*(room.hard?1.13:1)*(chill?(boss?.91:.72):1)
@@ -248,7 +255,7 @@ export function stepEnemy(e,room){
     const a=e.action,m=moves[a]
     if(e.phase==='wind'){
       if(a==='leap')aimLeap(e,p,room,speed)
-      else if(!formationAction(a)&&!regionalMotion(room,e,level)&&e.progress<(a==='lance'?m.lock:boss?.54:.65)){
+      else if(!e.committed&&!formationAction(a)&&!regionalMotion(room,e,level)&&e.progress<(a==='lance'?m.lock:boss?.54:.65)){
         const lead=a==='pounce'||a==='slash'?.183:a==='rush'?.195:0
         e.dest={x:p.x+p.vx*lead,y:p.y,z:p.z+p.vz*lead}
         const speed=boss?.049:.068
@@ -269,7 +276,8 @@ export function stepEnemy(e,room){
         const x=Math.min(1,e.progress/(a==='leap'?m.contact:a==='pounce'?.7:.418))
         const next=x*x*(3-2*x)*e.lunge
         const delta=next-e.distance;e.distance=next
-        slide(e,room.map,Math.sin(e.yaw)*delta,-Math.cos(e.yaw)*delta,b.r,level)
+        const steps=e.committed?Math.max(1,Math.ceil(delta/.28)):1
+        for(let i=0;i<steps;i++)slide(e,room.map,Math.sin(e.yaw)*delta/steps,-Math.cos(e.yaw)*delta/steps,b.r,level)
         e.base=deck(room.map,e.x,e.z,e.base,b.r);e.y=e.base
       }
       const times=a==='wheel'||formationAction(a)?[]:timings[a]

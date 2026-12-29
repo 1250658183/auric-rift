@@ -1,6 +1,6 @@
 import {starObjective} from './star-objective.js'
 import {drawHiveSight,forkedHive,hiveCue} from './hive-cues.js'
-import {marketPlace} from '../shared/bazaar.js'
+import {districtPlace,districtColor} from '../shared/district-guide.js'
 import {formationRole,threat,breakTarget,formationMap,relayCue} from './formation-cues.js'
 import {factions} from '../shared/factions.js'
 import {stationNames} from '../shared/camp.js'
@@ -282,7 +282,7 @@ export class Overlay{
       const color=mark.kind==='help'?amber:heroes[author.hero].color
       const label=({here:'集合',focus:'集火',help:'求援'})[mark.kind]
       if(!pt){ping(pos,'◆ '+label,color);continue}
-      const place=marketPlace(map,pos)
+      const place=districtPlace(map,pos)
       const message='◆ '+label+(place?' · '+place:'')+'  '+(mark.by===p.id?'我':author.name)+'  '+Math.round(dist(pos,p))+' m'
       const at=slot(message,...pt,mark.kind==='help')
       if(!at)continue
@@ -600,15 +600,27 @@ export class Overlay{
     for(const b of m.blocks)c.fillRect((b.x-b.w)*k,(b.z-b.d)*k,b.w*2*k,b.d*2*k)
     // Reinforce the three openings at radar scale. Keep the actual gaps
     // transparent so hard cover and navigable floor remain distinct.
-    if(m.bazaar&&(full||dist(m.points[1],p)<58)){
+    const quarter=m.district||m.bazaar
+    if(quarter&&(full||dist(m.points[1],p)<58)){
+      if(m.district){
+        c.save()
+        c.lineJoin='round';c.lineWidth=full?1.6:1.2
+        c.strokeStyle=districtColor(m)+'85'
+        for(const key in quarter.routes){
+          c.beginPath()
+          for(const q of quarter.routes[key])c.lineTo(q.x*k,q.z*k)
+          c.stroke()
+        }
+        c.restore()
+      }
       c.fillStyle='#ffd997cc'
-      for(const b of m.bazaar.blocks){
+      for(const b of quarter.blocks){
         c.fillRect((b.x-b.w)*k,(b.z-b.d)*k,Math.max(1,b.w*2*k),Math.max(1,b.d*2*k))
       }
       c.save()
       c.lineCap='round'
       c.strokeStyle='#69e8dbc0';c.lineWidth=full?1.6:1.2
-      for(const [key,q] of Object.entries(m.bazaar.doors)){
+      for(const [key,q] of Object.entries(quarter.doors||{})){
         const dx=key==='side'?0:1.45*k,dz=key==='side'?1.45*k:0
         c.beginPath();c.moveTo(q.x*k-dx,q.z*k-dz);c.lineTo(q.x*k+dx,q.z*k+dz);c.stroke()
       }

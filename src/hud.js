@@ -2,7 +2,7 @@ import {starObjective} from './star-objective.js'
 import {branch} from '../shared/forks.js'
 import {sightData} from './field-sights.js'
 import {forkedHive,hiveCue} from './hive-cues.js'
-import {marketPlace} from '../shared/bazaar.js'
+import {districtPlace,tacticName} from '../shared/district-guide.js'
 import {assistLabel,formationRole,threat,warning as formationWarning,relayCue,relayWarning} from './formation-cues.js'
 import {objective} from './chronicle.js'
 import {heroes,school,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
@@ -79,13 +79,13 @@ export function hud(g,p){
   const sun=channeling(boss),safe=sun&&covered(m,boss,p)
   const remain=Math.max(0,s.total-s.fallen)
   const upper=onBridge(m,p.x,p.z,p.y,.37),route=sideRoute(m,p)
-  const place=p.flight?'风跃中':upper?m.bridge.street:marketPlace(m,p)||road?.name||route?.name
+  const place=p.flight?'风跃中':upper?m.bridge.street:districtPlace(m,p)||road?.name||route?.name
   txt('location',('0'+(s.act+1))+'　'+m.name+(place?' · '+place:''))
   const walking=s.travel?.length
   const leader=s.hunt&&s.mobs.find(e=>e.id===s.hunt.leader&&e.hp)
   const core=huntCore(s)
-  const tactic=s.tempo?.market
-  const site=tactic==='slope'?'侧坡斜射':tactic==='low'?'低路诱冲':m.points[s.site]?.name
+  const tactic=tacticName(s.zone,s.tempo?.district||s.tempo?.market)
+  const site=tactic||m.points[s.site]?.name
   const goal=lookout?'接近'+m.points[4].name+'　'+Math.round(dist(p,lookout))+' m':
     walking&&leader?'猎钟 · 讨伐'+(leader.kind==='ray'?'精英逐光鳐':'精英刃卫'):
     walking&&core?'太阳核心 · '+Math.round(dist(p,core))+' 米　'+Math.ceil(core.life)+' 秒':
@@ -271,6 +271,7 @@ export function hud(g,p){
     incoming?incoming:stationary?'换位 · 移出红圈　'+Math.max(0,stationary.life-(g.ping||0)/1000).toFixed(1)+' s':
     p.ultTarget?'绝影裁决　保持瞄准':g.view.ui.spotted>0?'被斥候标记　切断视线':attack?.action==='strafe'?'掠火　射击额晶打断':
     attack?.action==='lance'?(attack.beam?.locked?'':'发现狙线　击破光瞳'):
+    attack?.committed?(attack.action==='pounce'?'精英跃扑 · 侧闪或跳起':'精英突斩 · 横移出扇面'):
     echo?'下一道震波即将袭来':attack&&attack.action!=='shot'&&moves[attack.action]?counter[attack.action]??moves[attack.action].name+'　侧闪':
     assist||(g.view.ui.comboBroken>0?'合击已破':''))
   g.view.ui.warning=alert.textContent

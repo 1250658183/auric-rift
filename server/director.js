@@ -7,6 +7,7 @@ import {factions} from '../shared/factions.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
 import {giveOffers} from './loot.js'
 import {openTempo,focusLane} from './tempo.js'
+import {planDistrict,districtLane,forwardLane,arrival} from './district-tactics.js'
 
 const signals=['风标点名 · 回身防伏击','叠潮盾阵 · 先切医虫','炉火交网 · 逆向脱围','星缚追刃 · 躲开狙线']
 const tell=(room,e,beat,label)=>room.event('encounter',{beat,label,pos:point(e,.55)})
@@ -27,7 +28,11 @@ export function planWave(room){
   const queue=room.queue,region=factions[room.zone],n=queue.length
   const ordinary=fieldSlots(room,queue),parts=[]
   const seats=room.online.length
-  const opener=seats>2?4:3
+  // In a full party one of the first four slots often belongs to a sniper.
+  // Bring a fifth slot into the same burst so the patrol can cover the pair.
+  const district=seats>=3&&room.map?.district&&room.site===1&&!room.response&&
+    room.alive.some(p=>dist(p,room.map.points[1])<=29)
+  const opener=district?5:seats>2?4:3
   const finalCount=n===8?3:4
   const last=n-finalCount,groupSize=seats>=3?5:seats===2?4:3
   let index=0,group=0
@@ -64,11 +69,12 @@ export function planWave(room){
     room.courierSent=true
   }
   if(room.tempo?.market)planMarket(room,parts,ordinary)
+  else if(room.tempo)planDistrict(room,parts,ordinary)
   // Bind the nearest unpaired local to each leader. The tutorial's
   // specialist arrives first, later camps can lead from either side.
   const locals=ordinary.filter(i=>region.roles.includes(queue[i]))
   for(const i of locals){
-    if(parts[i].market||queue[i]!==region.roles[1])continue
+    if(parts[i].pair||queue[i]!==region.roles[1])continue
     const candidates=locals.filter(j=>!parts[j].pair&&queue[j]!==queue[i])
     const cost=j=>Math.abs(i-j)+(parts[i].group===parts[j].group?0:3)
     const j=candidates.sort((a,b)=>cost(a)-cost(b)||b-a)[0]
@@ -76,10 +82,17 @@ export function planWave(room){
     parts[i].pair=parts[j].pair=i+1
     // The first solo region teaches one firing lane at a time. Keep the
     // sentry response intact, including its initial dodge window.
-    if((room.act||room.group>1&&(seats>1||room.hard))&&parts[i].group===parts[j].group&&!parts[i].cover&&!parts[j].cover){
+    if(room.tempo&&parts[i].group===parts[j].group&&!parts[i].cover&&!parts[j].cover){
       const a=Math.min(i,j),b=Math.max(i,j)
       parts[a].escort=b
       parts[a].together=b===a+1
+      // On a solo approach, bring a close fighter up the short lane.
+      // The two specialists keep separate firing angles farther back.
+      if(seats===1&&!room.tempo.market&&room.group>1){
+        const front=ordinary.find(k=>parts[k].group===parts[i].group&&
+          !parts[k].pair&&!parts[k].courier&&!parts[k].cover&&queue[k]!==region.roles[1])
+        if(front!==undefined)parts[front].advance=true
+      }
     }
   }
   return parts
@@ -196,7 +209,8 @@ function openingLane(room,part){
         room.enemies.some(e=>e.hp&&dist(e,q)<3.5)||!free(q.x,q.z,.78,map,q.y))continue
       const eye=point(q,.9)
       if(!line(eye,chest,map,.06))continue
-      const a=angle(p,q),score=Math.cos(a-p.yaw)*4-.42*Math.abs(d-16)-.12*dist(q,goal)
+      const range=living.length===1&&room.tempo?19.5:16
+      const a=angle(p,q),score=Math.cos(a-p.yaw)*4-.65*Math.abs(d-range)-.12*dist(q,goal)
       lanes.push({q,a,eye,score})
     }
     const overlap=room.enemies.filter(e=>e.hp&&e.pair&&e.aggro===p.id&&e.until>room.time).length
@@ -221,7 +235,12 @@ export function formationSpot(room,key){
   const part=currentPart(room)
   if(!part||room.online.length!==room.alive.length)return
   if(room.tempo?.beat==='recover'||room.tempo?.beat==='ease')return
+  const remaining=room.queue.length+1
+  if(room.tempo&&(waveElite(room,remaining)||room.omen==='vanguard'&&remaining===2))
+    return forwardLane(room,key,true)
   if(part.screen)return reinforceStreet(room)
+  if(part.district&&part.lead)return districtLane(room,part)??openingLane(room,part)
+  if(part.advance&&(!part.pair||room.tempo?.district))return forwardLane(room,key)
   if(!part.pair)return
   if(part.market&&part.lead)return marketLane(room,part)
   const ally=room.enemies.find(e=>e.hp&&e.squad===room.group&&e.pair===part.pair)
@@ -229,15 +248,17 @@ export function formationSpot(room,key){
   const {family,r}=enemyRoles[key]
   const height=family==='ray'?3:family==='wing'?2.3:1.05
   const eye=point(ally,.85),living=room.alive,flank=part.flank||ally.side
+  const targets=part.district?living.map(p=>arrival(room.map,p)):living
   let best=-Infinity,spot
-  for(const q of part.market&&part.preferred?[part.preferred,...room.map.spawns]:room.map.spawns){
+  for(const q of (part.market||part.district)&&part.preferred?[part.preferred,...room.map.spawns]:room.map.spawns){
     const gap=dist(ally,q)
     if(gap>14||gap<3.5||Math.abs(q.y-ally.base)>2.4||
       living.some(p=>dist(p,q)<9.5)||room.enemies.some(e=>e.hp&&dist(e,q)<3.2)||
       !free(q.x,q.z,r+.08,room.map,q.y))continue
     const from=point(q,height)
     if(!line(from,eye,room.map,.06))continue
-    for(const p of living){
+    if(part.district&&targets.some(p=>dist(p,q)<10))continue
+    for(const p of targets){
       const target=point(p,1.13)
       if(!line(from,target,room.map)||!line(eye,target,room.map))continue
       const reserved=q===part.preferred&&part.mark===p.id
@@ -259,21 +280,29 @@ export function arriveWave(room,e,pressure,relief){
   const key=e.role||e.kind
   const region=factions[room.zone]
   if(part.pair)e.pair=part.pair
-  if(part.market){
-    e.market=part.market
+  if(part.market||part.district){
+    if(part.market)e.market=part.market
+    else e.district=part.district
     // Let both emerge before the first call. Give the second line an
     // opening beat of its own rather than making it mask the two tells.
     e.cool=Math.max(e.cool,breachTime+(part.lead ? .08 : .62))
   }
+  // A caller whose mate arrives two ticks later starts on their shared
+  // movement frame. This avoids losing a full partner-search cycle.
+  if(part.together&&key===region.roles[1]&&room.tempo&&!part.market)
+    e.cool=Math.max(e.cool,breachTime+.06)
   if(!part.mark&&!part.cover&&!part.courier&&part.beat==='pressure')part.mark=focusLane(room,e)?.id
   if(part.counterShot)e.counterShot=true
-  else if(room.tempo?.market&&part.beat==='scout'&&!part.market)
+  else if((room.tempo?.market||room.tempo?.district)&&part.beat==='scout'&&!part.market&&!part.district)
     e.cool=Math.max(e.cool,breachTime+.75)
   if(part.mark){
-    const target=room.alive.find(p=>p.id===part.mark&&!p.hide)
+    const p=room.alive.find(p=>p.id===part.mark&&!p.hide)
+    const target=p&&part.district?arrival(room.map,p):p
     if(target&&line(point(e,.9),point(target,1.1),room.map)){
       if(key!==region.roles[1]&&!part.lead)e.cool=Math.max(e.cool,breachTime+.35)
-      e.aggro=target.id;e.until=room.time+breachTime+.85
+      if(!p.flight){
+        e.aggro=target.id;e.until=room.time+breachTime+.85
+      }
       e.yaw=angle(e,target)
     }
   }
@@ -290,11 +319,17 @@ export function arriveWave(room,e,pressure,relief){
   // Each body is vulnerable throughout the full 72-tick warning.
   const beat=room.tempo?.beat
   const quiet=beat==='recover'||beat==='ease'
+  if(part.advance&&room.tempo?.district&&!quiet&&room.online.length>=3)return .045
+  if(e.elite&&!quiet&&room.tempo&&room.online.length===room.alive.length&&!part.end)return .032
   if(part.together&&!quiet&&room.online.length===room.alive.length)return .032
   if(!part.end)return (part.beat==='scout'?.17:.105)-pressure*.035
   const seats=room.online.length
   const down=room.alive.length<seats
   const engaged=room.enemies.filter(f=>f.hp&&!f.post).length
+  // A clean solo lane can admit the next group while the player is
+  // still engaging the last guard. Stop the early call on any real hit.
+  if(seats===1&&room.tempo?.beat==='probe'&&room.group>1&&engaged<=3&&
+     room.tempo.peak===0&&!room.tempo.incoming&&!part.cover&&!down)return .84
   if(!down&&quiet&&engaged>1)return beat==='recover'?2.12:1.82
   if(!down&&beat==='cross'&&!part.cover&&engaged<=seats*2+1)return engaged<=1||seats===1 ? .8 : .44
   // A sparse front line calls the next squad while its vanguard is

@@ -23,6 +23,7 @@ const entry=source.replace(/new Game\(\)\s*$/, `
 import {preferred} from '../tests/pilot.js'
 import {withPass,withHunt,chooseTrail} from '../tests/trail-pilot.js'
 import {warmNavigation} from '../server/nav.js'
+import {maps} from '../shared/maps.js'
 import {RADIUS,dist as watchDistance} from '../shared/rules.js'
 // The real browser client doesn't navigate for the player. Build the test
 // pilot's route graphs before sampling the renderer, keeping every frame.

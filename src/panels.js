@@ -1,6 +1,8 @@
 // Load secondary screens independently of WebGL. A slow renderer must not
 // block checking a version, entering a room, or choosing a starting kit.
 import {maps} from '../shared/maps.js'
+// Keep the terrain and collision tables out of the invitation entry point.
+export {maps}
 import {expeditionCollectibles,expeditionRegions,expeditionEndings} from '../shared/expedition.js'
 import {$,txt,click,clock} from './dom.js'
 import {touch} from './controls.js'

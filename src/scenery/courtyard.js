@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {shared} from './materials.js'
 import {bazaarRoads,bazaarFloor} from './bazaar-materials.js'
+import {borderMarks,districtRoads,realmFloor} from './realm-materials.js'
 
 // Wind the roads around the actual landmarks. Bake distance to their centre
 // into the spare alpha channel so mobile GPUs do no curve work per fragment.
@@ -103,11 +104,12 @@ function floorField(map,light,markings){
   return texture
 }
 export function courtyard(root,map,{globals,light}){
-  const {w,d}=map
-  const markings=new Float32Array(map.terrain.length)
+  const {w,d,district,index}=map
+  const markings=district?new Int8Array(map.terrain.length):new Float32Array(map.terrain.length)
   const field=floorField(map,light.position,markings)
   const deck=new T.MeshPhongMaterial({specular:0x191114,shininess:23})
   if(map.bazaar)deck.defines={BAZAAR:1}
+  if(district)deck.defines={DISTRICT:index}
   deck.onBeforeCompile=s=>{
     Object.assign(s.uniforms,globals,{uMask:{value:field},uSize:{value:new T.Vector2(w,d)},
       uSites:{value:map.points.map(p=>new T.Vector2(p.x,p.z))}})
@@ -117,8 +119,17 @@ export function courtyard(root,map,{globals,light}){
       s.uniforms.uDoors={value:new T.Vector4(doors.front.x,doors.back.x,doors.side.z,doors.front.width*.5)}
       s.uniforms.uGate={value:new T.Vector2((gate[0].x+gate[1].x)*.5,gate[0].z)}
     }
+    if(district){
+      const center=district.center??map.points[district.site]
+      s.uniforms.uDistrict={value:new T.Vector2(center.x,center.z)}
+    }
     s.vertexShader=`varying vec3 worldPoint;
+      #ifdef DISTRICT
+      attribute vec4 courses;
+      varying vec3 lanes;
+      #else
       attribute float road;
+      #endif
       varying float route;
       #ifdef BAZAAR
       attribute vec3 corridors;
@@ -126,7 +137,12 @@ export function courtyard(root,map,{globals,light}){
       #endif
     `+s.vertexShader.replace('#include <begin_vertex>',`
       vec3 transformed=position;
+      #ifdef DISTRICT
+      lanes=courses.xyz*(8./255.);
+      route=courses.w-1.;
+      #else
       route=road;
+      #endif
       #ifdef BAZAAR
       bazaar=8.*corridors;
       #endif
@@ -138,6 +154,10 @@ export function courtyard(root,map,{globals,light}){
       uniform sampler2D uMask;
       uniform vec2 uSize;
       uniform vec2 uSites[5];
+      #ifdef DISTRICT
+      varying vec3 lanes;
+      uniform vec2 uDistrict;
+      #endif
       #ifdef BAZAAR
       varying vec3 bazaar;
       uniform vec4 uShop,uDoors;
@@ -195,9 +215,11 @@ export function courtyard(root,map,{globals,light}){
       if(uIndex==0.)stone=mix(stone,grit*vec3(.93,.59,.39),growth*.47);
       if(uIndex==1.)stone=mix(stone,vec3(.089,.245,.064)*(.49+sand.g),rough*.47+growth*.51);
       if(uIndex==3.)stone=mix(stone,vec3(.11,.071,.196)*(.22+sand.g),rough*.77);
-      float radial=abs(fract(a*5.09296+.5)-.5);
+      float arcCell=fract(a*5.09296+.5)-.5;
+      float radial=abs(arcCell);
+      ${district?borderMarks[index]:`
       float leaf=1.-smoothstep(.28,.315+soft*.2,abs(r-radius+.58)+.91*radial);
-      float split=1.-smoothstep(.025,.065+soft,abs(r-radius+.58)+.35*radial);
+      float split=1.-smoothstep(.025,.065+soft,abs(r-radius+.58)+.35*radial);`}
       float stripes=trail-width;
       float lane=smoothstep(radius+.1,radius+.39,r);
       float chevron=abs(fract(.61*p.y)-.5);
@@ -205,7 +227,12 @@ export function courtyard(root,map,{globals,light}){
       inlay=max(inlay,band(r,radius-.52,.52,soft));
       float fillet=band(r,radius,.058,soft)+band(r,radius-1.,.04,soft)+band(r,radius-1.33,.016,soft);
       fillet+=lane*(band(abs(stripes),.23,.034,soft)+band(abs(stripes),.37,.015,soft));
-      fillet+=.92*leaf+.8*split+.63*lane*(1.-smoothstep(.095,.14+soft,abs(stripes)+chevron*.62));
+      #ifdef DISTRICT
+      fillet+=.92*leaf-.8*split;
+      #else
+      fillet+=.92*leaf+.8*split;
+      #endif
+      fillet+=.63*lane*(1.-smoothstep(.095,.14+soft,abs(stripes)+chevron*.62));
       float rays=1.-smoothstep(.054,.066+soft,radial*r);
       fillet+=rays*smoothstep(.43,1.5,r)*(1.-smoothstep(1.85+2.6*step(.5,fract(a*2.54648+.25)),4.68,r));
       fillet+=band(r,1.28,.071,soft)+band(r,1.5,.022,soft);
@@ -247,6 +274,7 @@ export function courtyard(root,map,{globals,light}){
         foam=caustic*.21+smoothstep(.59,.85,channel-.22+light*.32)*(.05+.19*light);
         mosaic=mix(mosaic,vec3(.014,.44,.4)*(.58+.76*light)*(.89+.28*chip)+mosaic*.18,shallows*.95);
         mosaic=mix(mosaic,uRim*(.48+.83*slab.g),rim+edge);
+        ${district&&index===1?realmFloor(index):''}
       }
       if(uIndex==2.){
         float grout=1.-smoothstep(.021,.077+soft,joint);
@@ -260,7 +288,7 @@ export function courtyard(root,map,{globals,light}){
         mosaic=mix(mosaic,uTrim*(.33+slab.g),dark*.84);
         mosaic=mix(mosaic,uRim*(.33+.68*slab.g),band(r,14.,.061,soft));
       }
-      ${bazaarFloor}
+      ${map.bazaar?bazaarFloor:district&&index!==1?realmFloor(index):''}
       diffuseColor.rgb=mosaic;
     `).replace('#include <opaque_fragment>',`
       vec3 view=normalize(cameraPosition-worldPoint);
@@ -301,7 +329,8 @@ export function courtyard(root,map,{globals,light}){
     `)
   }
   const surface=new T.PlaneGeometry(2*w,2*d,2*w,2*d)
-  surface.setAttribute('road',new T.BufferAttribute(markings,1))
+  if(district)surface.setAttribute('courses',new T.BufferAttribute(districtRoads(map,markings),4))
+  else surface.setAttribute('road',new T.BufferAttribute(markings,1))
   if(map.bazaar)surface.setAttribute('corridors',new T.BufferAttribute(bazaarRoads(map),3,true))
   const position=surface.getAttribute('position')
   for(let i=0;i<position.count;i++)position.setZ(i,map.terrain[i])

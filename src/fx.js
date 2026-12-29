@@ -838,7 +838,7 @@ export class Effects{
         }else if(['slash','pounce','rush'].includes(m.action)){
           const extent=(m.reach||0)+atk.r
           warn(m.x,m.z,m.kind==='titan'?atk.r*.74:atk.r*.46,m.progress,pi,m.yaw,extent,base,4.5)
-          if(m.kind==='titan')warn(m.x+Math.sin(m.yaw)*(m.reach||0),m.z-Math.cos(m.yaw)*(m.reach||0),atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
+          if(m.kind==='titan'||m.committed)warn(m.x+Math.sin(m.yaw)*(m.reach||0),m.z-Math.cos(m.yaw)*(m.reach||0),atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
         }
         else if(atk.r)warn(m.x,m.z,atk.r,m.progress,atk.arc,m.yaw,0,base,4.5)
         else if(m.action==='nova')warn(m.x,m.z,3.5+5*m.progress,m.progress)

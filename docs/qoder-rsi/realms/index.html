@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三境交锋 · 实机对照 | 鎏沙裂境</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08171d;color:#f8f0d5;font:16px/1.65 system-ui,sans-serif}
+main{max-width:1220px;margin:auto;padding:clamp(14px,3vw,52px)}
+header,nav,footer,.bar{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+header,footer,.bar{justify-content:space-between}
+h1,h2,p,figure{margin:0}h1{font:700 clamp(1.8rem,3.6vw,3.4rem)/1.35 serif;letter-spacing:.12em}
+h2{font:600 20px/1.5 system-ui}small,.stamp{color:#91d4c7;font:600 13px/1.7 ui-monospace,monospace;letter-spacing:.09em}
+a{color:#efcf92;text-underline-offset:5px}p,footer{color:#a9c3c6;font-size:14px}
+nav{margin:18px 0 12px;display:grid;grid-template-columns:repeat(5,1fr);gap:5px}button{--tone:#78dccc}button:nth-child(n+6){--tone:#ffbc78}button:nth-child(n+11){--tone:#c4afff}button{border:1px solid #30454c;background:#12262d;color:inherit;cursor:pointer;padding:5px 8px;min-height:44px;font:inherit;border-radius:4px}
+button[aria-pressed=true]{background:var(--tone);color:#10252b;border-color:var(--tone)}
+button:hover,button:focus-visible{border-color:#fff}figure{position:relative;background:#061114;overflow:hidden;border:1px solid #344b52;border-radius:6px}
+figure.adjust{cursor:ew-resize;touch-action:pan-y}img{user-select:none;-webkit-user-drag:none;display:block;width:100%}#old,#blade{position:absolute;inset:0}#old{clip-path:inset(0 50% 0 0)}
+#blade{background:#ffe5ae;width:2px;left:50%;box-shadow:0 0 6px #12262d}
+label{display:flex;gap:.7rem;align-items:center;color:#e7c68c;font:600 14px/1.5 ui-monospace,monospace;padding:.3rem 0}
+input{flex:1;height:36px;min-width:5em;margin:0;accent-color:#f6bb6e;cursor:ew-resize}
+[hidden]{display:none!important}footer{padding-top:12px;margin-top:16px;border-top:1px solid #2d454d}
+.bar{margin-top:10px;margin-bottom:3px}#details{max-width:75ch}
+@media(max-width:725px){nav{gap:4px}button{padding:4px 2px;font-size:clamp(11px,3.4vw,14px)}footer{font-size:12px}header .stamp{display:none}}
+</style>
+<main>
+<header><div><small>AURIC RIFT　/　白鹭浅滩　·　烈火工坊　·　星陨祭坛</small><h1>三境交锋</h1></div><span class="stamp">实机对照　0.23 → 0.24</span></header>
+<nav aria-label="取景"></nav>
+<figure>
+<img id="shot" src="water.jpg" alt="白鹭回廊南口">
+<img id="old" src="before-water.jpg" alt="上一版同机位">
+<div id="blade"></div>
+</figure>
+<label>0.23<input aria-label="旧版占画面的比例" type="range" min="0" max="100" value="26">0.24</label>
+<div class="bar"><h2></h2><small id="kind"></small></div>
+<p id="details"></p>
+<footer><span>原始游戏画面　·　固定镜头与预警回放　·　无后期调色</span><a href="../realms-map.svg">战术地图 ↗</a><a href="../fps-review.html">16 个仓库调研 ↗</a></footer>
+</main>
+<script>
+const scenes=[
+ ['water','白鹭浅滩','回廊南口 · 找到檐顶的金鹭','拖动滑杆对照同一机位。朱柱间是高路，右手侧的浅渠可以压低身位。沿檐下前进，再从横汀切到对岸。',true],
+ ['bank','廊下','浅渠向西 · 横切时留好下一根柱子','檐下横梁架在枪线上方，廊柱能隔断水索。借岸坡挡住一侧视线，向下一根柱子移动。',true],
+ ['gallery','廊下钳击','廊下钳击 · 看水索的终点','先横闪出索线，再离开双钳落点。蓝色的两段预警来自服务端同一轮合击，集中打断其中一端也能拆招。'],
+ ['canal','水道合环','水道合环 · 环心可以站','侧身切出直线。脚下亮起环带时，距离不够就向内收一步，别在环边停住。'],
+ ['phone-gallery','触屏水庭','水庭 · 触控模拟','同一轮水索与钳击，低画质保留廊柱、路线和预警。'],
+ ['foundry','烈火工坊','炉脊入口 · 以旋轮辨认主炉','上坡能越过矮墙瞄准。左边的沉铁槽能隔开远处的火线，右侧铜管巷可以绕到后方。',true],
+ ['gantry','吊梁下','回望炉脊 · 吊梁与烟囱','炉体能切断热浪与追击。沿坡肩交叉换位，小心敌人封住回程。',true],
+ ['high','高炉交火','高炉交火 · 留出第二步','风道从坡上压下，炮甲朝落点补火。第一步横穿火线，第二步离开爆心。'],
+ ['low','低谷锯轨','低谷锯轨 · 看斜线交点','锯轮从侧面切入，横过交叉点后继续向前，等预警消失再折返。'],
+ ['phone-low','触屏锻炉','锻炉 · 触控模拟','对照低画质的交叉火线和坡顶轮廓，右手转向时左手持续横移。'],
+ ['stars','星陨祭坛','星盘中轴 · 双环之间换线','用逆向旋转的仪环找到中轴。内圈短，外圈有长射界，穿过双柱可以换线。',true],
+ ['star-spawn','远望圣坛','日蚀圣坛 · 进入旷野','从出发点看星柱、月相和沿途矮盘。原有的星砂引信任务仍然保留。',true],
+ ['inner','内环追刃','内环追刃 · 切过剑痕','棱使先照直线，剑侍再封横移方向。等剑痕定向后反切，或集中打断搭档。'],
+ ['outer','外环回响','外环回响 · 离开旧位置','绕柱离开光束，留意身后的时晷落点。单人样例用于观察预警，实战中提前击杀可以拆掉这次合击。'],
+ ['phone-outer','触屏圣坛','圣坛 · 触控模拟','同一轮外环回响。紫色预警锁在地面，移出落点后可以转身射击。']
+]
+const el=s=>document.querySelector(s),range=el('input')
+function split(){
+  el('#blade').style.left=range.value+'%'
+  el('#old').style.clipPath='inset(0 '+(100-range.value)+'% 0 0)'
+}
+function select(item){
+  const [key,tab,title,details,compare]=item
+  for(const b of el('nav').children)b.setAttribute('aria-pressed',b.textContent===tab)
+  el('#shot').src=key+'.jpg'
+  el('#shot').alt=el('h2').textContent=title
+  for(const q of ['label','#blade','#old'])el(q).hidden=!compare
+  el('figure').classList.toggle('adjust',!!compare)
+  if(compare)el('#old').src='before-'+key+'.jpg'
+  el('#details').textContent=details
+  el('#kind').textContent=key.startsWith('phone')?'844 × 390　低':'1600 × 900　极致'
+}
+for(const item of scenes){
+  const b=document.createElement('button')
+  b.textContent=item[1]
+  b.onclick=()=>select(item)
+  el('nav').append(b)
+}
+const panel=el('figure')
+function drag(e){
+  if(!panel.hasPointerCapture(e.pointerId))return
+  const rect=panel.getBoundingClientRect()
+  range.value=100*(e.clientX-rect.left)/rect.width
+  split()
+}
+panel.onpointerdown=e=>{
+  if(range.parentElement.hidden||e.button!==0)return
+  panel.setPointerCapture(e.pointerId)
+  drag(e)
+}
+panel.onpointermove=drag
+range.oninput=split
+split();select(scenes[0])
+</script>
+</html>

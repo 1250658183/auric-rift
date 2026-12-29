@@ -4,6 +4,8 @@
 
 后续进展见 [0.20 一枪两路](expedition-forks.md)，包括常规远征改造与 D 版正式接入。
 
+[0.24 三境交锋](realms.md) 将样板推广至白鹭浅滩、烈火工坊和星陨祭坛，包含 [同机位对照与战斗预警](realms/index.html)、[九条路线](realms-map.svg) 以及单人合击和精英出手的回归数据。
+
 新一轮调研见 [16 个 3D 与 FPS 仓库](fps-references.md) · [离线图文版](fps-review.html) · [来源明细](fps-sources.csv)。对应实现与测试见 [0.23 西风集市](westwind.md)，含 [玩家战术图](westwind-map.svg) 与 [同机位对照](westwind/index.html)。
 
 ## 建议先做的事

@@ -1,4 +1,7 @@
-import {bazaar} from './scenery/bazaar.js'
+import {tideHorizon} from './scenery/tide-palace.js'
+import {foundryHorizon} from './scenery/foundry.js'
+import {detachRotors} from './scenery/machinery.js'
+import {landmark} from './scenery/landmarks.js'
 import * as T from 'three'
 import {maps,ground} from '../shared/maps.js'
 import {warmWorldAssets,workshop} from './scenery/materials.js'
@@ -37,6 +40,8 @@ export function createWorld(index,high=true){
   const horizon=far.coords.length
   const levitate=landmarks(root,far,index,map,context)
   align(far,horizon)
+  if(index===1)tideHorizon(far,map)
+  if(index===2)foundryHorizon(far,map)
   cover(architecture,index,map)
   districts(architecture,map)
   crossing(architecture,map)
@@ -51,11 +56,12 @@ export function createWorld(index,high=true){
   casting(architecture.mesh(context.skin,'Gate and pillars',true))
   if(far.coords.length)root.add(far.mesh(context.skin,'The outer city'))
   const detail=new T.Group()
-  const market=bazaar(map)
-  if(market){
-    casting(market.shell.mesh(context.skin,'Westwind · merchants and arcade',true))
-    detail.add(market.fine.mesh(context.skin,'Westwind · pendants and lighting',false,true))
-  }
+  const {shell,fine}=landmark(map)
+  const mechanisms=detachRotors(shell,context.skin,root,context.windDepth,true)
+  const ornaments=detachRotors(fine,context.skin,detail,context.windDepth,false)
+  const name=map.points[1].name
+  casting(shell.mesh(context.skin,name+' · architecture',true))
+  if(fine.coords.length)detail.add(fine.mesh(context.skin,name+' · ornaments',false,true))
   const greens=new Masonry(),fragments=new Masonry()
   greenery(greens,fragments,index,map,dice(315+index))
   align(greens);align(fragments)
@@ -81,6 +87,8 @@ export function createWorld(index,high=true){
     light.target.position.copy(camera.position).round()
     light.position.addVectors(sunOffset,light.target.position)
     rotations(time.value)
+    mechanisms?.(time.value)
+    if(detail.visible)ornaments?.(time.value)
     levitate?.(time.value)
     rift.update(dt,time.value,camera,state)
   }

@@ -1,4 +1,4 @@
-import {marketMate} from './coordination.js'
+import {assignedMate,firstElite,openingReach} from './coordination.js'
 import {tideDefense} from './regional.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
 import {factions} from '../shared/factions.js'
@@ -196,7 +196,7 @@ const lanes={
 }
 function formationOrder(room,e,p,s,inRange,forced){
   const t=room.time,role=e.role,[reach,offset]=lanes[role]
-  const region=factions[e.biome],lead=region?.roles[1]===role||marketMate(room,e)
+  const region=factions[e.biome],lead=region?.roles[1]===role||assignedMate(room,e)
   // Don't aim at an invisible helper through a wall. A leader may wait a
   // fraction of a second for its partner to materialise, never indefinitely.
   const partner=!forced&&lead&&e.pair&&room.enemies.find(f=>f!==e&&f.hp&&f.squad===e.squad&&
@@ -252,14 +252,15 @@ export function squadOrder(room,e,p,los){
   if(!tracked(e)||e.phase!=='move')return
   const s=memory(e),t=room.time,q=point(p,1.13)
   const forced=taunted(room,e)
-  if(e.market&&!forced&&room.danger.some(h=>h.type==='formation'&&h.partner===e.id&&h.life>0)){
+  if((e.market||e.district||e.squad>0&&e.pair&&(room.act||room.group>1))&&!forced&&room.danger.some(h=>h.type==='formation'&&h.partner===e.id&&h.life>0)){
     // A designated helper holds the firing angle until the visible mark
     // resolves. Orbiting behind a pillar would cut its own signal.
     return {position:point(e),face:true,canAttack:false}
   }
   if(forced){s.retreat=null;s.cloaked=false}
   else{
-    const position=retreat(room,e,s)
+    const strike=los&&firstElite(room,e)&&e.cool<=0&&dist(e,p)<Math.max(kit(e).range,openingReach(e))
+    const position=!strike&&retreat(room,e,s)
     if(position)return {position,canAttack:false}
   }
   const foot=e.base??e.y,d=dist(e,p),sameFloor=Math.abs(p.y-foot)<=2.7
@@ -282,15 +283,16 @@ export function squadOrder(room,e,p,los){
       if(position)return {position,canAttack:false}
     }
   }
-  // For a planned market pair, give the caller one short chance to lead.
-  // Release the escort immediately if cover, a stun or a kill breaks it.
-  if(los&&!forced&&e.market&&e.pair&&e.cool<=0&&(e.role==='sapper'||e.role==='kestrel')){
-    const lead=room.enemies.find(f=>f.hp&&f.pair===e.pair&&f.squad===e.squad&&
-      marketMate(room,f)===e.role&&f.phase==='move'&&f.cool<.3&&
+  // Give a ready caller one beat to lead before its escort leaves the
+  // lane. Release it immediately when cover or a stagger breaks the pair.
+  if(los&&!forced&&e.squad>0&&e.pair&&(room.act||room.group>1)){
+    const lead=room.enemies.find(f=>f!==e&&f.hp&&f.pair===e.pair&&f.squad===e.squad&&
+      (assignedMate(room,f)===e.role||!e.market&&!e.district&&!e.pattern&&factions[e.biome]?.roles[1]===f.role)&&
+      (f.phase==='move'||f.phase==='spawn'&&f.progress>.77)&&f.cool<.3&&
       dist(f,p)<kit(f).range&&dist(f,e)<20&&line(centre(f),q,room.map)&&line(centre(f),centre(e),room.map))
     if(lead){
       s.callUntil??=t+.36
-      if(t<s.callUntil)return {canAttack:false,face:true}
+      if(t<s.callUntil)return {position:point(e),canAttack:false,face:true}
     }else s.callUntil=undefined
   }
   const inRange=los&&range(centre(e),q)<=kit(e).range&&(e.kind!=='hound'||sameFloor)

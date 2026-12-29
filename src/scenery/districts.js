@@ -128,14 +128,16 @@ export function districts(b,map){
     v+=v<map.pass.slice?-map.pass.half:map.pass.half
     return supports.reduce((a,t)=>Math.hypot(t.x-u,t.z-v)<Math.hypot(a.x-u,a.z-v)?t:a)
   }
+  // The three new precincts retired the old span anchors at site one.
+  // Do not retarget those spans to the next closest pillar across a launch.
   const links=[
     [[[-13,49],[-18,27],'cloth'],[[-39,42],[-18,27],'cloth'],[[13,43],[27,34],'bridge'],
       [[27,34],[39,5],'bridge'],[[-24,-14],[-10,4],'cloth']],
     [[[-10,-12],[12,-12],'water'],[[-10,-12],[-17,-20],'water'],[[42,30],[20,20],'water'],
-      [[18,47],[42,30],'cloth'],[[-42,22],[-14,29],'cloth']],
-    [[[26,52],[42,57],'iron'],[[-42,49],[-18,56],'iron'],[[-18,56],[-1,58],'iron'],
+      [[-42,22],[-14,29],'cloth']],
+    [[[26,52],[42,57],'iron'],
       [[-31,18],[-10,30],'iron'],[[12,-1],[42,6],'iron'],[[11,-53],[42,-46],'iron']],
-    [[[14,52],[4,39],'bridge'],[[-44,24],[-9,31],'cloth'],[[19,6],[44,32],'bridge'],[[-18,-16],[-44,-29],'cloth']]
+    [[[-44,24],[-9,31],'cloth'],[[19,6],[44,32],'bridge'],[[-18,-16],[-44,-29],'cloth']]
   ][index]
   const used=new Set()
   for(const t of map.pass.routes){

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
 import {smith} from '../server/loot.js'
-import {HZ,angle,padAt} from '../shared/rules.js'
+import {HZ,angle,dist,padAt} from '../shared/rules.js'
 import {preferred} from './pilot.js'
 import {chooseTrail,withHunt} from './trail-pilot.js'
 
@@ -66,6 +66,16 @@ function release(m,t,action){
 }
 function record(zone,r){
   const t=r.t
+  // Record site 1 wherever the ordinary route reaches it. No site is forced
+  // and an early sentry shot may legitimately pre-empt a district opening.
+  if(r.site===1&&!zone.district){
+    const entry=r.alive.map(p=>({id:p.id,x:round(p.x),y:round(p.y),z:round(p.z),yaw:round(p.yaw),
+      distance:round(dist(p,r.map.points[1]))})).sort((a,b)=>a.distance-b.distance)
+    zone.district={at:t,entry,group:r.group,layout:r.tempo?.district??r.tempo?.market,
+      members:[],links:[],hurt:0,downs:0}
+  }
+  const site=r.site===1?zone.district:null
+  if(site&&(r.visited&2))site.cleared??=seconds(t-site.at)
   if(r.tempo&&r.phase==='play'&&!r.travel.length&&r.alive.length){
     const {beat,focus,incoming}=r.tempo
     zone.beats[beat]=(zone.beats[beat]||0)+1
@@ -80,11 +90,27 @@ function record(zone,r){
       const group=e.kind==='titan'?'boss':r.site===4?'escort':r.hunt?.leader===e.id?'hunt':e.elite?'elite':'mob'
       m={group,at:t,hits:0,winds:0,strikes:0,passive:!!e.bounty}
       zone.mobs.set(e.id,m)
+      if(group==='elite'||e.district||e.market){
+        Object.assign(m,{id:e.id,role:e.role||e.kind,site:r.site,
+          range:round(Math.min(...r.alive.map(p=>dist(p,e))))})
+        if(site&&(e.district||e.market))site.members.push(e.id)
+      }
       if(group==='boss'){
         zone.boss=m
         Object.assign(m,{hp:e.max,stages:0,actions:[],releases:[],interrupts:0,damage:0,
           tick:0,peakTick:0,peakSecond:0,window:[],best:{d:0}})
       }
+    }
+    if(m.group==='elite'){
+      // The last live phase distinguishes a lethal shot during a warning
+      // from a non-lethal stagger. Count each interrupted actor only once.
+      if(e.hp&&e.phase==='stun'&&m.phase!=='stun'){
+        m.stunAt??=t
+        if(m.releaseAt==null&&['wind','strike'].includes(m.phase))m.interrupted=true
+      }
+      if(e.committed&&e.phase==='wind')m.lunge=true
+      if(e.committed&&e.phase==='strike'&&e.contact>0)m.lungeReleased=true
+      if(!e.hp)m.deathPhase??=m.phase
     }
     // Count strike entries, including missed attacks. A wind-up cancelled
     // before transition never counts, nor does each pellet of a volley.
@@ -113,13 +139,17 @@ function record(zone,r){
       phase.hurt+=e.amount
       phase.peakHurt=Math.max(phase.peakHurt,e.amount)
       if(opening)zone.opening.hurt+=e.amount
+      if(site&&site.cleared==null)site.hurt+=e.amount
     }
     if(e.type==='down'){
       phase.downs++
       if(opening)zone.opening.downs++
+      if(site&&site.cleared==null)site.downs++
     }
     if(e.type==='revive'&&e.by)phase.saves++
     if(e.type==='formation'||e.type==='relay'){
+      if(site&&e.intent==='link'&&site.members.includes(e.owner)&&site.members.includes(e.partner))
+        site.links.push(e.id)
       // Multi-part combos announce one link, keyed to its first paired
       // hazard. Count the outcome of that ID only, not its extra fragments.
       const marks=e.type==='formation'?zone.links:zone.relays
@@ -196,7 +226,20 @@ function pack(zone){
     const statuses=[...marks.values()]
     return {warnings:marks.size,impacts:statuses.filter(v=>v==='impact').length,cancels:statuses.filter(v=>v==='cancel').length}
   }
-  return {act,zone:map,field,combos:{...outcomes(zone.links),...zone.formation},relays:{...outcomes(zone.relays),...zone.relay},
+  function timeline(m){
+    const since=t=>t==null?undefined:t-m.at
+    return {id:m.id,site:m.site,role:m.role,range:m.range,hit:since(m.first),wind:since(m.windAt),
+      release:since(m.releaseAt),stun:since(m.stunAt),interrupted:m.interrupted,
+      death:since(m.dead),deathPhase:m.deathPhase,lunge:m.lunge,lungeReleased:m.lungeReleased}
+  }
+  const d=zone.district
+  const district=d&&{...d,members:d.members.map(id=>{
+    const m=zone.mobs.get(id)
+    return {...timeline(m),spawn:m.at-d.at}
+  }),
+    links:d.links.map(id=>zone.links.get(id))}
+  return {act,zone:map,field,district,eliteTicks:all.filter(m=>m.group==='elite').map(timeline),
+    combos:{...outcomes(zone.links),...zone.formation},relays:{...outcomes(zone.relays),...zone.relay},
     tempo:{ticks:zone.beats,focusTicks:zone.focusTicks,maxIncoming:zone.maxIncoming},
     mobs:cohort('mob'),elite:cohort('elite'),hunt:cohort('hunt'),
     boss:b?{...bossFight,hp:b.hp,damage:b.damage,stages:b.stages,

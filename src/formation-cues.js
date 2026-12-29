@@ -1,3 +1,4 @@
+import {tacticName} from '../shared/district-guide.js'
 import {exposedToFormation,exposedToRelay,factions} from '../shared/factions.js'
 import {beasts,EYE,line,point} from '../shared/rules.js'
 import {cast,target,weak} from '../shared/target.js'
@@ -62,8 +63,14 @@ export function threat(state,p,map){
   return first
 }
 
+const counter={
+  gallery:'横闪离钳点',canal:'进内圈或退远',high:'连续移出火圈',
+  low:'横穿热轨',inner:'横闪避刃',outer:'离圈别折返'
+}
 export function warning(h,zone,ping){
   const left=Math.max(0,h.life-(ping||0)/1000).toFixed(1)+' s'
+  if(h.partner&&h.district&&counter[h.district]&&tacticName(zone,h.district))
+    return tacticName(zone,h.district)+'　'+counter[h.district]+'　'+left
   const escape=h.shape==='lane'?'横移出线':h.shape==='ring'?'避开环带':'撤离红圈'
   const solo=h.role==='kiln'&&h.shape==='ring'?'余火环 · 进内圈或退远':callouts[h.role]||escape
   return (h.partner?factions[zone].combo+'　'+escape:solo)+'　'+left

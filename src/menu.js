@@ -2,7 +2,6 @@ import {heroes,guns,boons,runes,imprints,school,schools} from '../shared/rules.j
 import {icon,decorate,skillIcon,boonIcons} from './icons.js'
 import {$,txt,html,show,click,clock,esc,toast,summary} from './dom.js'
 import {touch} from './controls.js'
-import {maps} from '../shared/maps.js'
 import {tiers,buildTag,buildLink,draftCost,skipCoins} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {disciplines,metaProgress} from '../shared/disciplines.js'
@@ -192,7 +191,7 @@ export class Menu{
       txt('readyCount',s.players.filter(p=>p.ready).length+' / '+s.players.length+' 已准备')
       return
     }
-    this.open('ready',maps[s.zone].name,'<p id="readyCount">准备就绪</p>'+action('ready','进入战斗')+'<p>'+(touch?'建议横屏游玩。':'点击后捕获鼠标，按 Esc 打开菜单。')+'</p>','',false,true)
+    this.open('ready',this.panels.maps[s.zone].name,'<p id="readyCount">准备就绪</p>'+action('ready','进入战斗')+'<p>'+(touch?'建议横屏游玩。':'点击后捕获鼠标，按 Esc 打开菜单。')+'</p>','',false,true)
     click('ready',()=>{g.controls.lock();g.ready()})
   }
   pause(){
@@ -402,7 +401,7 @@ export class Menu{
     if(this.mode==='result'&&key===this.key)return
     const won=s.phase==='won'
     const ending=won&&this.panels.expeditionEndings[s.ending]
-    this.open('result',ending?.name??(won?'日蚀消散':'远征失利'),'<p>'+maps[s.zone].name+'　·　'+clock(s.time)+'　·　'+tiers[s.tier].name+'</p>'+this.panels.epilogue(s)+(ending?'<article class="endingNote"><b>归路终章</b><p>'+ending.text+'</p></article>':'')+
+    this.open('result',ending?.name??(won?'日蚀消散':'远征失利'),'<p>'+this.panels.maps[s.zone].name+'　·　'+clock(s.time)+'　·　'+tiers[s.tier].name+'</p>'+this.panels.epilogue(s)+(ending?'<article class="endingNote"><b>归路终章</b><p>'+ending.text+'</p></article>':'')+
       '<div class="resultTable"><div><span>行者</span><span>击杀</span><span>伤害</span><span>破招</span><span>救援</span></div>'+
       s.players.map(q=>'<div><span>'+esc(q.name)+'</span><span>'+q.kills+'</span><span>'+q.damage+'</span><span>'+q.breaks+'</span><span>'+q.saves+'</span></div>').join('')+'</div>'+
       '<p>命中率 '+Math.round(100*p.hits/Math.max(1,p.shots))+'%　弱点命中 '+p.crits+'　技能 '+p.casts+'</p><p>'+summary(p)+'</p>'+

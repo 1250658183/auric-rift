@@ -4,6 +4,7 @@ import {maps,ground} from '../shared/maps.js'
 import {beasts,EYE,RADIUS,boons,free,heroes,line,motor,place} from '../shared/rules.js'
 import {Masonry,dice} from '../src/scenery/craft.js'
 import {cover,northernGate} from '../src/scenery/temple.js'
+import {landmark} from '../src/scenery/landmarks.js'
 import {skyline} from '../src/scenery/skyline.js'
 import {greenery} from '../src/scenery/oasis.js'
 
@@ -54,7 +55,10 @@ function vault(map,b,hero){
 
 for(const [index,map] of maps.entries()){
   test(map.name+' has open flanks, connected sites and traversable slopes',()=>{
-    const original=map.blocks.filter(q=>!q.pass&&!q.market)
+    const original=map.blocks.filter(q=>!q.pass&&!q.market&&!q.district)
+    const district=map.blocks.filter(q=>q.district)
+    assert.equal(district.length,[0,14,14,13][index])
+    if(index)assert.deepEqual(district,map.district.blocks)
     const market=map.blocks.filter(q=>q.market)
     assert.equal(market.length,index===0?15:0)
     if(!index)assert.deepEqual(market,map.bazaar.blocks)
@@ -123,21 +127,26 @@ for(const [index,map] of maps.entries()){
   test(map.name+' aligns the visible covers with the collision footprints',()=>{
     const batch=new Masonry()
     cover(batch,index,map)
-    const {coords,normals,uv,tint,triangles}=batch
-    assert.equal(coords.length,normals.length)
-    assert.equal(coords.length,tint.length)
-    assert.equal(coords.length/3,uv.length/4)
-    assert.ok([coords,uv,tint,normals].every(a=>a.every(Number.isFinite)))
-    assert.ok(triangles.every(k=>Number.isInteger(k)&&k>=0&&k<coords.length/3))
     const peaks=map.blocks.map(()=>0)
-    for(let i=0;i<coords.length;i+=3){
-      const x=coords[i],y=coords[i+1],z=coords[i+2]
-      // Decorative textile overhangs sit above the highest jumping eye.
-      if(y-ground(map,x,z)>EYE+1.64)continue
-      const b=map.blocks.findIndex(b=>Math.abs(x-b.x)<=b.w+.12&&Math.abs(z-b.z)<=b.d+.12&&y<=b.top+.04)
-      assert.notEqual(b,-1,'overhang at '+[x,y,z].join(','))
-      peaks[b]=Math.max(peaks[b],y-map.blocks[b].base)
+    const verify=({coords,normals,uv,tint,triangles})=>{
+      assert.equal(coords.length,normals.length)
+      assert.equal(coords.length,tint.length)
+      assert.equal(coords.length/3,uv.length/4)
+      assert.ok([coords,uv,tint,normals].every(a=>a.every(Number.isFinite)))
+      assert.ok(triangles.every(k=>Number.isInteger(k)&&k>=0&&k<coords.length/3))
+      for(let i=0;i<coords.length;i+=3){
+        const x=coords[i],y=coords[i+1],z=coords[i+2]
+        // Decorative textile overhangs sit above the highest jumping eye.
+        if(y-ground(map,x,z)>EYE+1.64)continue
+        const b=map.blocks.findIndex(b=>Math.abs(x-b.x)<=b.w+.12&&Math.abs(z-b.z)<=b.d+.12&&y<=b.top+.04)
+        assert.notEqual(b,-1,'overhang at '+[x,y,z].join(','))
+        peaks[b]=Math.max(peaks[b],y-map.blocks[b].base)
+      }
     }
+    verify(batch)
+    // Market collision shells are already part of cover(). Elsewhere the
+    // site builder now owns them, including the walkable low ledges.
+    if(map.district)verify(landmark(map).shell)
     for(const [j,b] of map.blocks.entries())if(b.h<3){
       assert.ok(Math.abs(b.h-peaks[j])<.04,JSON.stringify(b))
     }

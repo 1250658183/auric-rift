@@ -1,4 +1,5 @@
 import {marketCover} from './bazaar.js'
+import {regionalCover} from './regional-cover.js'
 import {PI,TAU,shade,limestone,sandstone,scarlet,lazuli,bronze,gold,bone,black,turquoise,ash,amber,celadon} from './craft.js'
 
 const blue=[9,0xffffff,1.35]
@@ -299,7 +300,9 @@ function outcrop(b,index,{x,z,w,d,h,type},i){
 export function cover(b,index,map){
   for(const [i,block] of map.blocks.entries()){
     const start=b.coords.length
+    if(block.district)continue
     if(block.market){marketCover(b,block);continue}
+    if(regionalCover(b,index,block))continue
     if(block.type==='palm')continue
     if(block.flank){
       const mat=[sandstone,bone,ash,black][index]

@@ -8,7 +8,8 @@ export const tracks=[
   // Patrol the west alley, visible end to end from the Red Sail overlook.
   [null,[-40,30,0,1],[37,20,1,0]],
   [null,[43,44,d,-d],[-40,9,1,0]],
-  [null,[-41,42,0,1],[38,-1,1,0]],
+  // Keep the foundry lookout on the far side of the low-road heat shield.
+  [null,[-44,42,0,1],[38,-1,1,0]],
   [null,[39,46,0,1],[-31,-14,1,0]]
 ].map((pair,i)=>pair.map(t=>t&&[t[0],t[1]+maps[i].pass.half,t[2],t[3]]))
 export function placeLookouts(room){

@@ -1,6 +1,6 @@
 // The geometry in a formation warning is immutable. Movement, target changes
 // and interpolation can never quietly relocate a second hit after the tell.
-import {marketMate} from './coordination.js'
+import {assignedMate} from './coordination.js'
 import {factions,exposedToFormation} from '../shared/factions.js'
 import {DT,RADIUS,aim,angle,clamp,dist,free,line,moves,point,slide} from '../shared/rules.js'
 import {deck,onBridge} from '../shared/terrain.js'
@@ -15,7 +15,7 @@ const live=e=>e?.hp>0&&e.phase!=='stun'&&e.phase!=='spawn'&&!e.bounty&&!e.link&&
 const clear=(room,e,f)=>live(f)&&dist(e,f)<=20&&line(centre(e),centre(f),room.map)
 
 function partner(room,e,p){
-  const f=factions[room.zone],mate=marketMate(room,e)
+  const f=factions[room.zone],mate=assignedMate(room,e)
   if(!f||!mate&&f.roles[1]!==e.role||!live(e)||room.site===4||dist(e,p)<4)return
   // The target can finish a short dash before either lock lands. Keep
   // the longer protection on actual revives and airborne entry.
@@ -25,7 +25,7 @@ function partner(room,e,p){
   if(room.danger.some(h=>h.type==='formation'&&h.partner&&h.life>0&&h.to===p.id))return
   const other=room.enemies.filter(b=>b!==e&&b.role!==e.role&&f.roles.includes(b.role)&&
     dist(b,p)>=4&&(!e.squad||!b.squad||e.squad===b.squad)&&
-    (!mate||b.role===mate&&b.market===e.market&&b.pair===e.pair&&b.phase==='move')&&
+    (!mate||b.role===mate&&b.market===e.market&&b.district===e.district&&b.pair===e.pair&&b.phase==='move')&&
     clear(room,e,b)&&line(centre(b),point(p,1),room.map)&&!relaying(room,b))
   // Prefer a planned pair, then a real crossing angle over stacked beams.
   const score=b=>dist(e,b)-Math.abs(Math.sin(angle(p,b)-angle(p,e)))*12-
@@ -80,12 +80,15 @@ export function formationWind(room,e,p){
     const h={type:'formation',shape,role,id:room.uid(),owner:e.id,to:p.id,...start,r,end,inner,
       partner:duo?peer.id:undefined,span,life:span}
     // Keep mutable combat data off the wire.
+    if(duo&&e.district)h.district=e.district
     const origin=duo?ally:a
     if(origin!==start)h.origin=origin
+    if(duo&&assigned&&shape==='lane'&&dist(start,end)<dist(start,b)*.5)return
     strikes.set(h,{dmg,force,origin})
     room.danger.push(h)
+    if(duo&&e.district)peer.cool=Math.max(peer.cool,span+.18)
     if(duo&&!linked){
-      if(market)peer.vx=peer.vz=0
+      if(assigned)peer.vx=peer.vz=0
       linked=true;notify(room,h,'link')
     }
   }
@@ -99,7 +102,7 @@ export function formationWind(room,e,p){
   // rider's current crossing direction once, never steer after the warning.
   // A move-phase helper starts its own cast on the next beat, not on top
   // of the leader. Stagger, cover and killing either end can still cancel.
-  const market=peer&&marketMate(room,e)
+  const assigned=peer&&assignedMate(room,e)
   const coordinated=peer&&e.pair&&(room.act||room.group>1||e.squad<0)
   if(coordinated&&peer.phase==='move')peer.cool=Math.max(peer.cool,.47)
   const trail=coordinated?predict(.34,2.4):b
@@ -107,7 +110,7 @@ export function formationWind(room,e,p){
   switch(role){
     case 'banner':
       lane(a,forward(),1.25)
-      if(market==='kestrel'){
+      if(assigned==='kestrel'){
         // The flag pins the old lane. The bird aims across the next one,
         // then holds its own fan so the player can reverse out of the X.
         for(const seconds of [.68,.34,0]){
@@ -125,10 +128,10 @@ export function formationWind(room,e,p){
     case 'jackal':case 'wheelhound':{
       // Stop the coordinated rush at the lock point. Overshooting it
       // would double-hit the trap and break sight of the scorpion.
-      const end=toward(room,a,b,market==='sapper'?0:2.6,.47)
+      const end=toward(room,a,b,assigned==='sapper'?0:2.6,.47)
       charges.set(e,{start:a,end})
       lane(a,end,1.42)
-      if(market==='sapper'){
+      if(assigned==='sapper'){
         // A second tell behind the charge punishes a straight backpedal.
         // There is no follow-up if a wall cuts off the retreat.
         for(const shift of [0,.38,-.38,.72,-.72]){
@@ -147,7 +150,10 @@ export function formationWind(room,e,p){
       lane(a,toward(room,a,trail,1.8),1.12,{force:true})
       if(ally){
         const trap=offset(room,trail,aim(angle(trail,a)),clamp(dist(trail,a)-1.4,0,2.4),RADIUS)
-        echo(trap,2.28,.56,21)
+        // The canal leaves a dry centre. In the gallery, moving off
+        // the hook's landing point clears the crab's closing pincers.
+        if(assigned==='jelly')add('ring',trap,4.55,{duo:true,inner:2.18,lag:.56,dmg:21})
+        else echo(trap,2.28,.56,21)
       }
       break
     }
@@ -162,10 +168,16 @@ export function formationWind(room,e,p){
     case 'bellows':
       lane(a,forward(3),1.85)
       if(ally){
-        const moving=dist(trail,b)>.85
-        const spread=aim(moving?angle(b,trail):angle(ally,b))
-        echo(trail,2.48,.27,17)
-        echo(offset(room,trail,spread,3.55),2.46,.57,19)
+        if(assigned==='wheelhound'){
+          // A single low, jumpable diagonal instead of two blast discs.
+          lane(ally,toward(room,ally,trail,3.1),1.24,{duo:true,lag:.44,dmg:19})
+        }else{
+          const moving=dist(trail,b)>.85
+          const spread=aim(moving?angle(b,trail):angle(ally,b))
+          echo(trail,2.48,.27,17)
+          const after=offset(room,trail,spread,3.55)
+          if(!assigned||dist(trail,after)>2.6)echo(after,2.46,.57,19)
+        }
       }
       break
     case 'kiln':
@@ -174,8 +186,11 @@ export function formationWind(room,e,p){
     case 'prismid':
       lane(a,forward(3),.99)
       if(ally){
-        const q=coordinated?predict(.86,6):predict(.48)
-        lane(ally,toward(room,ally,q,2.5),1.18,{duo:true,lag:.31,dmg:24})
+        if(assigned==='dial')echo(b,2.86,.54,24)
+        else{
+          const q=assigned==='warden'?predict(.56,4):coordinated?predict(.86,6):predict(.48)
+          lane(ally,toward(room,ally,q,2.5),1.18,{duo:true,lag:.31,dmg:24})
+        }
       }
       break
     case 'dial':

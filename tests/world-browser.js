@@ -131,7 +131,7 @@ window.release=()=>{
 }
 `
 const {outputFiles:[{contents}]}=await build({stdin:{contents:source,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',target:'es2022'})
-const browser=await chromium.launch({args:['--enable-gpu','--no-proxy-server']})
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||undefined,args:['--enable-gpu','--no-proxy-server']})
 try{
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height}})

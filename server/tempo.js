@@ -12,7 +12,7 @@ export function openTempo(room){
 }
 export function tempoSnapshot(room){
   const s=room.tempo
-  if(s&&room.phase==='play'&&!room.travel.length)return {beat:s.beat,market:s.market,focus:s.focus}
+  if(s&&room.phase==='play'&&!room.travel.length)return {beat:s.beat,market:s.market,district:s.district,focus:s.focus}
 }
 function seat(s,p,t){
   if(!s.seats.has(p.id))s.seats.set(p.id,{x:p.x,z:p.z,since:t,hurt:0,at:t,shots:p.shots,

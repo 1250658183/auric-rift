@@ -2,6 +2,7 @@ import {generateTerrain,ground} from './terrain.js'
 import {extendFlanks} from './flanks.js'
 import {stretch} from './pass.js'
 import {installBazaar} from './bazaar.js'
+import {installDistrict} from './districts.js'
 
 // Hand-laid outdoor expeditions. XZ half extents are in metres. Sites 1 and 2
 // can be taken in either order, with an unbroken playable flank between them.
@@ -88,6 +89,7 @@ function expedition(index,name,w,d,sites,path,cross,scenery){
   for(let z=d-11;z>-d+3;z-=16)for(let x=-w+7;x<w-2;x+=17)spawn(x,z)
   stretch(extendFlanks(map))
   if(index===0)installBazaar(map)
+  else installDistrict(map)
   return map
 }
 export const maps=[

@@ -1,12 +1,39 @@
 import {angle,dist,free,line,point} from '../shared/rules.js'
 import {deck,onBridge} from '../shared/terrain.js'
 
-// The market director assigns the two halves of a call. Arrival order is
-// not guaranteed; a missing partner never blocks a regular attack.
-export function marketMate(room,e){
-  if(room.zone||room.site!==1||room.group<2||!e.pair)return
-  if(e.market==='slope'&&e.role==='banner')return 'kestrel'
-  if(e.market==='low'&&e.role==='jackal')return 'sapper'
+// The director assigns both halves of a district formation. A missing
+// partner never prevents the caller's individual attack.
+const pairs={
+  slope:[0,'banner','kestrel'],low:[2,'bellows','wheelhound'],
+  gallery:[1,'angler','crab'],canal:[1,'angler','jelly'],
+  high:[2,'bellows','kiln'],inner:[3,'prismid','warden'],outer:[3,'prismid','dial']
+}
+export function assignedMate(room,e){
+  if(room.site!==1||room.group<2||!e.pair)return
+  if(!room.zone&&e.market==='low'&&e.role==='jackal')return 'sapper'
+  const pair=pairs[e.market||e.district]
+  if(pair&&room.zone===pair[0]&&e.role===pair[1])return pair[2]
+}
+
+export const firstElite=(room,e)=>e.elite&&!e.pattern&&!e.role&&!e.link&&!e.post&&!e.bounty&&
+  e.kind!=='titan'&&room.hunt?.leader!==e.id&&room.site!==4&&(room.group>1||room.act>0)
+export const openingReach=e=>e.kind==='hound'?12:e.kind==='guard'?11:0
+
+// A long first step is a commitment to the visible, unobstructed ground
+// at the start of the wind-up. No steering once the warning is drawn.
+export function openingLunge(room,e,p,d,r){
+  if(d>openingReach(e)||p.flight||p.inv>.55||room.players.some(q=>q.online&&!q.hp))return 0
+  const map=room.map,high=onBridge(map,e.x,e.z,e.base,r)
+  if(high!==onBridge(map,p.x,p.z,p.y,.37)||Math.abs(e.base-p.y)>2.35)return 0
+  const length=d-(e.kind==='hound'?1.45:2.05),count=Math.ceil(length/.3)
+  let y=e.base
+  for(let i=1;i<=count;i++){
+    const f=i*length/(count*d),x=e.x+(p.x-e.x)*f,z=e.z+(p.z-e.z)*f
+    const floor=deck(map,x,z,y,r)
+    if(high!==onBridge(map,x,z,floor,r)||Math.abs(y-floor)>.55||!free(x,z,r+.025,map,floor))return 0
+    y=floor
+  }
+  return length
 }
 
 // Keep a copy, not a reference to the live player. After losing a corner

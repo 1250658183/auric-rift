@@ -1,11 +1,12 @@
 // node tests/pressure-summary.js /tmp/base [/tmp/current] [--zones]
 // node tests/pressure-summary.js --bazaar proof/west/CLIP.jsonl [proof/west/other.jsonl]
+// node tests/pressure-summary.js --realms proof/realms/{baseline,final}-main.jsonl
 // Each prefix names pressure-bench --json files ending -main.jsonl,
 // -hunt.jsonl (HUNT=both) and -hold.jsonl (same main pilots, HOLD=1).
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 
-const args=process.argv.slice(2),prefixes=args.filter(a=>a!=='--zones'&&a!=='--bazaar')
+const args=process.argv.slice(2),prefixes=args.filter(a=>!['--zones','--bazaar','--realms'].includes(a))
 assert.ok(prefixes.length,'supply the path prefix for the benchmark files')
 const key=r=>[r.style,r.n,r.seed,r.hz,r.hunt].join('/')
 const read=(prefix,label)=>{
@@ -114,8 +115,74 @@ function bazaar(rows){
     maxQuiet:Math.max(...rows.map(r=>r.quiet)),beats:totals(rows.map(r=>r.beats)),focusTicks:sum(rows,'focusTicks')}
 }
 
+function realms(runs){
+  const hz=runs[0].hz
+  assert.ok(runs.every(r=>r.hz===hz))
+  const medianSec=ticks=>ticks.length?ratio(median(ticks),hz):null
+  function report(label,zones){
+    const elites=zones.flatMap(z=>z.eliteTicks)
+    const release=elites.filter(e=>e.release!=null)
+    const missed=elites.filter(e=>e.death!=null&&e.release==null)
+    const timing=k=>medianSec(elites.map(e=>e[k]).filter(Number.isFinite))
+    const phases=totals(missed.map(e=>({[e.deathPhase??'unknown']:1})))
+    const combos=zones.map(z=>z.combos)
+    // Death and a nonlethal break are not mutually exclusive. Only count
+    // actual transitions into stun from wind/strike before the first contact.
+    console.log(label,JSON.stringify({seen:elites.length,wind:count(elites,e=>e.wind!=null),
+      released:release.length,rate:ratio(release.length,elites.length),
+      medianSec:{hit:timing('hit'),wind:timing('wind'),release:timing('release')},
+      diedBeforeRelease:missed.length,phases,interrupted:count(elites,e=>e.interrupted),
+      interruptedThenDied:count(missed,e=>e.interrupted),
+      lunged:count(elites,e=>e.lunge),lungeReleased:count(elites,e=>e.lungeReleased),
+      under1s:count(elites,e=>e.death-e.hit<hz),
+      links:sum(combos,'warnings'),impacts:sum(combos,'impacts'),reasons:totals(combos.map(c=>c.reasons))}))
+  }
+  for(const [group,rs] of [['all',runs],['solo',runs.filter(r=>r.n===1)],
+    ['multi',runs.filter(r=>r.n>1)],['four',runs.filter(r=>r.n===4)]]){
+    const zones=maps(rs)
+    if(!zones.length)continue
+    report(group,zones)
+    if(group==='all'||args.includes('--zones'))for(const i of new Set(zones.map(z=>z.zone)))
+      report(group+'-'+i,zones.filter(z=>z.zone===i))
+  }
+  const sites=maps(runs).filter(z=>z.zone&&z.district)
+  for(const i of new Set(sites.map(z=>z.zone))){
+    const entries=sites.filter(z=>z.zone===i).map(z=>z.district)
+    for(const layout of new Set(entries.map(d=>d.layout))){
+      const encounters=entries.filter(d=>d.layout===layout),links=encounters.flatMap(d=>d.links)
+      const members=encounters.flatMap(d=>d.members)
+      const first=encounters.map(d=>Math.min(...d.members.map(e=>e.spawn+e.release).filter(Number.isFinite)))
+      // Both fighters' times are relative to their own spawn. Restore the
+      // shared encounter clock before comparing a kill with a cast.
+      const death=d=>d.members.map(m=>m.spawn+m.death)
+      const pairs=encounters.filter(d=>d.members.length===2&&death(d).every(Number.isFinite))
+      const killedFirst=totals(pairs.map(d=>{
+        const [a,b]=death(d)
+        return {[a===b?'sameTick':d.members[a<b?0:1].role]:1}
+      }))
+      console.log('site1-'+i,layout??'ordinary',JSON.stringify({visits:encounters.length,
+        pairs:count(encounters,d=>d.members.length===2),roles:[...new Set(members.map(m=>m.role))],
+        wind:count(members,m=>m.wind!=null),fired:count(encounters,d=>d.members.some(m=>m.release!=null)),
+        firstSec:medianSec(first.filter(Number.isFinite)),killedFirst,
+        firedBeforeLoss:count(pairs,d=>d.members.some(m=>m.spawn+m.release<Math.min(...death(d)))),
+        links:links.length,impacts:count(links,v=>v==='impact'),cancels:count(links,v=>v==='cancel'),
+        hurt:sum(encounters,'hurt'),downs:sum(encounters,'downs'),medianSec:median(encounters.map(d=>d.cleared))}))
+    }
+  }
+}
+
 let expected
 for(const prefix of prefixes){
+  if(args.includes('--realms')){
+    const runs=readFileSync(prefix,'utf8').trim().split('\n').map(s=>JSON.parse(s))
+    const keys=runs.map(r=>key(r)+'/'+r.hold).sort()
+    assert.equal(new Set(keys).size,keys.length,'duplicate pressure sample')
+    expected??=keys
+    assert.deepEqual(keys,expected,'mismatched pressure samples')
+    console.log(prefix,'won',wins(runs))
+    realms(runs)
+    continue
+  }
   if(args.includes('--bazaar')){
     const rows=readFileSync(prefix,'utf8').trim().split('\n').map(s=>JSON.parse(s))
     const keys=rows.map(r=>[r.seed,r.n,r.route,...r.heroes].join('/')).sort()
