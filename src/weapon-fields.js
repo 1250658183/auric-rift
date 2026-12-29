@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {HiveFields} from './hive-fields.js'
 import {Ballistics} from './ballistics.js'
 import {finitePoint} from './fx-composite.js'
 
@@ -63,12 +64,18 @@ export class WeaponFields extends Ballistics{
   constructor(world){
     super(world,8192)
     this.mesh.name='fx-deployed-weapons'
+    this.hive=new HiveFields(world)
     this.rot=new T.Quaternion();this.origin=new T.Vector3()
+  }
+  clear(){
+    super.clear()
+    this.hive?.clear()
   }
   field(q,player,cam,t,high,body){
     if(!finitePoint(q)||!Number.isFinite(q.id))return
     const k=unit(q.life),mine=q.by===player.id
     const power=(.52+.48*Math.min(k*7,1))*(mine?1:.73)
+    if(q.mode==='wire'||q.mode==='drill')return // separate depth-tested batch
     if(q.mode==='bulwark')return this.screen(q,power,t,high)
     if(q.mode==='sentry')return this.turret(q,power,t,body)
     if(q.mode==='frost-wire')return this.filament(q,power,t,high,cam)
@@ -78,10 +85,11 @@ export class WeaponFields extends Ballistics{
     const o=this.origin.copy(q)
     const size=Math.min(1.52,Math.max(.91,cam.position.distanceTo(q)*.058))
     if(q.mode==='sting'){
+      const tint=player.hive==='wire'?0x43ffcf:player.hive==='drill'?0xff9b39:0xffcd3f
       for(let j=0;j<n;j++){
         const phase=j*tau/n+t*1.8
         this.c.copy(o).addScaledVector(this.polar(phase),size)
-        this.ring(this.c,.148,.068,0xffcd3f,power,phase,tau,6)
+        this.ring(this.c,.148,.068,tint,power,phase,tau,6)
         if(!this.start(2,white))break
         this.a.copy(this.c).addScaledVector(this.polar(phase),-.28)
         this.edge(this.a,this.a,power)

@@ -168,7 +168,9 @@ export class Renderer{
     })
     const traces=b.traces.map(e=>{
       const f=a.traces.find(m=>m.id===e.id)
-      return !f||e.r?e:{...e,x:mix(f.x,e.x,u),y:mix(f.y,e.y,u),z:mix(f.z,e.z,u)}
+      // Needle targets move on the same timeline as the host's torso.
+      const follows=e.mode==='drill'||e.mode==='sting'&&e.mob!=null&&b.players.some(p=>p.id===e.by&&p.hive)
+      return !f||e.r&&!follows?e:{...e,x:mix(f.x,e.x,u),y:mix(f.y,e.y,u),z:mix(f.z,e.z,u)}
     })
     return {...b,mobs,players,shots,hazards,traces}
   }

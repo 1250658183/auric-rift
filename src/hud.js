@@ -1,3 +1,4 @@
+import {forkedHive,hiveCue} from './hive-cues.js'
 import {formationRole,threat,warning as formationWarning} from './formation-cues.js'
 import {objective} from './chronicle.js'
 import {heroes,school,moves,cap,lifeMax,shieldMax,dist,rescueTarget,guns,boons,runes,engraved,padAt,line,point,EYE} from '../shared/rules.js'
@@ -25,6 +26,24 @@ import {enemyRoles} from '../shared/enemy-roles.js'
 export * from './dom.js'
 import {$,txt,show,html,clock,esc,summary} from './dom.js'
 const counter={burrow:'潜沙破土　跳起或离开沙圈',tide:'潮汐护罩　入圈或击破潮音螺',anvil:'震砧三连　横移出线',omen:'蚀相预判　折返或躲入掩体'}
+// Update the caption in place so an active pointer stays captured when a
+// second host becomes available. Restore the stock icon on weapon changes.
+function hiveButton(cue){
+  const button=document.querySelector('[data-key=alt]')
+  const caption=cue?.action
+  if(button.dataset.hiveAction===caption&&(!cue||button.dataset.hiveReady===String(cue.ready)))return
+  if(cue){
+    button.dataset.hiveAction=caption
+    button.dataset.hiveReady=String(cue.ready)
+    button.innerHTML='<b>'+caption+'</b>'
+  }else{
+    delete button.dataset.hiveAction
+    delete button.dataset.hiveReady
+    button.innerHTML=icon(button.dataset.ico)
+  }
+  button.setAttribute('aria-label',cue?'副射 · '+caption:'副射')
+  button.classList.toggle('spent',!!cue&&!cue.ready)
+}
 export function hud(g,p){
   const s=g.state,m=maps[s.zone],stats=g.opts.stats
   const boss=s.mobs.find(e=>e.kind==='titan'&&e.hp&&!e.post)
@@ -83,12 +102,18 @@ export function hud(g,p){
   const element={shock:'电弧 · 破盾',ember:'灼焰 · 攻血',frost:'寒蚀 · 破甲'}[w.element]
   const ammo=p.ammo[p.gun],altCost=gearAltAmmo(p),gear=gearItem(p),capacity=cap(p)
   const fields=w.id>=12?s.traces.filter(f=>f.by===p.id&&f.gun===w.id):[]
-  const special=w.id===12?'寄针 '+fields.reduce((n,f)=>n+f.r,0):
+  const hive=forkedHive(w,p)?hiveCue(p,s,m,touch):null
+  if(touch)hiveButton(hive)
+  const special=hive?hive.status:w.id===12?'寄针 '+fields.reduce((n,f)=>f.mode==='sting'?n+f.r:n,0):
     w.id===13?'浮炮 '+fields.length+' / 2':w.id===15&&fields.length?'屏风 '+fields[0].left+' / 6':
     w.id===16?'烙印 '+fields.length+' / 4':w.id===17?'霜潮 '+(fields[0]?.r||0)+' / 6':w.id===11?(p.vent>0?'爆发 '+p.vent.toFixed(1)+' s':ammo>0&&ammo<=2?'R · 完美散热':'持续聚焦') :
     w.id===9?'剑意 '+(p.edge??0)+' / 3':[3,14].includes(w.id)&&p.charging?'蓄力 '+Math.floor(100*p.weaponCharge)+'%':
     w.id===6?'印记 '+s.mobs.reduce((n,e)=>n+(Number(e.sigils?.[p.id])||0),0):''
-  html('gun','<small>'+[special||element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span><small class="altCue" '+(ammo<altCost?'data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+w.alt.name+' · '+altCost+' 发</small>')
+  const altName=hive?.action??w.alt.name
+  const spent=ammo<altCost||hive&&!hive.hasTarget
+  const mode=hive?' data-mode="'+hive.mode+'"':''
+  html('gun','<small>'+[special||element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span>'+
+    '<small class="altCue"'+mode+(spent?' data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+altName+' · '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
   const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>
     dist(q,p)<10&&Math.abs(q.y-p.y)<3&&line(point(p,EYE),point(q,1),m))

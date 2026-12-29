@@ -8,6 +8,7 @@ import {buildTag,buildLink,draftable} from '../shared/buildcraft.js'
 import {salvagePrice} from '../shared/market.js'
 import {icon,boonIcons} from './icons.js'
 import {gunGlyph} from './loadout-sheet.js'
+import {fieldTechniques,showTechniques} from './field-techniques.js'
 
 const hues=['#d2e1ed','#75f5bf','#8fcbff','#ffc262']
 const elements={ember:['flame','燃焰'],shock:['chain','雷电'],frost:['gem','寒霜']}
@@ -26,16 +27,21 @@ export function comparison(p,o){
     return {name,value:fmt(value),diff,trend:Math.sign(diff)*dir}
   })
 }
-function weaponInfo(p,o){
+function weaponInfo(p,o,touch,study){
   const gun=guns[o.gun],held=guns[p.loadout[p.gun]],affix=affixes[o.affix]
   const [glyph,element]=elements[gun.element]||['gem','']
   const stats=comparison(p,o).map(({name,value,diff,trend})=>
-    '<div>'+name+'<b>'+value+'</b><i class="'+(trend>0?'up':trend<0?'down':'')+'">'+(trend?(diff>0?'+':'')+diff:'—')+'</i></div>').join('')
-  return '<div class="field-heading"><span>'+rarities[o.rarity].name+'　+'+o.level+'　'+gun.type+'</span>'+
+    '<div><span>'+name+'</span><b>'+value+'</b><i class="'+(trend>0?'up':trend<0?'down':'')+'">'+(trend?(diff>0?'+':'')+diff:'—')+'</i></div>').join('')
+  const base='<div class="field-heading"><span>'+rarities[o.rarity].name+'　+'+o.level+'　'+gun.type+'</span>'+
     '<span style="color:'+gun.color+'">'+icon(glyph)+element+'</span></div>'+
     '<div class="field-name"><strong>'+gun.name+'</strong>'+gunGlyph(o.gun)+'</div>'+
-    '<div class="field-stat"><small>对比<br>'+held.name+'</small>'+stats+'</div>'+
-    '<div class="field-detail">'+(o.affix?'<b>'+affix.name+'</b>　'+affix.info:gun.info)+'</div>'
+    '<div class="field-stat"><small>对比<br>'+held.name+'</small>'+stats+'</div>'
+  if(!study)return base+'<div class="field-detail">'+(o.affix?'<b>'+affix.name+'</b>　'+affix.info:gun.info)+'</div>'
+  const {primary,secondary,name,cost}=fieldTechniques(o,p.hive)
+  return base+'<div class="field-techniques"><b>主射</b><span class="field-primary">'+primary+'</span>'+
+    '<b><kbd>'+(touch?'副射':'V')+'</kbd>'+name+'</b><span class="field-secondary">'+secondary+'</span>'+
+    '<small>耗 '+cost+' 发</small></div>'+
+    '<div class="field-detail"><b>'+affix.name+'</b>'+(o.affix?'　'+affix.info:'')+'</div>'
 }
 function scrollInfo(p,item,warning){
   const b=boons[item.boon],link=buildLink(p,item.boon)
@@ -185,12 +191,16 @@ export class FieldCard{
     const {item,d,scroll}=t,warning=this.#confirmUntil>now
     const el=this.#card
     if(el.hidden)el.hidden=false
-    const stamp=[t.key,t.ready,t.blocked,warning,item.level,item.sharedBy,game.state.solo,
+    const touch=document.body.classList.contains('touch')
+    const study=!scroll&&showTechniques(item,game.state)
+    const stamp=[t.key,t.ready,t.blocked,study,warning,item.level,item.sharedBy,game.state.solo,
+      item.gun,item.rarity,item.affix,game.me.hive,touch,
       game.me.mods.join('.'),innerWidth,innerHeight].join(':')
     if(stamp!==this.#stamp){
       this.#stamp=stamp
       el.style.setProperty('--tint',scroll?t.cursed?'#ff947d':'#6df4db':hues[item.rarity])
-      const content=scroll?scrollInfo(game.me,item,warning):weaponInfo(game.me,item)
+      el.classList.toggle('field-weapon',study)
+      const content=scroll?scrollInfo(game.me,item,warning):weaponInfo(game.me,item,touch,study)
       this.#node.innerHTML=content+'<div class="field-actions">'+actions(t,game.state.solo,warning)+'</div>'
       // Translation changes on every frame. Measure only when the text
       // or viewport changes to avoid forced layout on a moving camera.
@@ -201,17 +211,20 @@ export class FieldCard{
     // Keep the centre clear. The compass notch tracks the projection while
     // the card stays inside the viewport at steep pitches or low resolutions.
     const x=t.x*innerWidth,y=t.y*innerHeight,w=this.#width,h=this.#height
-    // In landscape touch mode stay clear of the right-hand fire buttons.
-    // Narrow portrait screens have room above the crosshair instead.
-    const above=innerWidth<2*w+64&&innerHeight>=2*h+70
-    const touch=document.body.classList.contains('touch')
-    const flip=!above&&(touch||x+32+w>innerWidth-8)
-    const left=Math.round(clamp(above?x-w/2:flip?x-w-32:x+32,8,innerWidth-w-8))
-    const top=Math.round(clamp(above?y-h-32:touch?y-h:y-h*.82,8,innerHeight-h-26))
+    // During a touch drag the buttons stay still. Keep the portrait card
+    // above the reticle and the landscape card above the joystick.
+    const cx=innerWidth/2,cy=innerHeight/2
+    const above=innerWidth<2*w+64&&innerHeight>=2*h+76
+    // In the forge the fire pad is hidden. Use that space below the camp
+    // navigation so its buttons cannot turn into pickup actions.
+    const forge=touch&&!above&&game.state.phase==='forge'
+    const flip=touch&&!above&&!forge
+    const left=Math.round(clamp(above?cx-w/2:flip?cx-w-24:forge?innerWidth-w-8:Math.max(cx,x)+32,8,innerWidth-w-8))
+    const top=Math.round(clamp(above?cy-h-34:forge?64:touch?8:y-h*.82,8,innerHeight-h-26))
     el.classList.toggle('field-above',above)
     el.classList.toggle('field-left',flip)
     el.style.transform='translate3d('+left+'px,'+top+'px,0)'
-    const wire=above?y-top-h:flip?x-left-w:left-x
+    const wire=above?Math.min(cy-24,y)-top-h:flip?Math.min(cx-24,x)-left-w:left-Math.max(cx+24,x)
     el.style.setProperty('--wire',Math.max(0,wire)+'px')
     el.style.setProperty('--pin',(above?clamp(x-left,10,w-10):clamp(y-top,10,h-10))+'px')
   }

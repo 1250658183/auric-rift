@@ -3,6 +3,8 @@
 import {aim,angle,clamp,line,mix,point,tip,wall} from '../shared/rules.js'
 import {center,delta,dot,distance,canHit,event,bolt,damage,ray,near} from './weapon-geometry.js'
 import {change} from './ai.js'
+import {breakDrill,hiveCenter,hiveTrace,isHive,launchHive,stepHive} from './hive.js'
+import {fanOffsets} from '../shared/weapons.js'
 import {deployDistance,volleyStep} from '../shared/reticle.js'
 
 const EPS=1e-8,projectile={projectile:true}
@@ -31,15 +33,15 @@ function detonate(room,f,radius,mult){
 // Restrict a returning needle to an exposed route. A hornet circling its host
 // must also have room for its short takeoff, or the needle stays attached.
 function swarm(room,a,o,d,pins,shot){
-  const targets=near(room,o,45,room.enemies.length)
+  const targets=near(room,o,a.params.seekRange,room.enemies.length)
     .map(t=>({...t,score:dot(delta(o,t.pos),d)/Math.max(t.d,.001)}))
-    .filter(t=>t.score>=.95).sort((a,b)=>b.score-a.score).slice(0,3)
+    .filter(t=>t.score>=.95).sort((a,b)=>b.score-a.score).slice(0,a.params.targetCap)
   if(!targets.length)return false
   const flights=[]
   for(const f of pins){
     const from=position(f)
-    if(!visible(room,o,f,55))continue
-    while(f.r&&flights.length<6){
+    if(!visible(room,o,f,f.params.range))continue
+    while(f.r&&flights.length<a.params.maxNeedles){
       const n=flights.length,first=n%targets.length
       const target=targets.slice(first).concat(targets.slice(0,first)).find(t=>line(from,t.pos,room.map))
       if(!target)break
@@ -60,7 +62,7 @@ function fan(a,aimed,shot){
   const {p,mode}=a,arrows=mode==='volley',step=volleyStep(arrows,p.ads)
   const hits=new Map(),pellets=[]
   let to
-  for(const i of [0,-1,1,-2,2]){
+  for(const i of fanOffsets){
     const h=aimed(aim(p.yaw+i*step,p.pitch))
     if(i)pellets.push(h.to)
     else to=h.to
@@ -77,7 +79,7 @@ function bow(room,a,o,d,boxes,shot,place){
   const raw=a.raw*mix(k.minMult,k.maxMult,charge),hits=[],seen=new Set()
   const end=Math.min(k.range,wall(o,d,room.map,0,k.range))
   let to=tip(o,d,end)
-  for(let i=0;i<(drawn?3:1);i++){
+  for(let i=0;i<(drawn?k.pierceCap:1);i++){
     const h=ray(room,o,d,k.range,boxes.filter(b=>!seen.has(b.id)),true)
     if(!canHit(h.e,!i))break
     hits.push(h);seen.add(h.e.id)
@@ -104,24 +106,31 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     return add({special:true,item:p.gear?.[a.slot],mode:type,span,until:room.time+span,...fields})
   }
   switch(mode){
-  case 'swarm':return swarm(room,a,o,d,current('sting'),shot)
+  case 'swarm':{
+    const pins=current('sting')
+    if((p.hive==='wire'||p.hive==='drill')&&!current(p.hive).length){
+      const result=launchHive(room,a,pins,shot,place)
+      if(result!==undefined)return result
+    }
+    return swarm(room,a,o,d,pins,shot)
+  }
   case 'sentry':case 'bulwark':{
-    const shield=mode==='bulwark',limit=shield?1:2
+    const shield=mode==='bulwark',limit=a.params.hostCap
     if(full()||current(mode).length>=limit)return false
     const dir=shield?aim(p.yaw):d,length=deployDistance(room.map,o,dir,shield)
     if(length<1)return false
     const pos=tip(o,dir,length)
     shot(pos,false,projectile)
-    return place(mode,shield?3:3.6,limit,{pos,yaw:p.yaw,r:shield?2.6:undefined,next:room.time+.18,left:6})
+    return place(mode,a.params.duration,limit,{pos,yaw:p.yaw,r:shield?2.6:undefined,next:room.time+.18,left:a.params.pulseCap})
   }
   case 'scuttle':case 'kindle':{
-    const burn=mode==='kindle',targets=current(burn?'brand':'sentry').filter(f=>visible(room,o,f,burn?65:48))
+    const burn=mode==='kindle',targets=current(burn?'brand':'sentry').filter(f=>visible(room,o,f,burn?f.params.range:a.params.reach))
     if(!targets.length)return false
     shot(position(targets[0]),burn,projectile)
     const skip=new Set(targets.map(t=>t.foe?.id))
     for(const f of targets){
       const pos=position(f)
-      if(detonate(room,f,burn?2.8:5,burn?.72:a.params.mult))a.confirm?.()
+      if(detonate(room,f,burn?2.8:a.params.blastRadius,burn?.72:a.params.mult))a.confirm?.()
       if(!burn)continue
       const [link]=near(room,pos,7,1,skip)
       if(link){skip.add(link.e.id);bolt(room,a,pos,link.pos);damage(a,link.e)}
@@ -148,12 +157,13 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     shot(h.to,canHit(e,true),twin?{hand}:undefined)
     if(twin&&marks.length&&!prior)retire(marks[0])
     if(!damage(a,e,a.raw,h.critical,true)||!canHit(e))return true
-    if(mode==='brand')place(mode,1.6,4,{foe:e})
+    if(mode==='sting'&&p.hive==='drill'&&breakDrill(room,a,e,current('drill'),boxes))return true
+    if(mode==='brand')place(mode,a.params.duration,a.params.hostCap,{foe:e})
     else if(prior){
       const link=!twin||prior.serial===a.serial-1&&prior.hand!==hand
-      prior.r=link?Math.min(6,prior.r+1):1
+      prior.r=link?Math.min(a.params.maxStacks,prior.r+1):1
       prior.hand=hand;prior.serial=a.serial;prior.until=room.time+prior.span
-    }else place(mode,twin?1.15:4,twin?1:3,{foe:e,r:1,hand})
+    }else place(mode,a.params.duration,a.params.hostCap,{foe:e,r:1,hand})
     return true
   }
   default:return false
@@ -174,6 +184,7 @@ function wire(room,f){
 }
 
 export function stepSpecial(room,f){
+  if(isHive(f))return stepHive(room,f,active(room,f),expires(room,f))
   if(!active(room,f))return false
   if(expires(room,f)){
     if(f.mode==='brand')detonate(room,f,2.8,.72)
@@ -193,9 +204,11 @@ export function stepSpecial(room,f){
 
 export function specialTrace(room,f){
   if(!active(room,f)||expires(room,f))return
+  if(isHive(f))return hiveTrace(room,f)
   const {id,mode,gun,r,yaw,to,left}=f
-  return {id,mode,gun,by:f.p.id,...point(position(f)),life:clamp((f.until-room.time)/f.span,0,1),
-    ...(r?{r}:{}),...(left!==undefined?{left}:{}),...(yaw!==undefined?{yaw}:{}),...(to?{to:point(to)}:{})}
+  const pos=mode==='sting'&&f.p.hive?hiveCenter(f.foe):position(f)
+  return {id,mode,gun,by:f.p.id,...point(pos),life:clamp((f.until-room.time)/f.span,0,1),
+    ...(mode==='sting'?{mob:f.foe.id}:{}),...(r?{r}:{}),...(left!==undefined?{left}:{}),...(yaw!==undefined?{yaw}:{}),...(to?{to:point(to)}:{})}
 }
 
 // Test the actual swept segment after seeker steering and terrain collision.

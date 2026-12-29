@@ -7,6 +7,7 @@ import {rescueTarget,boons,heroes,runes,imprints,schools,engraved} from '../shar
 import {starTree} from './star-tree.js'
 import {draftable,buildTag,buildLink} from '../shared/buildcraft.js'
 import {icon,boonIcons} from './icons.js'
+import {hiveTrial} from './hive-trial.js'
 import {loadoutSheet,gunGlyph} from './loadout-sheet.js'
 
 const slots=[0,1,2],elements={shock:'电弧',ember:'灼焰',frost:'寒蚀'}
@@ -196,7 +197,7 @@ function catalogPreview(node,id){
 }
 
 export function armory(menu){
-  if(reopen(menu,'armory'))return
+  if(menu.g.state?.hiveTrial||reopen(menu,'armory'))return
   const g=menu.g,draft=validateLoadout(g.opts.loadout),root=el('div','qm qm-modal qm-workbench qm-armory')
   const grid=el('div','qm-library'),note=status()
   const reset=button('恢复初始武器'),save=button('保存配装','action warm')
@@ -230,7 +231,7 @@ export function armory(menu){
     }
     grid.append(b);return {b,badge}
   })
-  const lockReason=()=>g.state&&!profilePhases.includes(g.state.phase)?'仅可在大厅、队伍或结算界面更改。':
+  const lockReason=()=>g.state?.hiveTrial?'试炼固定使用蜂巢起手。':g.state&&!profilePhases.includes(g.state.phase)?'仅可在大厅、队伍或结算界面更改。':
     g.state&&!g.online?'连接中断，重连后可保存到队伍。':''
   function render(){
     // At spawn the server selects the hero's slot, independent of which
@@ -313,7 +314,14 @@ export function armory(menu){
   text(note,'◆ 起手武器。先选槽位再选枪，点已装备的枪换位。')
   root.append(group('qm-bar qm-draw',selector,group('qm-tabbar qm-seedbar',roll,seed,replay)),
     group('qm-bar qm-choicebar',tabs,sets),group('qm-catalog',grid,info),actions)
-  modal(menu,'armory','起始配装',{root,render})
+  const show=()=>modal(menu,'armory','起始配装',{root,render})
+  if(!g.state){
+    const trial=button('蜂巢试炼')
+    trial.id='hiveOpen'
+    trial.onclick=()=>hiveTrial(menu,()=>{show();trial.focus({preventScroll:true})})
+    root.append(trial)
+  }
+  show()
 }
 
 function readKit(g){

@@ -56,7 +56,7 @@ export class Menu{
   }
   open(mode,title,content,width='',canClose=true,keepLock=false){
     if(mode!=='forge'){this.clearForgePending();this.forgeOffer=''}
-    this.mode=mode;this.key=''
+    this.mode=mode;this.key='';this.hiveReturn=null
     if(!keepLock)this.g.controls.release()
     $('panel').className=width
     $('curtain').dataset.mode=mode
@@ -67,7 +67,7 @@ export class Menu{
   }
   hide(){
     this.clearForgePending();this.forgeOffer=''
-    this.mode='';this.key='';show('curtain',false);$('panel').replaceChildren()
+    this.mode='';this.key='';this.hiveReturn=null;show('curtain',false);$('panel').replaceChildren()
   }
   back(){
     const g=this.g,combatLoot=this.mode==='spoils'&&g.state?.phase==='play'&&!g.state.paused
@@ -78,6 +78,8 @@ export class Menu{
     }
     if(['lobby','forge','result','ready','loading','failed','connecting'].includes(this.mode))return
     if(this.mode==='pause'){g.resume();return}
+    if(this.hiveReturn)return this.hiveReturn()
+    if(this.mode==='hiveTrial')g.clearURL()
     if(this.mode==='join'&&g.invite)g.clearURL()
     this.hide()
     if(g.state?.phase==='lobby')this.lobby()
@@ -86,6 +88,7 @@ export class Menu{
   }
   connection(){
     const g=this.g
+    if(this.mode==='hiveTrial')this.panels.hiveConnection(this)
     if(this.mode==='join')$('confirm').disabled=!g.online||g.busy
     for(const id of ['host','solo'])$(id).disabled=!g.online||g.busy
     if(this.mode==='forge')this.forgeControls()
@@ -109,7 +112,7 @@ export class Menu{
     const g=this.g,h=g.me?.hero??g.opts.hero
     this.open('heroes','选择行者','<div class="roster">'+heroes.map((a,i)=>
       '<button class="heroCard '+(h===i?'current':'')+'" data-hero="'+i+'" style="--role:'+a.color+'">'+portrait(i)+'<span class="role">'+a.role+'</span><div><strong>'+a.name+'</strong><label>'+icon(skillIcon[i])+a.skill+'</label><p>'+a.info+'</p><small>'+a.trait+'</small><small class="disciplineSummary">'+disciplines[i].dash.name+' / '+disciplines[i].tactic.name+' / '+disciplines[i].ultimate.name+'</small></div></button>'
-    ).join('')+'</div><p>三种武器随时切换。起始武器可在军械库配置。'+action('heroTuning','出征调校',false)+'</p>','wide')
+    ).join('')+'</div><p>'+(g.state?.hiveTrial?'试炼全员使用蜂巢起手。':'三种武器随时切换。起始武器可在军械库配置。')+action('heroTuning','出征调校',false)+'</p>','wide')
     click('heroTuning',()=>this.tuning())
     for(const el of document.querySelectorAll('[data-hero]'))el.onclick=()=>{
       g.opts.hero=Number(el.dataset.hero);g.save();this.homeHero()
@@ -159,7 +162,7 @@ export class Menu{
   lobby(){
     const g=this.g,s=g.state
     if(['heroes','armory','archive','tuning'].includes(this.mode)){this.panels?.refreshQuartermaster(this);return}
-    const key=JSON.stringify([s.players,s.host,s.tier])
+    const key=JSON.stringify([s.players,s.host,s.tier,s.hiveTrial])
     if(this.mode==='lobby'&&this.key===key)return
     const slots=Array.from({length:4},(_,slot)=>{
       const p=s.players.find(p=>p.slot===slot)
@@ -167,9 +170,9 @@ export class Menu{
       const a=heroes[p.hero]
       return '<div class="slot" style="--role:'+a.color+'">'+portrait(p.hero)+'<label>'+(!p.online?'重连中':p.id===s.host?'房主':'已加入')+'</label><div><strong>'+esc(p.name)+'</strong><small>'+a.name+' · '+a.role+(g.id===p.id?'　我':'')+'</small></div></div>'
     })
-    this.open('lobby','远征小队',this.inviteHTML(s.code)+'<div class="squad">'+slots.join('')+'</div>'+this.difficulty(s.tier,!g.host)+'<div class="actions">'+
-      '<button class="plain" id="leave">离开</button>'+action('heroPick','切换行者',false)+action('kitPick','军械库',false)+action('tuningPick','调校',false)+
-      (g.host?action('start','开始远征'):'<span>等待房主出发</span>')+'</div><p>队伍最多四人，战斗中也可以通过链接加入。</p>','wide',false)
+    this.open('lobby',s.hiveTrial?'蜂巢试炼 · 远征小队':'远征小队',this.inviteHTML(s.code)+'<div class="squad">'+slots.join('')+'</div>'+this.difficulty(s.tier,!g.host)+'<div class="actions">'+
+      '<button class="plain" id="leave">离开</button>'+action('heroPick','切换行者',false)+(s.hiveTrial?'':action('kitPick','军械库',false))+action('tuningPick','调校',false)+
+      (g.host?action('start','开始远征'):'<span>等待房主出发</span>')+'</div><p>'+(s.hiveTrial?'全员以蜂巢起手，首营在圣匣选择改造。试炼配装已锁定。':'队伍最多四人，战斗中也可以通过链接加入。')+'</p>','wide',false)
     this.key=key
     click('copy',()=>this.copy());click('heroPick',()=>this.characters());click('kitPick',()=>this.panel('armory'));click('tuningPick',()=>this.tuning())
     this.difficultyEvents(true)
@@ -224,6 +227,7 @@ export class Menu{
   loadPanels(){
     return this.panelLoad??=import('./panels.js').then(mod=>{mod.cleanArchive(this.g.opts);return this.panels=mod})
   }
+  hiveTrial(){return this.panel('hiveTrial')}
   settings(){this.panel('settings')}
   guide(){this.panel('guide')}
   archive(){this.panel('archive')}
@@ -289,7 +293,7 @@ export class Menu{
     const selected=p.choice!==null,pending=!!this.forgePending,options=p.options||[],budget=Math.max(0,p.rerolls??0)
     const blocked=!g.online||p.online===false||selected||pending
     this.choosing=selected||pending
-    document.querySelectorAll('[data-choice],[data-route],[data-rune]').forEach(el=>{
+    document.querySelectorAll('[data-choice],[data-route],[data-rune],.hiveOptions [data-hive]').forEach(el=>{
       el.disabled=blocked||(el.hasAttribute('data-rune')&&!(p.blueprints?.[+el.dataset.rune]>=0))
     })
     if($('ballotCount'))this.panels.tally(s)
@@ -305,7 +309,7 @@ export class Menu{
       txt('pick',this.forgePending==='choice'?'确认中…':this.risk&&!this.nextStep?'再次确认 · 接受双刃代价':
         this.nextStep?(this.skipping?'放弃祝福，领取铸币并出发':'确认抉择与铭刻'):s.cleared?'下一步 · 抉择与铭刻':options.length?'携带祝福继续战斗':'继续战斗')
     }
-    txt('rerollHint',!g.online||p.online===false?'重连后可操作':selected?'已确认祝福':pending?'等待服务器确认…':!options.length?'已满级，无需刷新':'持有 '+(g.inventory?.coins??0)+' 铸币　·　同系 2 / 4 件触发共鸣')
+    if(refresh)txt('rerollHint',!g.online||p.online===false?'重连后可操作':selected?'已确认祝福':pending?'等待服务器确认…':!options.length?'已满级，无需刷新':'持有 '+(g.inventory?.coins??0)+' 铸币　·　同系 2 / 4 件触发共鸣')
     const hint=selected?'等待队友':this.forgePending==='reroll'?'正在刷新祝福':pending?'正在确认选择':!options.length?(touch?'可直接继续':'Enter 继续'):
       this.nextStep?(touch?'选择铭刻':'Z / X / C 铭刻　Enter 确认'):touch?'点选祝福':'1 / 2 / 3 祝福　Enter 确认'
     txt('timer',hint+(s.solo?'':'　·　'+s.left+' 秒'))
@@ -349,6 +353,7 @@ export class Menu{
         '<button id="revise">← 返回祝福</button></section>'
       this.open('forge',selected?'整装待发':'启封圣匣',(selected?waiting:draft+destination+action('pick','确认祝福'))+'<p id="timer"></p>','wide',!selected,selected)
       this.key=key
+      if(s.hiveTrial&&!selected)this.panels.mountHive(this)
       document.querySelectorAll('[data-rune]').forEach(el=>el.onclick=()=>this.engrave(+el.dataset.rune))
       document.querySelectorAll('[data-choice]').forEach(el=>el.onclick=()=>this.highlight(+el.dataset.choice))
       document.querySelectorAll('[data-route]').forEach(el=>{
@@ -384,7 +389,7 @@ export class Menu{
     if(s.cleared&&!this.nextStep){this.page(true);return}
     if(n===undefined)return
     this.waitForForge('choice');g.controls.lock()
-    g.send({type:'choice',skip:this.skipping,run:s.run,epoch:s.epoch,rev:p.offerRev,n,route:this.route,etch:this.etch})
+    g.send({type:'choice',skip:this.skipping,run:s.run,epoch:s.epoch,rev:p.offerRev,n,route:this.route,etch:this.etch,...(s.hiveTrial?this.panels.hiveChoice(this):{})})
   }
   result(){
     const g=this.g,s=g.state,p=g.me
@@ -398,7 +403,7 @@ export class Menu{
       s.players.map(q=>'<div><span>'+esc(q.name)+'</span><span>'+q.kills+'</span><span>'+q.damage+'</span><span>'+q.breaks+'</span><span>'+q.saves+'</span></div>').join('')+'</div>'+
       '<p>命中率 '+Math.round(100*p.hits/Math.max(1,p.shots))+'%　弱点命中 '+p.crits+'　技能 '+p.casts+'</p><p>'+summary(p)+'</p>'+
       (g.host?action('retry','再来一局')+(won&&s.tier<2?action('hard','挑战'+tiers[s.tier+1].name+'难度',false):''):'<p>等待房主开启下一局</p>')+
-      '<div class="actions"><button id="change" class="plain">切换行者</button><button id="resultKit" class="plain">军械库</button><button id="resultTune" class="plain">调校</button><button id="resultArchive" class="plain">档案</button><button id="exit" class="plain">返回大厅</button></div>','settings',false)
+      '<div class="actions"><button id="change" class="plain">切换行者</button>'+(s.hiveTrial?'':'<button id="resultKit" class="plain">军械库</button>')+'<button id="resultTune" class="plain">调校</button><button id="resultArchive" class="plain">档案</button><button id="exit" class="plain">返回大厅</button></div>','settings',false)
     this.key=key
     click('retry',()=>g.start(s.tier));click('hard',()=>g.start(s.tier+1));click('change',()=>this.characters());click('resultKit',()=>this.panel('armory'));click('resultTune',()=>this.tuning());click('resultArchive',()=>this.archive());click('exit',()=>g.leave())
   }

@@ -534,3 +534,110 @@
   .fm-map>small{font-size:10px;bottom:8px}
   .fm-you{font-size:11px}
 }
+/* Hive trial. The invitation lives above the kit, outside both slot selectors. */
+#hiveOpen{
+  position:absolute;top:10px;left:22px;color:var(--blue);font-weight:650;
+  background:linear-gradient(115deg,#23495787,#18364986);border-color:#75e4d277
+}
+#hiveOpen:before{content:'⬡';font:22px system-ui}
+#panel.hiveScreen{
+  width:min(856px,95vw);padding:26px 32px;max-height:95dvh;
+  background:radial-gradient(ellipse at 19% 20%,#2b535972,transparent 49%),linear-gradient(135deg,#122837fc,#081521fc);
+  scrollbar-width:thin
+}
+.hiveScreen #close{width:44px;height:44px;top:8px;right:8px}
+.hiveBrief{display:grid;gap:16px;letter-spacing:.035em}
+.hiveLead{
+  display:grid;grid-template-columns:29% 1fr;gap:24px;align-items:center;text-align:left;
+  padding:8px 24px 8px 12px;border-block:1px solid #eec9874d;background:linear-gradient(100deg,#e9ac4115,#06172655)
+}
+.hiveLead>div{
+  display:grid;place-items:center;min-height:100px;
+  background:repeating-radial-gradient(circle,#f5c96a16 0 1px,transparent 2px 18px)
+}
+.hiveLead svg{color:var(--sand);width:90%;height:90px;transform:rotate(-10deg);filter:drop-shadow(0 5px 12px #ffa42d47)}
+.hiveLead strong{font:800 22px var(--serif);color:var(--paper);letter-spacing:.075em}
+#panel .hiveBrief p{margin:4px 0 0;color:#d4e3e5;line-height:1.6;letter-spacing:.02em}
+.hivePaths,.hiveOptions,.hiveLaunch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hive-swarm{--accent:#ffda91}
+.hive-wire{--accent:#7eeade}
+.hive-drill{--accent:#ffa891}
+.hivePaths article{
+  display:grid;grid-template-columns:auto 1fr;align-content:start;align-items:center;
+  gap:10px;text-align:left;padding:18px 16px;border:1px solid #bbdce73b;border-top:2px solid var(--accent);
+  background:linear-gradient(160deg,#24425470,#0b182799)
+}
+.hivePaths b{display:block;color:var(--accent);font:800 21px var(--serif);letter-spacing:.12em}
+.hivePaths small{display:block;color:#c8dce0;font-size:13px;margin-top:3px}
+.hivePaths svg{width:38px;height:38px;color:var(--accent)}
+.hivePaths p{grid-column:1/-1}
+#panel .hiveBrief .hiveRules{margin:0;color:var(--sand);font-size:13px}
+.hiveLaunch{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.hiveLaunch .action{margin:0}
+#hiveStatus{font-size:13px;color:var(--muted)}
+.hiveFork{
+  display:grid;grid-template-columns:auto minmax(236px,34%) 1fr;align-items:center;
+  margin:12px 0;gap:12px;text-align:left;padding:8px 12px;
+  border:1px solid #eacb8f4d;background:linear-gradient(105deg,#74563235,#0a1a26aa)
+}
+.hiveLabel{display:grid;gap:2px;white-space:nowrap;font-size:15px;color:var(--sand)}
+.hiveLabel small{color:var(--muted);font-size:12px}
+.hiveOptions{gap:5px}
+.hiveOptions button{
+  padding:3px 4px;gap:5px;min-height:44px;font-weight:700;font-size:14px;
+  color:#d3dee0;border:1px solid #607483;background:#132b39
+}
+.hiveOptions svg{width:22px;height:22px}
+.hiveOptions button[aria-pressed=true]{
+  color:var(--accent);border-color:currentColor;box-shadow:inset 0 -3px currentColor;background:#233645
+}
+.hiveDetail{font-size:13px;line-height:1.55;color:#dae8ee;overflow-wrap:anywhere}
+.hiveDetail strong{display:block;color:var(--sand)}
+@media(max-width:760px),(max-height:560px){
+  #panel.hiveScreen{padding:15px}
+  #panel.hiveScreen h2{margin-bottom:12px;font-size:23px}
+  .hiveBrief{gap:10px}
+  .hiveLead{padding:6px 12px;gap:12px;grid-template-columns:23% 1fr}
+  .hiveLead>div{min-height:0}
+  .hiveLead svg{width:100%;height:60px}
+  .hiveLead strong{font-size:18px}
+  .hivePaths article{padding:10px;gap:7px}
+  .hivePaths b{font-size:18px}
+  .hivePaths svg{width:30px;height:30px}
+  .hiveLaunch .action{font-size:15px;min-height:44px;letter-spacing:.075em}
+  #panel .hiveBrief p{font-size:13px;line-height:1.45}
+  .hiveFork{gap:8px;padding:6px 9px;margin:8px 0}
+}
+@media(max-width:680px){
+  #hiveOpen{left:10px;top:7px;font-size:13px;padding:5px 8px}
+  #panel:has(#hiveOpen) h2:before,#panel:has(#hiveOpen) h2:after{visibility:hidden}
+  .hiveFork{grid-template-columns:auto 1fr}
+  .hiveDetail{grid-column:1/-1}
+}
+@media(max-width:590px){
+  .hivePaths{grid-template-columns:minmax(0,1fr);gap:7px}
+  .hivePaths article{grid-template-columns:32px 1fr;border:1px solid #bbdce73b;border-left:2px solid var(--accent)}
+  .hivePaths article div{display:flex;align-items:center;gap:10px}
+  .hivePaths article small{margin-top:0}
+  #panel .hivePaths p{grid-column:2;margin:0}
+  .hiveLaunch{gap:7px}
+  .hiveLead{grid-template-columns:1fr;gap:0}
+  .hiveLead>div{display:none}
+  .hiveLead strong{color:var(--sand)}
+  #hiveStatus{font-size:12px}
+}
+@media(max-width:410px){
+  #hiveOpen:before,.hiveOptions svg{display:none}
+  .hiveLaunch .action{font-size:14px;letter-spacing:.04em}
+}
+@media(max-height:480px) and (min-width:591px){
+  #panel.hiveScreen{padding:9px 16px;max-height:98dvh}
+  .hiveBrief{gap:6px}
+  #panel.hiveScreen h2{font-size:20px;margin-bottom:7px}
+  .hiveLead{grid-template-columns:16% 1fr}
+  .hiveLead svg{height:43px}
+  .hiveLead strong{font-size:16px}
+  .hivePaths article{padding:7px 10px;gap:4px 9px}
+  .hivePaths article div{display:flex;gap:10px}
+  #panel .hiveBrief p,#hiveStatus{font-size:12px}
+}

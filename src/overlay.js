@@ -1,3 +1,4 @@
+import {drawHiveSight,forkedHive,hiveCue} from './hive-cues.js'
 import {formationRole,threat,breakTarget,formationMap} from './formation-cues.js'
 import {factions} from '../shared/factions.js'
 import {stationNames} from '../shared/camp.js'
@@ -17,6 +18,7 @@ import {firstShotRange} from '../shared/pass.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
 import {expeditionColors,expeditionMarkers,nearbyExpedition} from '../shared/expedition.js'
 const PI=Math.PI,TAU=PI*2
+const coarse=globalThis.matchMedia?.('(pointer:coarse)')?.matches
 const v=new T.Vector3()
 const ink='#09121e',amber='#ffd686',aqua='#72fbea',white='#fff9ed',violet='#eab7ff'
 const impactSpan=.13,cutWindow=.48
@@ -499,6 +501,8 @@ export class Overlay{
       const field=hasFieldSight(g)&&state.phase==='play'&&!state.wait&&!state.paused&&!opt.map
       if(p.reload){
         arc(c,0,0,22,-PI/2,-PI/2+TAU*(1-p.reload/(p.reloadSpan||loadTime(p))));c.lineWidth=2;c.strokeStyle=amber;c.stroke()
+      }else if(field&&forkedHive(g,p)){
+        drawHiveSight(c,hiveCue(p,state,map,coarse),p,project,x,y,ads,opt,this.warning,small)
       }else if(field){
         drawFieldSight(c,g,p,state,map,cam,project,x,y,ads,opt,this.warning,small)
       }else if(charge>0){

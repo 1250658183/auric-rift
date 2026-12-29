@@ -63,6 +63,7 @@ class Game{
     if(reload&&ticket&&ticket.code&&(!this.invite||ticket.code===this.invite)&&ticket.token){
       this.token=ticket.token;this.code=ticket.code;this.menu.loading()
     }else if(this.invite)this.menu.join(this.invite)
+    else if(new URLSearchParams(location.search).get('trial')==='hive')this.menu.hiveTrial()
     else this.menu.art('title')
     watchVersion(this)
     if(this.menu.mode==='join')this.showJoinVersion?.()
@@ -207,13 +208,13 @@ class Game{
       setTimeout(()=>this.connect(),Math.min(4200,550*1.45**this.retries++))
     }
   }
-  enter(type,solo=false,code){
+  enter(type,solo=false,code,hiveTrial=false){
     if(this.busy||!this.online)return
     this.preload()
     this.busy=true;this.menu.connection()
     if(solo){this.controls.lock();this.menu.loading()}
     const {hero,name}=this.opts
-    this.send({type,code,solo,hero,name,tier:this.opts.tier,loadout:this.opts.loadout,tuning:this.opts.tuning,tree:this.opts.tree,version:PROTOCOL})
+    this.send({type,code,solo,hiveTrial:hiveTrial||undefined,hero,name,tier:this.opts.tier,loadout:this.opts.loadout,tuning:this.opts.tuning,tree:this.opts.tree,version:PROTOCOL})
   }
   clearURL(){
     this.invite=''

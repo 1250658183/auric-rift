@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>蜂巢试映 · 鎏沙裂境</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--paper:#fff4df;--sand:#ffd290;--blue:#87ecdc;--muted:#adc3ca;--ink:#0c1924;--line:#d6bc8c44;--serif:"Songti SC",STSong,"Noto Serif SC",SimSun,serif;font:16px/1.65 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:#09121c;color:var(--paper)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;background:radial-gradient(ellipse at 83% 30%,#26495665,transparent 60%),radial-gradient(ellipse at 12% 85%,#613c2533,transparent 50%),linear-gradient(135deg,#121f2c,#08111b 80%);background-attachment:fixed}
+[hidden]{display:none!important}
+body,header,.row,.brand,.center,.options,.actions{display:flex;align-items:center}
+body{flex-direction:column;padding:0 clamp(16px,4.4vw,100px)}
+header,main{width:100%;max-width:1500px}
+header{justify-content:space-between;min-height:76px;border-bottom:1px solid var(--line);gap:12px}
+main{margin:auto;padding:clamp(20px,3.7vh,60px) 0}
+.brand{gap:14px;font:900 23px var(--serif);letter-spacing:.12em}
+.brand svg{height:40px;width:40px;color:var(--sand)}
+small,.tag,.stamp{font:600 12px/1.6 ui-monospace,"PingFang SC",monospace;letter-spacing:.12em}
+small{display:block;color:var(--muted);font-size:10px}
+.tag{color:var(--blue);display:flex;gap:10px;align-items:center}
+.tag:before{content:"";width:7px;height:7px;transform:rotate(45deg);background:currentColor;box-shadow:0 0 12px #93efdf66}
+.stamp{color:var(--sand)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--serif);font-weight:900;line-height:1.3}
+h1{font-size:clamp(30px,3vw,50px);letter-spacing:.05em}
+h2{font-size:clamp(22px,2vw,32px)}
+p,.muted{color:var(--muted);font-size:14px}
+button,input,textarea{background:none;border:none;color:inherit;font:inherit}
+button,.option{border:1px solid var(--line);cursor:pointer;transition:background .15s,border-color .15s,color .15s;padding:9px 18px;min-height:42px;background:#122331b3}
+button:hover:enabled,.option:has(input:enabled):hover{border-color:var(--sand);background-color:#29414e}
+button:disabled,fieldset:disabled{opacity:.5;cursor:default}
+button:focus-visible,.option:has(:focus-visible),input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+button.primary{background:linear-gradient(110deg,#ffe6ae,#e9ab64);color:#25180e;font-weight:750;border-color:#ffda92;min-height:49px;letter-spacing:.08em;padding-inline:26px}
+button.primary:hover:enabled{background:#fff1c2}
+button.quiet{background:transparent;border-color:transparent;color:var(--muted);padding-inline:10px}
+button.quiet:hover{color:var(--sand)}
+.actions,.row{gap:16px;flex-wrap:wrap}
+.row{justify-content:space-between;margin-bottom:18px}
+.actions{margin-top:20px}
+.intro{max-width:1240px;margin:auto;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4%}
+.intro h1{margin:20px 0;font-size:clamp(55px,6.8vw,108px);line-height:1.12;letter-spacing:.04em;transform:skew(-5deg);background:linear-gradient(#fff9ed 24%,#f1c384);background-clip:text;color:transparent}
+.intro .lead{color:var(--paper);font-size:clamp(17px,1.36vw,23px);letter-spacing:.06em}
+.intro ol{padding:15px 0;margin:28px 0;border-block:1px solid var(--line);counter-reset:item;list-style:none;color:var(--muted)}
+.intro li{padding:4px 0;display:flex;gap:20px}
+.intro li:before{counter-increment:item;content:counter(item,decimal-leading-zero);font:14px/1.95 monospace;color:var(--sand)}
+.intro .primary{padding:14px 42px;font-size:18px}
+.intro .note{max-width:510px;margin-top:17px}
+.art{width:100%;max-height:70vh;filter:drop-shadow(0 12px 30px #010a0d80)}
+.gallery{max-width:min(1500px,calc((100svh - 265px)*3.56));min-width:min(720px,100%);margin:auto}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.frame{position:relative;padding:0;background:#000;aspect-ratio:16/9;overflow:hidden}
+.frame b{position:absolute;left:10px;top:10px;padding:0 10px;background:#07131ce0;color:var(--paper);font-size:15px}
+.frame[aria-pressed=true]{outline:2px solid var(--sand);outline-offset:2px}
+.frame[aria-pressed=true] b{background:var(--sand);color:var(--ink)}
+video{display:block;width:100%;aspect-ratio:16/9;background:#05090e;object-fit:contain}
+.blind video{pointer-events:none}
+.blind [inert] video{visibility:hidden}
+.trial{display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,25%);gap:clamp(18px,2.4vw,42px);align-items:center}
+.screen{position:relative;overflow:hidden;background:#030912;border:1px solid var(--line);box-shadow:0 16px 38px #03091073}
+.mask{position:absolute;inset:0;background:radial-gradient(ellipse,#17303b,#08121b 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.mask button:disabled{opacity:1}
+progress{display:block;width:170px;height:5px;margin-top:8px;accent-color:var(--sand);border:none;background:#384757}
+progress::-webkit-progress-bar{background:#384757}
+progress::-webkit-progress-value{background:var(--sand)}
+.hint{margin-top:12px}
+fieldset{border:none;padding:0;margin:0 0 15px;min-width:0}
+legend{font-size:15px;color:var(--paper);font-weight:650;padding:0;margin:0 0 7px}
+.options{gap:6px}
+.option{display:flex;align-items:center;justify-content:center;position:relative;min-height:39px;flex:1;padding:6px 2px;font-size:14px;color:#d5e1e5;text-align:center}
+.option:has(:checked),button[aria-pressed=true]:not(.frame){background:#543e28;border-color:var(--sand);color:var(--sand)}
+.option:has(:disabled){cursor:default}
+.option input{position:absolute;opacity:0;width:1px;height:1px}
+.picks{display:grid;grid-template-columns:1fr 1fr}
+.picks label:last-child{grid-column:1/-1}
+input[type=text],textarea{display:block;width:100%;padding:11px;background:#07131c;border:1px solid #9ab6bd66;font-size:14px;resize:vertical}
+form .primary{width:100%;margin-top:14px}
+::placeholder{color:#8ba0ab}
+.narrow{max-width:740px;margin:auto}
+.narrow p{margin:18px 0}
+.warn{color:#ffae90;line-height:1.7}
+.result{max-width:1060px;margin:auto}
+details{border-top:1px solid var(--line);padding:13px 0}
+summary{cursor:pointer;font-weight:600;color:var(--sand)}
+details p{margin:10px 0}
+table{width:100%;border-collapse:collapse;margin:16px auto;font-size:14px;font-variant-numeric:tabular-nums;text-align:center}
+th,td{padding:8px 4px;border-bottom:1px solid #708b9d3b}
+th{font-size:13px;color:var(--muted);background:#142735}
+td.good{color:var(--blue);background:#1c4e4a55}
+td.bad{color:#ffc480;background:#53382585}
+td.zero{color:#8196a9}
+.films{display:grid;grid-template-columns:minmax(0,1fr) minmax(226px,22%);gap:24px}
+.films button{width:100%;margin-bottom:8px;text-align:left}
+.films .stamp{display:inline-block;min-width:27px}
+.cues{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
+.cues button{padding:7px 3px;font-size:14px;text-align:center}
+@media(max-width:900px){
+  .trial,.films{grid-template-columns:1fr}
+  .trial form{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px}
+  .trial fieldset{margin:0}
+  .trial fieldset:first-child{grid-row:span 2}
+  .trial form .primary{margin:0}
+  .films aside{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .films button{margin:0;font-size:13px}
+  .films aside p{grid-column:1/-1}
+  .intro{grid-template-columns:1fr .8fr}
+  .intro li{font-size:14px;gap:10px}
+}
+@media(max-width:680px){
+  header{min-height:65px}
+  .brand{font-size:18px;gap:8px}
+  .brand svg{height:32px;width:32px}
+  .brand small{font-size:8px}
+  .stamp,.tag,button.quiet{font-size:11px}
+  .intro,.grid,.trial form{grid-template-columns:1fr}
+  .intro{display:block}
+  .intro h1{font-size:52px}
+  .art{position:absolute;width:44vw;top:68px;right:0;opacity:.18;pointer-events:none}
+  .row,.actions{gap:11px}
+  .row{margin-bottom:13px}
+  .trial form{display:block}
+  .trial fieldset,.trial input[type=text]{margin-bottom:12px}
+  .cues button,.films aside button{padding:6px 3px;font-size:12px}
+  th,td{padding:6px 1px;font-size:11px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="12" stroke-dasharray="1.4 2.79"/></g><path fill="currentColor" d="M24 0 29 19 48 24 29 29 24 48 19 29 0 24 19 19Z"/><path fill="#10212d" d="M24 15 28 24 24 33 20 24Z"/></svg>
+    <div>鎏沙裂境<small>A U R I C &nbsp; R I F T</small></div>
+  </div>
+  <div id="status"></div>
+</header>
+<main id="app"></main>
+<template id="welcome">
+  <div class="intro">
+    <div>
+      <div class="tag">第一人称战斗 · 匿名盲测</div>
+      <h1>蜂巢试映</h1>
+      <p class="lead">第一眼喜欢哪一版？交火时看清了什么？</p>
+      <ol>
+        <li>戴上耳机，独自完成。建议使用电脑全屏观看。</li>
+        <li>先比较两张画面，再看四组共 20 个短片。</li>
+        <li>每段只播一次。提交全部判断后才能查看答案。</li>
+      </ol>
+      <div class="actions">
+        <button class="primary" id="start">开始匿名盲测 &nbsp; →</button>
+        <span class="muted">约 5 分钟</span>
+      </div>
+      <p class="note">本轮计划邀请 12 人，每人单独打开一次。结果保存在本页，结束后请下载匿名记录。全程离线，刷新会清空本次进度。</p>
+    </div>
+    <svg class="art" viewBox="0 0 560 560" aria-hidden="true">
+      <defs>
+        <radialGradient id="aura"><stop stop-color="#70dec2" stop-opacity=".28"/><stop offset="1" stop-color="#70dec2" stop-opacity="0"/></radialGradient>
+        <linearGradient id="shell" x2="1" y2="1"><stop stop-color="#fff0b3"/><stop offset=".42" stop-color="#df9c53"/><stop offset=".62" stop-color="#a65a36"/><stop offset="1" stop-color="#ffe692"/></linearGradient>
+        <linearGradient id="glass" x2="0" y2="1"><stop stop-color="#98f6e2"/><stop offset="1" stop-color="#284f53"/></linearGradient>
+        <g id="ray"><path d="M280 9 285 35 280 61 275 35Z" fill="url(#shell)"/><path d="M280 66V111" stroke="#e1b979"/></g>
+        <g id="wing" stroke="#edc986" stroke-linejoin="round">
+          <path d="M261 280 180 131 90 124 94 187 172 239Z" fill="#142f3c" stroke-width="2"/>
+          <path d="M261 280 181 160 90 124 172 239Z" fill="url(#glass)" fill-opacity=".4"/>
+          <path d="M261 280 181 160 180 131M181 160 94 187M172 239 181 160" fill="none"/>
+          <path d="M254 290 161 262 115 291 130 316 177 320Z" fill="url(#glass)" fill-opacity=".32"/>
+          <path d="M115 291 202 286 254 290 177 320 202 286 161 262" fill="none"/>
+          <path d="M257 263 183 126 90 119 184 149Z" fill="url(#shell)" stroke="none"/>
+          <path d="M249 307 198 346 175 395 201 368Z" fill="url(#shell)" stroke="none"/>
+          <path d="M254 225 218 165 212 129 236 171Z" fill="url(#shell)" stroke="none"/>
+        </g>
+      </defs>
+      <circle cx="280" cy="280" r="262" fill="url(#aura)"/>
+      <g stroke="#cbab6b" fill="none" opacity=".58">
+        <circle cx="280" cy="280" r="237" stroke-dasharray="1.5 7.8" stroke-width="7"/>
+        <circle cx="280" cy="280" r="247"/>
+        <circle cx="280" cy="280" r="206" stroke-dasharray="156 15.6 21 23"/>
+        <path d="M280 47 481.8 163.5V396.5L280 513 78.2 396.5V163.5Z"/>
+        <path d="M280 92 443 186V374L280 468 117 374V186Z" opacity=".58"/>
+      </g>
+      <use href="#ray"/><use href="#ray" transform="rotate(60 280 280)"/><use href="#ray" transform="rotate(120 280 280)"/>
+      <use href="#ray" transform="rotate(180 280 280)"/><use href="#ray" transform="rotate(240 280 280)"/><use href="#ray" transform="rotate(300 280 280)"/>
+      <use href="#wing"/><use href="#wing" transform="translate(560) scale(-1 1)"/>
+      <path d="M280 171 315 211 326 287 307 370 280 439 253 370 234 287 245 211Z" fill="#0d1b22" stroke="#f2c171" stroke-width="2"/>
+      <path d="M280 171 315 211 280 197 245 211ZM235 289 280 310 325 289 320 311 280 332 240 311ZM246 332 280 350 314 332 308 356 280 371 252 356ZM260 384 280 394 300 384 280 439Z" fill="url(#shell)"/>
+      <path d="M280 203 320 226 320 272 280 295 240 272 240 226Z" stroke="url(#shell)" fill="#2b4449" stroke-width="5"/>
+      <path d="M280 209 292 238 314 249 292 260 280 289 268 260 246 249 268 238Z" fill="url(#glass)"/>
+      <path d="M280 218 287 249 280 280 273 249Z" fill="#ffe9aa"/>
+    </svg>
+  </div>
+</template>
+<script>
+'use strict'
+const variants = {
+  A:'原版',
+  B:'近景模型精修',
+  C:'动作与声音调整',
+  D:'模型与反馈合并'
+}
+const scenes = ['未命中','普通寄针','弱点未破招','破招','归巢']
+const warningFrames = [0,36,36,19,0]
+const occlusion = ['被遮挡','没被遮挡','无法判断']
+const warning = ['看到了','没看到','无法判断']
+const seconds = 1.6, fps = 30
+const ids = Object.keys(variants)
+const total = ids.length * scenes.length
+const app = document.querySelector('#app')
+const statusBar = document.querySelector('#status')
+const $ = selector => document.querySelector(selector)
+const serial = i => String(i+1).padStart(2,'0')
+
+function order(items){
+  const values = [...items]
+  for(let i=values.length-1; i>0; i--){
+    const j = Math.floor(Math.random()*(i+1))
+    ;[values[i],values[j]] = [values[j],values[i]]
+  }
+  return values
+}
+
+const session = {
+  schema:'auric-rift.art-blind.v1',
+  id:[...crypto.getRandomValues(new Uint8Array(8))].map(n=>n.toString(16).padStart(2,'0')).join(''),
+  // At 0.25 s C matches A and D matches B. Isolate the model change here.
+  firstOrder:order(['A','B']),
+  groups:order(ids).map(version=>({version,segments:order(scenes.keys())})),
+  trials:[]
+}
+const queue = session.groups.flatMap(({version,segments},i)=>
+  segments.map(segment=>({group:i+1,version,segment})))
+let active = false, finished = false
+window.addEventListener('beforeunload',event=>{
+  if(active){ event.preventDefault(); event.returnValue='' }
+})
+
+function show(html,label){
+  app.querySelectorAll('video').forEach(video=>video.pause())
+  app.innerHTML = html
+  statusBar.innerHTML = `<span class="stamp">${label}</span>`
+  window.scrollTo(0,0)
+}
+function problem(message,retry){
+  show(`<div class="narrow"><h1>暂时无法播放</h1><p class="warn">${message}</p>
+    <p>请确认本页和完整的 MP4 文件位于同一目录，并用支持 H.264 的浏览器打开。已提交的判断仍在本页。</p>
+    <button class="primary" id="retry">重试此步</button></div>`,'播放检查')
+  $('#retry').onclick=retry
+}
+
+// Resolve only after the seek is complete. The opaque mask stays up until
+// every preview is available, or the participant explicitly starts a trial.
+function prepare(video,version,start){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(fail,15000)
+    function clean(){
+      clearTimeout(timer)
+      video.onloadedmetadata=video.onseeked=video.oncanplay=video.onerror=null
+    }
+    function fail(){
+      clean()
+      reject(new Error('视频缺失、时长不符或浏览器无法解码。'))
+    }
+    function check(){
+      if(video.readyState>=2 && !video.seeking && Math.abs(video.currentTime-start)<.04){
+        clean()
+        resolve()
+      }
+    }
+    video.onerror=fail
+    video.onloadedmetadata=()=>{
+      if(!Number.isFinite(video.duration) || video.duration<seconds*scenes.length-.05)return fail()
+      video.currentTime=start
+      check()
+    }
+    video.onseeked=video.oncanplay=check
+    video.src=version+'.mp4'
+  })
+}
+
+async function firstLook(){
+  active=true
+  show(`<section class="gallery blind">
+    <div class="row"><h1>第一眼，你更喜欢哪张？</h1><p>同一时刻 · 单选</p></div>
+    <div class="grid" inert>${session.firstOrder.map((_,i)=>`
+      <button class="frame" aria-pressed="false" aria-label="画面 ${i+1}">
+        <video muted playsinline preload="auto"></video><b>${serial(i)}</b>
+      </button>`).join('')}</div>
+    <div class="row actions">
+      <button id="neutral" aria-pressed="false" disabled>看不出差别 / 没有偏好</button>
+      <p id="prompt" aria-live="polite">正在准备画面…</p>
+      <button class="primary" disabled id="confirm">确认偏好 &nbsp; →</button>
+    </div></section>`,'第一步 / 首眼偏好')
+  const grid=$('.grid')
+  try{
+    await Promise.all([...grid.querySelectorAll('video')].map((v,i)=>prepare(v,session.firstOrder[i],.25)))
+  }catch(error){ return problem(error.message,firstLook) }
+  grid.removeAttribute('inert')
+  $('#prompt').textContent='点击喜欢的一张，或选择没有偏好。确认后无法返回。'
+  $('#neutral').disabled=false
+  let chosen
+  const cards=[...grid.querySelectorAll('button'),$('#neutral')]
+  cards.forEach((card,i)=>{
+    card.onclick=()=>{
+      chosen=i<session.firstOrder.length?i:null
+      cards.forEach((b,j)=>b.setAttribute('aria-pressed',j===i))
+      $('#confirm').disabled=false
+    }
+  })
+  $('#confirm').onclick=()=>{
+    session.firstChoice={position:chosen===null?null:chosen+1,version:session.firstOrder[chosen]??null,timeSeconds:.25}
+    trial()
+  }
+}
+
+function options(name,title,labels){
+  return `<fieldset disabled><legend>${title}</legend>
+    <div class="options ${name==='guess'?'picks':''}">${labels.map((text,i)=>`
+      <label class="option"><input type="radio" required name="${name}" value="${i}">${text}</label>`).join('')}
+    </div></fieldset>`
+}
+
+async function trial(restarts=0){
+  const index=session.trials.length
+  const {group,version,segment}=queue[index]
+  const start=seconds*segment, end=seconds*(segment+1)
+  show(`<section class="blind"><div class="row">
+    <h1>第 ${group} 组 · 第 ${index%5+1} 段</h1>
+    <div><span class="stamp">已完成 ${index} / ${total}</span><progress value="${index}" max="${total}"></progress></div>
+    </div>
+    <div class="trial">
+      <div>
+        <div class="screen">
+          <video playsinline preload="auto" disablePictureInPicture></video>
+          <div class="mask" aria-live="polite">
+            <button class="primary" id="play" disabled>准备中…</button>
+            <p id="help">每段 1.6 秒，播完再作答。</p>
+          </div>
+        </div>
+        <p class="hint">请根据实际看到和听到的内容判断。没看清时，选最可能的一项。</p>
+      </div>
+      <form autocomplete="off">
+        ${options('guess','发生了什么？',scenes)}
+        ${options('blocked','敌人的弱点被遮挡了吗？',occlusion)}
+        ${options('warning','看到地面的攻击预警了吗？',warning)}
+        <input type="text" name="note" disabled maxlength="160" aria-label="本段反例" placeholder="反例或疑点（选填）">
+        <button type="submit" class="primary" id="next" disabled>${index+1===total?'提交本段判断':'确认，下一段'} &nbsp; →</button>
+      </form>
+    </div></section>`,'第二步 / 交火辨识')
+  const v=$('video'),play=$('#play'),mask=$('.mask'),form=$('form')
+  try{ await prepare(v,version,start) }
+  catch(error){ return problem(error.message,()=>trial(restarts)) }
+  play.textContent='▶  播放本段'
+  play.disabled=false
+  let completed=false, timer=0, watchdog=0, callback=0
+  function stop(){
+    clearTimeout(timer)
+    clearTimeout(watchdog)
+    if(callback)v.cancelVideoFrameCallback(callback)
+    document.removeEventListener('visibilitychange',interrupted)
+    v.onended=v.onerror=null
+    mask.hidden=false
+    v.pause()
+    v.muted=true
+  }
+  function interrupted(){
+    if(!document.hidden)return
+    stop()
+    problem('播放期间页面被切到后台，请重新播放本段。',()=>trial(restarts+1))
+  }
+  function finish(){
+    if(completed)return
+    completed=true
+    stop()
+    mask.innerHTML='<h2>本段播放完毕</h2><p>请提交你的判断</p>'
+    form.querySelectorAll('fieldset,input[type=text]').forEach(el=>el.disabled=false)
+  }
+  function failed(){
+    if(completed || !v.isConnected)return
+    stop()
+    problem('播放中断，本段的判断尚未提交。',()=>trial(restarts+1))
+  }
+  // Stop when the last encoded frame reaches the display, before a frame
+  // from the next action can become a visual or audible hint.
+  function frame(_,meta){
+    if(meta.mediaTime >= end-1/fps-.001)finish()
+    else callback=v.requestVideoFrameCallback(frame)
+  }
+  function checkEnd(){
+    const remaining=end-v.currentTime
+    if(remaining <= .023)finish()
+    else timer=setTimeout(checkEnd,Math.max(4,remaining*1000-40))
+  }
+  play.onclick=async()=>{
+    play.disabled=true
+    v.onerror=failed
+    v.onended=finish
+    document.addEventListener('visibilitychange',interrupted)
+    watchdog=setTimeout(failed,12000)
+    try{ await v.play() }catch{ return failed() }
+    if(!v.isConnected || completed)return
+    mask.hidden=true
+    if(v.requestVideoFrameCallback)callback=v.requestVideoFrameCallback(frame)
+    checkEnd()
+  }
+  form.onchange=()=>{ $('#next').disabled=!completed || !form.checkValidity() }
+  form.onsubmit=event=>{
+    event.preventDefault()
+    if(!completed || !form.checkValidity())return
+    const data=new FormData(form)
+    session.trials.push({
+      group,version,segment:segment+1,truth:scenes[segment],answer:scenes[data.get('guess')],
+      weakPoint:occlusion[data.get('blocked')],groundWarning:warning[data.get('warning')],
+      warningFrames:warningFrames[segment],note:data.get('note').trim(),restarts
+    })
+    if(session.trials.length===total)reflection()
+    else trial()
+  }
+}
+
+function reflection(){
+  show(`<section class="narrow">
+    <div class="tag">已完成 20 段判断</div>
+    <h1>哪一刻让你犹豫了？</h1>
+    <p>可以写下一个反例，或说说哪组画面、动作、声音让你误读了战况。请勿填写姓名、联系方式等个人信息。</p>
+    <textarea maxlength="1200" rows="6" aria-label="反例与反馈" placeholder="补充反馈（选填）"></textarea>
+    <div class="actions"><button id="finish" class="primary">完成盲测并查看答案 &nbsp; →</button></div>
+    <p>提交后无法修改。下一页可以下载本次匿名记录。</p>
+    </section>`,'第三步 / 反例')
+  $('#finish').onclick=()=>{
+    session.feedback=$('textarea').value.trim()
+    session.variants=variants
+    session.matrixLabels=scenes
+    session.summaries=ids.map(summarize)
+    finished=true
+    active=false
+    results()
+  }
+}
+
+// Rows are actual events, columns are choices. An uncertain warning report
+// stays visible separately and counts as a failed detection in the headline.
+function summarize(version){
+  const list=session.trials.filter(t=>t.version===version)
+  const matrix=scenes.map(()=>scenes.map(()=>0))
+  for(const t of list)matrix[scenes.indexOf(t.truth)][scenes.indexOf(t.answer)]++
+  const signals=list.filter(t=>t.warningFrames>0)
+  const missed=signals.filter(t=>t.groundWarning===warning[1]).length
+  const uncertain=signals.filter(t=>t.groundWarning===warning[2]).length
+  return {
+    version, matrix,
+    correct:list.filter(t=>t.answer===t.truth).length, total:list.length,
+    weakPointBlocked:list.filter(t=>t.weakPoint===occlusion[0]).length,
+    weakPointUnclear:list.filter(t=>t.weakPoint===occlusion[2]).length,
+    warningCount:signals.length, warningMissed:missed, warningUnclear:uncertain,
+    warningUndetected:missed+uncertain,
+    warningFalsePositive:list.filter(t=>!t.warningFrames && t.groundWarning===warning[0]).length
+  }
+}
+
+function download(){
+  const link=document.createElement('a')
+  const blob=new Blob([JSON.stringify(session,null,2)],{type:'application/json'})
+  link.href=URL.createObjectURL(blob)
+  link.download='auric-blind-'+session.id+'.json'
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+}
+
+function details(summary){
+  const {version,matrix,correct,total,weakPointBlocked,weakPointUnclear,warningCount,warningMissed,warningUnclear,warningUndetected,warningFalsePositive}=summary
+  return `<details>
+    <summary>${version} · ${variants[version]}　${correct} / ${total} 项正确</summary>
+    <p>弱点被遮挡 ${weakPointBlocked} 次，无法判断 ${weakPointUnclear} 次。${warningCount} 次预警中未识别 ${warningUndetected} 次（没看到 ${warningMissed} 次，无法判断 ${warningUnclear} 次），另有误报 ${warningFalsePositive} 次。</p>
+    <table aria-label="版本 ${version} 混淆矩阵">
+      <thead><tr><th>实际 ↓<br>选择 →</th>${scenes.map(s=>`<th>${s}</th>`).join('')}</tr></thead>
+      <tbody>${matrix.map((row,i)=>`<tr><th>${scenes[i]}</th>
+        ${row.map((n,j)=>`<td class="${n?(i===j?'good':'bad'):'zero'}">${n}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table>
+  </details>`
+}
+function results(){
+  const score=session.summaries.reduce((n,s)=>n+s.correct,0)
+  const choice=session.firstChoice.version
+  const preference=choice?'首选 '+choice+' · '+variants[choice]:'首眼没有明确偏好'
+  show(`<section class="result">
+    <div class="row">
+      <div><div class="tag">本次判断 · ${score} / ${total} 正确</div><h1>${preference}</h1></div>
+      <button class="primary" id="download">下载匿名记录 .json　↓</button>
+    </div>
+    <p>首眼画面依次为 ${session.firstOrder.join('、')}。短片组序为 ${session.groups.map(g=>g.version).join('、')}。</p>
+    <p>展开各版可看混淆矩阵。地面预警出现在普通寄针、弱点未破招和破招片段。</p>
+    <div style="margin-top:20px">${session.summaries.map(details).join('')}</div>
+    <details>
+      <summary>逐段回看判断与正确答案</summary>
+      <table><thead><tr><th>顺序</th><th>实际</th><th>选择</th><th>弱点</th><th>预警</th></tr></thead>
+        <tbody>${session.trials.map((t,i)=>`<tr><td>${serial(i)} · ${t.version}</td><td>${t.truth}</td>
+          <td class="${t.truth===t.answer?'good':'bad'}">${t.answer}</td><td>${t.weakPoint}</td><td>${t.groundWarning}</td></tr>`).join('')}</tbody>
+      </table>
+    </details>
+    <div class="actions">
+      <button id="director">查看导演版对照 &nbsp; →</button>
+      <p>匿名编号 ${session.id}。本页不会上传数据，关闭前请保存记录。</p>
+    </div>
+  </section>`,'已完成 / 20 段')
+  $('#download').onclick=download
+  $('#director').onclick=director
+}
+
+function director(){
+  if(active)return
+  const editions={...variants,'D-muted':'合并版 · 静音','D-hud':'合并版 · 伤害数字'}
+  const codes=Object.keys(editions)
+  show(`<section>
+    <div class="row"><h1>导演放映室</h1>${finished?'<button id="back">← 返回我的结果</button>':'<p>本页公开答案。看过样片后请勿参加本轮盲测。</p>'}</div>
+    <div class="films">
+      <div>
+        <video controls playsinline preload="auto" aria-label="导演版对照样片"></video>
+        <div class="cues">${scenes.map((text,i)=>`<button><small>${(i*seconds).toFixed(1)} s</small>${text}</button>`).join('')}</div>
+        <p class="hint" role="status" id="filmState"></p>
+      </div>
+      <aside>
+        ${codes.map(code=>`<button aria-pressed="false"><span class="stamp">${code[0]}</span>${editions[code]}</button>`).join('')}
+        <p>切换版本保留当前时间。点击片段可从该段开始播放。每段 1.6 秒，共 8 秒。</p>
+      </aside>
+    </div>
+  </section>`,'导演版 / 六支样片')
+  if(finished)$('#back').onclick=results
+  const v=$('video'),state=$('#filmState')
+  const buttons=[...app.querySelectorAll('aside button')]
+  function play(){
+    v.play().catch(e=>{
+      if(e.name==='NotAllowedError')state.textContent='请点视频的播放键开始观看。'
+    })
+  }
+  function select(i){
+    const code=codes[i]
+    const at=v.ended?0:v.currentTime
+    const resume=!v.paused
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
+    state.classList.remove('warn')
+    state.textContent=code+'.mp4　·　'+editions[code]
+    v.onloadedmetadata=()=>{ v.currentTime=at }
+    v.onerror=()=>{
+      state.classList.add('warn')
+      state.textContent='无法读取 '+code+'.mp4，请确认文件完整且位于本页同一目录。'
+    }
+    v.src=code+'.mp4'
+    if(resume)play()
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>select(i))
+  app.querySelectorAll('.cues button').forEach((b,i)=>b.onclick=()=>{
+    v.currentTime=seconds*i
+    play()
+  })
+  select(0)
+}
+
+if(location.hash==='#director')director()
+else {
+  app.append($('#welcome').content.cloneNode(true))
+  statusBar.innerHTML='<button class="quiet" id="director">导演放映室 · 含答案 ↗</button>'
+  $('#director').onclick=director
+  $('#start').onclick=firstLook
+}
+</script>
+</body>
+</html>

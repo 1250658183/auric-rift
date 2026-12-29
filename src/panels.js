@@ -8,6 +8,7 @@ export {expeditionEndings}
 import {storyArchive} from './chronicle.js'
 export {dispatch,cleanArchive,ballot,tally,epilogue} from './chronicle.js'
 export {hud} from './hud.js'
+export {hiveTrial,hiveConnection,mountHive,hiveChoice} from './hive-trial.js'
 export {armory,spoils,peddler,smithy,talents,refreshQuartermaster} from './quartermaster.js'
 const action=(id,label,light=true)=>'<button id="'+id+'" class="action '+(light?'warm':'')+'">'+label+'</button>'
 const qualityNames={auto:'自适应',ultra:'极致',high:'高清',low:'流畅'}

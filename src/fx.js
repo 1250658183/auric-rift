@@ -300,7 +300,8 @@ export class Effects{
     }
   }
   event(e,id){
-    if(e.type==='hit')this.hit(e)
+    if(e.type==='hive')this.fields.hive.event(e,id)
+    else if(e.type==='hit')this.hit(e)
     else if(e.type==='shot'){
       const g=guns[e.weapon??e.gun]
       if(g&&e.to&&!e.projectile){
@@ -928,6 +929,7 @@ export class Effects{
       }
     }
     for(let i=count;i<this.marks.length;i++)this.marks[i].visible=false
+    this.fields.hive.draw(state,p,cam,dt,t,high,map)
     for(const d of state.traces||[]){
       if(dist(d,p)>76)continue
       if(!finitePoint(d)||!guns[d.gun])continue

@@ -69,8 +69,9 @@ export class Run{
     this.guardianDrop=null;this.guardianRewarded=false;this.finalLootUntil=0
   }
   player(p){
+    delete p.hive
     resetTrades(p)
-    Object.assign(p,{hp:0,sh:0,rank:0,gun:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
+    Object.assign(p,{hp:0,sh:0,rank:0,gun:this.hiveTrial?0:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
       casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
       runes:0,blueprints:[],etch:null,rerolls:2,offerRev:0,bursts:0,arcHits:0,series:0,focusId:0,focusUntil:0})
     initKit(p,p.startingKit)
@@ -80,7 +81,7 @@ export class Run{
   join(name,hero,wanted,tuning,tree){
     const slot=[0,1,2,3].find(i=>!this.players.some(p=>p.slot===i))
     if(slot===undefined||this.solo&&this.players.length)return
-    const p={name,id:this.uid(),slot,hero,online:true,startingKit:validateLoadout(wanted),startingTuning:sanitizeTuning(tuning),startingTree:sanitizeTree(tree)}
+    const p={name,id:this.uid(),slot,hero,online:true,startingKit:validateLoadout(this.hiveTrial?[12,1,2]:wanted),startingTuning:sanitizeTuning(tuning),startingTree:sanitizeTree(tree)}
     this.players.push(p)
     if(!this.host)this.host=p.id
     if(this.phase!=='lobby'){
@@ -520,6 +521,7 @@ export class Run{
   forge(cleared){
     this.phase='forge';this.cleared=cleared;this.left=60
     for(const p of this.players){
+      delete p.hive
       if(!p.hp)this.revive(p)
       cancelTrigger(p);p.reload=0;p.ads=false
       p.stations=campSites(p,this.map)
@@ -532,13 +534,15 @@ export class Run{
     for(const p of this.players)p.ultTarget=p.ultWind=0
     this.projectiles=[];this.weaponEffects=[];this.danger=[];this.signals=[]
   }
-  choose(p,n,v,etch,skip=false){
+  choose(p,n,v,etch,skip=false,hive){
     if(this.phase!=='forge'||p.choice!==null)return
     if(n===-2&&skip===true){
       if(!p.options.length||!p.online||!this.players.includes(p)||!p.hp||this.paused||this.wait)return
       grantCoins(p,skipCoins)
     }else if(n===-1){if(p.options.length)return}
     else if(!p.options.includes(n)||!canDraft(p,n))return
+    if(this.hiveTrial&&this.act===0&&!this.cleared&&this.group===2&&
+      (hive==='wire'||hive==='drill')&&p.online&&p.hp&&!this.wait&&!this.paused&&this.players.includes(p))p.hive=hive
     p.choice=n;p.vote=v===2?2:1
     p.etch=this.validRune(p,etch)
   }
@@ -699,7 +703,7 @@ export class Run{
   snapshot(){
     const compact=this.phase==='lobby',markers=expeditionState(this),mode=markers[0]?.state
     const anomaly=mode==='fog'?.82:mode==='closing'?.42:mode==='armed'?.68:this.zone===0&&markers.length?.24:0
-    return {type:'state',code:this.code,solo:this.solo,host:this.host,phase:this.phase,t:this.t,time:this.time,
+    return {type:'state',code:this.code,solo:this.solo,hiveTrial:this.hiveTrial||undefined,host:this.host,phase:this.phase,t:this.t,time:this.time,
       run:this.run,zone:this.zone,act:this.act,group:this.group,total:this.total,fallen:this.fallen,
       site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
       story:!compact&&this.story?{...this.story,choices:[...this.story.choices]}:undefined,
@@ -719,7 +723,7 @@ export class Run{
 }
 const riderFields=('x y z vx vy vz yaw pitch air wallKick stations flight glide padCD buffer coyote land dash boost dashMode dx dz '+
   'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
-  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun loadout kit ammo rank mods runes choice vote options blueprints etch rerolls offerRev ack '+
+  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive loadout kit ammo rank mods runes choice vote options blueprints etch rerolls offerRev ack '+
   'ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
 function publicPlayer(p,compact){
   const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}

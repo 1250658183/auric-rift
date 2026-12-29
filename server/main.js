@@ -125,6 +125,7 @@ function enter(ws,m){
   if(m.type==='create'){
     if(rooms.size>=24)return fail(ws,'远征队伍已满，请稍后重试')
     r=newRoom(m.solo===true)
+    if(m.hiveTrial===true)r.hiveTrial=true
   }else if(m.type==='join'){
     r=rooms.get(m.code)
     if(!r||r.solo)return fail(ws,'未找到队伍，请确认房间码或让房主重新发链接')
@@ -149,7 +150,7 @@ function receive(ws,m){
   if(['lobby','won','lost'].includes(r.phase)){
     if(m.type==='difficulty'&&leader&&r.phase==='lobby'){r.tier=tierOf(m.tier);r.hard=r.tier>0;r.dirty=true}
     if(m.type==='hero'){p.hero=hero(m.hero);r.dirty=true}
-    if(m.type==='loadout')p.startingKit=validateLoadout(m.loadout)
+    if(m.type==='loadout'&&!r.hiveTrial)p.startingKit=validateLoadout(m.loadout)
     if(m.type==='tree')p.startingTree=sanitizeTree(m.tree)
     if(m.type==='tuning')p.startingTuning=sanitizeTuning(m.id)
     if(m.type==='start'&&leader){
@@ -164,7 +165,7 @@ function receive(ws,m){
       !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null)return
     if(m.type==='reroll')r.reroll(p,m.paid===true)
     else{
-      r.choose(p,m.n,m.route,m.etch,m.skip===true)
+      r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive)
       if(p.choice!==null)r.dirty=true
     }
     return
@@ -220,6 +221,8 @@ wss.on('connection',ws=>{
     const s=ws.s
     if(!s)return
     s.ws=null;s.p.online=false;s.expire=Date.now()+60000;flushCommands(s)
+    // Clear even when all seats are offline and simulation is suspended.
+    if(s.r.hiveTrial&&s.r.weaponEffects)s.r.weaponEffects=s.r.weaponEffects.filter(f=>f.p!==s.p||f.gun!==12)
     elect(s.r)
   })
 })
