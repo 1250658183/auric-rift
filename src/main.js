@@ -11,8 +11,8 @@ import {ArrivalMeter} from './motion.js'
 import {Delivery} from './delivery.js'
 import {Menu} from './menu.js'
 import {Sound} from './sound.js'
-import {focusStation} from '../shared/camp.js'
-import {campMove} from '../shared/camp.js'
+import {sanitizeTree,treeBudget} from '../shared/constellation-tree.js'
+import {focusStation,campMove} from '../shared/camp.js'
 import {refreshQuartermaster} from './quartermaster.js'
 import {$,show,txt,hud,toast,announce} from './hud.js'
 
@@ -23,6 +23,9 @@ function store(key,value,local=true){
 }
 function configuration(){
   const p=read(storageKey)||{}
+  const budget=treeBudget(p.records?.runs),treePage=[0,1,2].includes(p.treePage)?p.treePage:0
+  const trees=[0,1,2].map(i=>sanitizeTree(p.trees?.[i],budget))
+  trees[treePage]=sanitizeTree(p.tree??trees[treePage],budget)
   return {name:typeof p.name==='string'?p.name.slice(0,12):'旅者'+(1000+Math.floor(Math.random()*9000)),hero:[0,1,2].includes(p.hero)?p.hero:0,
     quality:['ultra','low','high','auto'].includes(p.quality)?p.quality:touch?'low':'auto',
     sensitivity:clamp(+p.sensitivity||100,20,220),fov:clamp(+p.fov||74,58,95),shake:clamp(p.shake??.72,0,1),hitstop:p.hitstop!==false,
@@ -33,7 +36,7 @@ function configuration(){
     crosshairDynamic:p.crosshairDynamic!==false,adsTracers:p.adsTracers===true,
     cameraMotion:Number.isFinite(p.cameraMotion)?clamp(p.cameraMotion,0,1):.72,
     vol:clamp(p.vol??.75,0,1),music:clamp(p.music??.32,0,1),mute:!!p.mute,stats:!!p.stats,tier:tierOf(p.tier??p.hard),map:false,
-    loadout:validateLoadout(p.loadout),tuning:localTuning(p.tuning,p.records?.runs),
+    tree:trees[treePage],trees,treePage,loadout:validateLoadout(p.loadout),tuning:localTuning(p.tuning,p.records?.runs),
     archive:Object.keys(expeditionCollectibles).filter(id=>Array.isArray(p.archive)&&p.archive.includes(id)),
     endings:Object.keys(expeditionEndings).filter(id=>Array.isArray(p.endings)&&p.endings.includes(id)),records:{runs:0,wins:0,best:0,kills:0,saves:0,...p.records}}
 }
@@ -209,7 +212,7 @@ class Game{
     this.busy=true;this.menu.connection()
     if(solo){this.controls.lock();this.menu.loading()}
     const {hero,name}=this.opts
-    this.send({type,code,solo,hero,name,tier:this.opts.tier,loadout:this.opts.loadout,tuning:this.opts.tuning,version:PROTOCOL})
+    this.send({type,code,solo,hero,name,tier:this.opts.tier,loadout:this.opts.loadout,tuning:this.opts.tuning,tree:this.opts.tree,version:PROTOCOL})
   }
   clearURL(){
     this.invite=''

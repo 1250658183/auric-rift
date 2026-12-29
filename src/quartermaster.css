@@ -142,7 +142,7 @@
 .qm-buy{min-height:44px;padding:6px 8px;font-size:13px;font-weight:650;background:#152e3d;border:1px solid var(--qm-rim)}
 .qm-stock .qm-buy{grid-column:1/-1;color:var(--qm-ink);background:color-mix(in srgb,var(--qm-ink) 10%,#091521)}
 .qm-stock[data-confirm=true] .qm-buy{background:var(--qm-ink);color:#081a24}
-.qm-bench,.qm-recast,.qm-tuning{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.qm-bench,.qm-recast{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .qm-bench .qm-card{grid-template-rows:auto 1fr 1fr auto auto;align-items:start}
 .qm-bench .qm-card:last-child{grid-template-rows:auto auto auto 1fr auto auto}
 .qm-bond{display:flex;gap:8px;align-items:center;color:var(--qm-ink);font-size:14px}
@@ -152,25 +152,6 @@
 .qm-recast .qm-choice:last-child{--qm-ink:var(--sand)}
 .qm-risk .qm-quiet{flex:1;min-width:170px}
 .qm-risk .qm-buy{border-color:#fe9d7766;color:#ffb392}
-.qm-tuning{grid-template-columns:1.6fr 1fr}
-.qm-tuning .qm-card{padding:16px;font-size:14px}
-.qm-tuning .qm-card .qm-heading{padding-bottom:4px}
-.qm-tree{
-  display:grid;position:relative;isolation:isolate;grid-template-columns:repeat(3,minmax(0,1fr));
-  grid-template-rows:repeat(3,1fr);gap:3px;padding:8px 0;
-  background:radial-gradient(circle at center,#184556aa,transparent 57%),#08172275
-}
-.qm-links{position:absolute;inset:0;z-index:-1;color:#e3c69277}
-.qm-links svg{width:100%;height:100%}
-.qm-node{justify-self:center;gap:4px;align-self:center;flex-direction:column;background:#0e212e;width:100%;max-width:128px;padding:9px 3px;border:var(--border);font-size:14px}
-.qm-node[aria-pressed=true]{border-color:var(--sand);box-shadow:inset 0 0 21px #fac88d30,0 0 18px #fac88d17;--qm-ink:var(--sand)}
-.qm-node small{font-size:11px;color:#d4e3eb}
-.qm-node svg{font-size:19px}
-.qm-node[data-tune="0"]{grid-area:2/2}
-.qm-node[data-tune="1"]{grid-area:1/2}
-.qm-node[data-tune="2"]{grid-area:2/1}
-.qm-node[data-tune="3"]{grid-area:2/3}
-.qm-node[data-tune="4"]{grid-area:3/2}
 @media(prefers-reduced-motion:no-preference){
   .qm-stock-art .qm-emblem{transition:transform .18s}
   .qm-stock:hover .qm-emblem,.qm-stock:focus-within .qm-emblem{transform:translateY(-3px)}
@@ -184,7 +165,7 @@
   .qm-slot small,.qm-slot span{font-size:11px}
 }
 @media(max-width:730px){
-  .qm-sheet,.qm-tuning{grid-template-columns:minmax(0,1fr)}
+  .qm-sheet{grid-template-columns:minmax(0,1fr)}
   .qm-stats-list{display:grid;gap:0 11px;grid-template-columns:repeat(2,minmax(0,1fr))}
   .qm-hero .portrait{width:40px;height:40px}
   .qm-stat-panel{gap:5px}
@@ -216,3 +197,98 @@
 .qm-catalog .qm-weapon .qm-name{font-size:26px}
 @media(max-width:920px){.qm-library{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.qm-catalog{grid-template-columns:minmax(0,1fr)}}
+/* The four paths share a graph grammar. A dim connector marks an unmet
+   prerequisite, filled nodes show spent points and the diamond is a keystone. */
+.qm-constellation [data-branch="0"]{--path:#67e5e9}
+.qm-constellation [data-branch="1"]{--path:#c6abff}
+.qm-constellation [data-branch="2"]{--path:#ffab6c}
+.qm-constellation [data-branch="3"]{--path:#abe68f}
+.qm-point-count{color:var(--sand);letter-spacing:.08em;font-size:15px}
+.qm-star-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,30%);gap:16px}
+.qm-tracks{
+  position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-rows:repeat(4,1fr);
+  padding:10px;border:1px solid var(--qm-rim);
+  background:radial-gradient(circle at 10px 2px,#b1eafe6b .7px,transparent 1.15px) 0 0/79px 51px,
+    radial-gradient(circle at 20px 5px,#eaeaff3b .6px,transparent 1.1px) 0 0/41px 37px,
+    radial-gradient(ellipse at 12% 60%,#415e7236,transparent 52%),#061321
+}
+.qm-tracks:before{
+  content:'';position:absolute;z-index:-1;inset:-60% -30%;transform:rotate(-30deg);
+  background:repeating-radial-gradient(ellipse at center,transparent 0 83px,#9bb6cc18 84px,transparent 85px 90px)
+}
+.qm-track{display:grid;grid-template-columns:72px repeat(4,minmax(0,1fr));align-items:stretch;min-height:91px}
+.qm-track+.qm-track{border-top:1px solid #a3bbce15}
+.qm-path-name{display:flex;gap:6px;flex-direction:column;justify-content:center;align-items:center;color:var(--path)}
+.qm-path-name b{font:800 20px var(--serif);letter-spacing:.06em}
+.qm-path-name small{font:12px ui-monospace,monospace;opacity:.84}
+.qm-workbench .qm-star,.qm-workbench .qm-star[aria-disabled=true]:is(:hover,:active){
+  position:relative;display:flex;flex-direction:column;gap:0;color:#dae4eb;background:transparent;border:0;
+  padding:8px 0;min-width:0;line-height:1;letter-spacing:.04em;cursor:pointer;font-size:13px
+}
+.qm-star .qm-orb{
+  position:relative;display:grid;place-items:center;width:43px;height:43px;border-radius:100%;
+  border:1px solid var(--path);background:#0c2131;color:var(--path);margin:0 0 9px
+}
+.qm-orb svg{width:21px;height:21px}
+.qm-star:last-child .qm-orb:after{
+  content:'';position:absolute;inset:2px;border:1px solid currentColor;transform:rotate(45deg);
+  box-shadow:0 0 8px color-mix(in srgb,var(--path) 20%,transparent)
+}
+.qm-star:not(:nth-child(2)):after{
+  content:'';position:absolute;z-index:-1;width:calc(100% - 44px);top:calc(50% - 11px);right:calc(50% + 22px);border-top:1px dashed #8eaaba75
+}
+.qm-star[aria-pressed=true]:not(:nth-child(2)):after{
+  border-top:2px solid var(--path);filter:drop-shadow(0 0 5px var(--path))
+}
+.qm .qm-star[aria-pressed=true] .qm-orb{
+  background:var(--path);color:#0b2132;
+  box-shadow:0 0 18px color-mix(in srgb,var(--path) 45%,transparent),inset 0 0 0 3px #11182044
+}
+.qm .qm-star[aria-pressed=true] span{color:var(--path);font-weight:750}
+.qm .qm-star[data-locked=true] .qm-orb{color:#8fa4b3;border-color:#67809370;background:#0c1c2a}
+.qm-star[data-locked=true] span{color:#9cabb8}
+.qm .qm-star:is(:hover,:focus-visible) .qm-orb{outline:1px solid var(--path);outline-offset:4px}
+.qm-star-side{display:grid;align-content:start;gap:12px;min-width:0}
+.qm-star-peek{
+  display:grid;gap:13px;padding:17px;color:var(--path);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--path) 12%,#071623),#061625);
+  border-top:2px solid var(--path)
+}
+.qm-track-name{display:block;font-size:13px;margin-bottom:5px}
+.qm-star-symbol svg{width:36px;height:36px}
+.qm-peek-top{display:flex;gap:12px;align-items:center}
+.qm-star-peek .qm-star-hint{color:var(--path);font-weight:600}
+.qm-legacy{border-top:1px solid var(--qm-rim)}
+.qm-legacy summary{color:var(--sand);cursor:pointer;min-height:44px;line-height:44px;font-size:14px}
+.qm-legacy-body{display:grid;gap:10px}
+.qm-disciplines{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;font-size:14px}
+@media(max-width:760px){
+  .qm-star-body{grid-template-columns:minmax(0,1fr);gap:8px}
+  .qm-track{min-height:76px;grid-template-columns:54px repeat(4,minmax(0,1fr))}
+  .qm-star-side{gap:7px}
+  .qm-star-peek{gap:6px;padding:10px}
+  .qm-peek-top .qm-name{font-size:17px}
+  .qm-star-symbol svg{width:25px;height:25px}
+  .qm-track-name{display:inline;margin-right:9px}
+  .qm-disciplines{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:540px){
+  .qm-tracks{padding:3px}
+  .qm-track{grid-template-columns:42px repeat(4,minmax(0,1fr));min-height:70px}
+  .qm-path-name b{font-size:15px}
+  .qm-path-name small{font-size:10px}
+  .qm-workbench .qm-star,.qm-workbench .qm-star[aria-disabled=true]:is(:hover,:active){font-size:11px;letter-spacing:0}
+  .qm-star .qm-orb{width:34px;height:34px;margin-bottom:7px}
+  .qm-orb svg{width:17px;height:17px}
+  .qm-star:not(:nth-child(2)):after{top:calc(50% - 9px);right:calc(50% + 17px);width:calc(100% - 34px)}
+  .qm-point-count{font-size:13px}
+  .qm-legacy summary{font-size:12px}
+  .qm-constellation .qm-top .qm-tabbar{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* Keep the board still while hovering nodes with different amounts of copy. */
+.qm-star-peek{align-content:start;min-height:264px}
+.qm-star-side>.qm-quiet:first-of-type{min-height:4.56em}
+@media(max-width:760px){
+  .qm-star-peek{min-height:170px}
+  .qm-star-side>.qm-quiet:first-of-type{min-height:3.04em}
+}

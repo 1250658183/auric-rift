@@ -1,3 +1,4 @@
+import {applyTree,sanitizeTree} from '../shared/constellation-tree.js'
 import {campMove,campSites} from '../shared/camp.js'
 import {maps,ground} from '../shared/maps.js'
 import {deck} from '../shared/terrain.js'
@@ -73,10 +74,10 @@ export class Run{
     p.tuning=p.startingTuning;resetDisciplines(p)
     place(p,this.map,p.slot)
   }
-  join(name,hero,wanted,tuning){
+  join(name,hero,wanted,tuning,tree){
     const slot=[0,1,2,3].find(i=>!this.players.some(p=>p.slot===i))
     if(slot===undefined||this.solo&&this.players.length)return
-    const p={name,id:this.uid(),slot,hero,online:true,startingKit:validateLoadout(wanted),startingTuning:sanitizeTuning(tuning)}
+    const p={name,id:this.uid(),slot,hero,online:true,startingKit:validateLoadout(wanted),startingTuning:sanitizeTuning(tuning),startingTree:sanitizeTree(tree)}
     this.players.push(p)
     if(!this.host)this.host=p.id
     if(this.phase!=='lobby'){
@@ -129,6 +130,7 @@ export class Run{
     for(const p of this.players){
       this.player(p)
       if(this.omen)p.mods[omens[this.omen].boon]=1
+      applyTree(p,p.startingTree)
     }
     this.begin()
   }

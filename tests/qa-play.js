@@ -91,7 +91,7 @@ try {
         const me=s.players.find(q=>q.id===id)
         if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
         if(s.phase==='forge'&&!picked&&s.players.some(q=>q.id!==id&&q.choice!==null)){
-          picked=true;setTimeout(()=>send({type:'choice',n:me.options[1],route:1}),650)
+          picked=true;setTimeout(()=>send({type:'choice',n:me.options[1],route:1,run:s.run,epoch:s.epoch,rev:me.offerRev}),650)
         }
       })
       await p.waitForFunction(()=>__qa.state?.players.length===2)
@@ -199,7 +199,9 @@ try {
   assert.ok(tracking.authoritativeShots>0,'server confirmed fire')
   assert.ok(tracking.reload&&tracking.switched&&tracking.last.gun===0,'reload, cancel with shotgun, swap back')
   if(!process.argv.includes('--skip-forge')){
-    await p.waitForFunction(()=>__qa.menu.mode==='forge',undefined,{timeout:55000})
+    await p.waitForFunction(()=>__qa.state?.phase==='forge',undefined,{timeout:55000})
+    await p.keyboard.press('h')
+    await p.waitForFunction(()=>__qa.menu.mode==='forge')
     await p.evaluate(()=>window.__pilot=false)
     for(const key of ['2','1','3']){
       await p.keyboard.press(key)

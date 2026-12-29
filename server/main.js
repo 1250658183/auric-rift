@@ -1,3 +1,4 @@
+import {sanitizeTree} from '../shared/constellation-tree.js'
 import {createServer} from 'node:http'
 import {readFileSync,readdirSync} from 'node:fs'
 import {gzipSync} from 'node:zlib'
@@ -123,7 +124,7 @@ function enter(ws,m){
     if(!r||r.solo)return fail(ws,'未找到队伍，请确认房间码或让房主重新发链接')
   }else return
   const name=typeof m.name==='string'?m.name.replace(/[^\p{L}\p{N} _-]/gu,'').trim().slice(0,12):''
-  const p=r.join(name||'游侠',hero(m.hero),m.loadout,m.tuning)
+  const p=r.join(name||'游侠',hero(m.hero),m.loadout,m.tuning,m.tree)
   if(!p)return fail(ws,'四个席位已满，请换一支队伍')
   const token=randomBytes(24).toString('hex')
   const s={p,r,token}
@@ -143,6 +144,7 @@ function receive(ws,m){
     if(m.type==='difficulty'&&leader&&r.phase==='lobby'){r.tier=tierOf(m.tier);r.hard=r.tier>0;r.dirty=true}
     if(m.type==='hero'){p.hero=hero(m.hero);r.dirty=true}
     if(m.type==='loadout')p.startingKit=validateLoadout(m.loadout)
+    if(m.type==='tree')p.startingTree=sanitizeTree(m.tree)
     if(m.type==='tuning')p.startingTuning=sanitizeTuning(m.id)
     if(m.type==='start'&&leader){
       r.start(m.tier===undefined?r.tier:tierOf(m.tier))

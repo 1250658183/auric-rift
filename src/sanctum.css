@@ -1,6 +1,6 @@
 #campNav{
   position:absolute;left:50%;top:max(16px,3.2vh);transform:translateX(-50%);
-  display:flex;align-items:center;font-size:14px;pointer-events:auto;
+  display:flex;gap:0;margin:0;align-items:center;font-size:14px;pointer-events:auto;
   background:linear-gradient(95deg,#0a212bfa,#081421ed);border:1px solid #cea36c91;
   box-shadow:0 8px 35px #040d1c80,inset 0 0 21px #d4993e15;border-radius:5px
 }

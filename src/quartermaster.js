@@ -4,7 +4,7 @@ import {affixes,affixPool,rarities,lootTuning,validateLoadout,gearItem,gearMecha
 import {canClaimGround} from '../shared/ground-loot.js'
 import {maps} from '../shared/maps.js'
 import {rescueTarget,boons,heroes,runes,engraved} from '../shared/rules.js'
-import {metaProgress,disciplines} from '../shared/disciplines.js'
+import {starTree} from './star-tree.js'
 import {draftable,buildTag,buildLink} from '../shared/buildcraft.js'
 import {icon,boonIcons} from './icons.js'
 import {loadoutSheet,gunGlyph} from './loadout-sheet.js'
@@ -722,44 +722,8 @@ function smithView(menu){
 export function smithy(menu){
   if(!reopen(menu,'smithy'))modal(menu,'smithy','工匠 · 双子熔炉',smithView(menu))
 }
-// Local unlocks control visibility. The server validates the one active preset.
 export function talents(menu){
-  if(reopen(menu,'tuning'))return
-  const g=menu.g,profile=metaProgress(g.opts.records.runs),skills=disciplines[g.me?.hero??g.opts.hero]
-  const root=el('div','qm qm-modal qm-workbench'),tree=el('div','qm-tree'),note=status()
-  const reset=button('重置为标准调校'),badge=el('b','qm-eyebrow')
-  const branches=[0,1,2,3,4],icons=['gem','dash','shield','focus','chain']
-  const links=el('i','qm-links')
-  links.innerHTML='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M16.67 50H83.33M50 16.67V83.33" fill="none" stroke="currentColor" stroke-width=".6" stroke-dasharray="1 1"/></svg>'
-  tree.append(links)
-  function select(id){
-    if(!profile.presets[id]?.unlocked||menu.mode!=='tuning')return
-    g.opts.tuning=id;g.save()
-    if(g.state)g.send({type:'tuning',id})
-    render()
-  }
-  const choices=branches.map(id=>{
-    const spec=profile.presets[id],b=button('','qm-node')
-    b.dataset.tune=id
-    b.append(emblem(icons[id]),el('b','',spec.name),el('small','',spec.unlocked?spec.cost+' 点':'还需 '+spec.remaining+' 局'))
-    b.title=spec.info;b.disabled=!spec.unlocked;b.onclick=()=>select(id)
-    b.onfocus=b.onmouseenter=()=>text(note,spec.name+' · '+spec.info)
-    b.onblur=b.onmouseleave=()=>render()
-    tree.append(b)
-    return b
-  })
-  function render(){
-    const active=profile.presets[g.opts.tuning]??profile.presets[0]
-    choices.forEach((node,id)=>setPressed(node,active.id===id))
-    text(note,active.name+' · '+active.info)
-    text(badge,`已完成 ${profile.runs} 局　调校 ${active.cost} / ${profile.budget}`)
-  }
-  const kit=group('qm-card',el('b','qm-heading','行者技能'))
-  for(const skill of [skills.dash,skills.tactic,skills.ultimate])kit.append(el('b','',skill.name),el('p','qm-quiet',skill.info))
-  reset.onclick=()=>select(0)
-  root.append(group('qm-bar',badge,reset),group('qm-tuning',tree,kit),note,
-    el('p','qm-quiet','完成远征逐步解锁四条调校路线，每次选一项，下次出征生效。'))
-  modal(menu,'tuning','出征星图',{root,render})
+  if(!reopen(menu,'tuning'))modal(menu,'tuning','出征星图',starTree(menu))
 }
 
 // Never force open a view on a snapshot. A paid reroll can change the stock

@@ -1,4 +1,5 @@
 import {motor,point,dist,free,line,EYE} from './rules.js'
+import {isSlot} from './loot.js'
 import {deck} from './terrain.js'
 
 // A private projection around the seat's arrival pose. Keep each anchor on
@@ -33,5 +34,6 @@ export function focusStation(p,stations,map){
 // mid-air final shot, runs identically in prediction and authority.
 export function campMove(p,c,map){
   motor(p,{f:c?.f??0,r:c?.r??0,yaw:c?.yaw,pitch:c?.pitch,jump:!!c?.jump},map)
+  if(isSlot(c?.gun))p.gun=c.gun
   if(c?.n)p.ack=c.n
 }
