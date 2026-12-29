@@ -4,7 +4,7 @@
 import {chromium} from 'playwright-core'
 import {WebSocket} from 'ws'
 import {build} from 'esbuild'
-import {readFileSync,mkdirSync,writeFileSync} from 'node:fs'
+import {readFileSync,mkdirSync,writeFileSync,appendFileSync} from 'node:fs'
 import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {PROTOCOL} from '../shared/rules.js'
@@ -111,6 +111,8 @@ app.controls.command=n=>{
   app.yaw=c.yaw;app.pitch=c.pitch;app.gun=c.gun
   return c
 }
+import {captureCombat} from '../tests/combat-capture.js'
+const capture=${!!process.env.COMBAT_VIDEO}?captureCombat(app,${width},${height}):null
 const render=app.frame.bind(app)
 let prior=0,stage
 const measurements=window.measurements={}
@@ -187,6 +189,7 @@ app.frame=now=>{
   const begin=performance.now()
   if(active)app.view.renderer.info.reset()
   render(now)
+  if(capture&&active)capture()
   if(active){
     const tag=s.zone+'-'+(s.site===4?'boss':'field')
     if(!measurements[tag])measurements[tag]={gaps:[],cpu:[],slow:[],peakActors:0,peakCalls:0,peakTriangles:0,peakTextures:0,peakGeometry:0}
@@ -259,7 +262,7 @@ window.inspectParty=()=>{
   const s=app.state
   if(!s)return {}
   if(s.phase==='forge'&&app.me.choice===null&&!app.menu.choosing){
-    if(!app.menu.mode)app.menu.station('blessing')
+    if(!app.menu.mode)app.menu.station?.('blessing')
     if(!app.menu.nextStep)app.menu.highlight(app.me.options.indexOf(preferred(app.me)))
     document.querySelector('[data-route="1"]')?.click()
     document.querySelector('#pick')?.click()
@@ -308,13 +311,17 @@ function drive(){
 let timer
 try{
   const p=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,recordVideo:process.env.RECORD?{dir:out,size:{width,height}}:undefined})
+  if(process.env.COMBAT_VIDEO){
+    writeFileSync(out+'/combat.webm','')
+    await p.exposeFunction('saveChunk',data=>appendFileSync(out+'/combat.webm',Buffer.from(data,'base64')))
+  }
   if(launchControl)await p.addInitScript(()=>window.jumpTest=true)
   if(process.env.JITTER)await p.addInitScript(()=>window.jitter=true)
   if(process.env.STALL_MS)await p.addInitScript(ms=>window.stallMs=ms,+process.env.STALL_MS)
   if(process.env.PROFILE)await p.addInitScript(()=>window.inspectFrames=true)
   p.on('pageerror',e=>errors.push(e.message))
   p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,450))})
-  await p.addInitScript(o=>localStorage.setItem('auric-profile-1',JSON.stringify(o)),{name:'如风',quality,stats:true,mute:false,hard:!!process.env.HARD})
+  await p.addInitScript(o=>localStorage.setItem('auric-profile-1',JSON.stringify(o)),{name:'如风',quality,stats:true,mute:false,music:0,hard:!!process.env.HARD})
   await p.route(base+'game.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text}))
   if(process.env.LOCAL_UI){
     await p.route(base,route=>route.fulfill({contentType:'text/html',path:'src/index.html'}))
@@ -375,6 +382,7 @@ try{
     if(duration&&r.time>duration){result=r;break}
     await wait(240)
   }
+  if(process.env.COMBAT_VIDEO)await p.evaluate(()=>saveCombat())
   const data=await p.evaluate(()=>measurements)
   const summary={}
   for(const [tag,m] of Object.entries(data)){
