@@ -15,9 +15,10 @@ import {noticeTime,passRoad,firstShotRange} from '../shared/pass.js'
 import {activeAwakening,awakeningRank,tiers} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {gearAltAmmo,gearItem,rarities} from '../shared/loot.js'
-import {nearbyLoot} from './quartermaster.js'
+import {stationNames,focusStation} from '../shared/camp.js'
+import {wallContact} from '../shared/rules.js'
 import {disciplines,ultimateLevel} from '../shared/disciplines.js'
-import {expeditionMarkers,expeditionTuning,nearbyExpedition} from '../shared/expedition.js'
+import {expeditionMarkers,expeditionPrompt,expeditionTuning,nearbyExpedition} from '../shared/expedition.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
 export const $=id=>document.getElementById(id)
 export const show=(id,yes=true)=>$(id).hidden=!yes
@@ -58,7 +59,8 @@ export function hud(g,p){
     walking&&core?'太阳核心 · '+Math.round(dist(p,core))+' 米　'+Math.ceil(core.life)+' 秒':
     walking?s.travel.length>1?'任选一路，依次清剿':'前往'+m.points[s.travel[0]].name:
     s.lootLeft?'战利品整理　'+s.lootLeft+' 秒后结算':s.site===4?'击败区域首领':m.points[s.site].name+'　剩余 '+remain
-  txt('objective',goal+'　·　'+clock(s.time))
+  const camp=s.phase==='forge',station=camp&&focusStation(p,p.stations,m)
+  txt('objective',camp?'营地休整 · 选择祝福后出发':goal+'　·　'+clock(s.time))
   txt('reviveCount','复起 × '+s.revives+(s.tier?'　·　'+tiers[s.tier].name:''))
   document.querySelector('[data-key=mark]').hidden=s.solo
   const gap=g.arrivals?.peak
@@ -83,7 +85,7 @@ export function hud(g,p){
   txt('life',Math.ceil(p.hp)+' / '+lifeMax(p))
   html('armor',icon('shield')+Math.ceil(p.sh))
   $('vitals').querySelector('.red i').style.transform='scaleX('+p.hp/lifeMax(p)+')'
-  $('vitals').querySelector('.blue i').style.transform='scaleX('+p.sh/shieldMax(p)+')'
+  $('vitals').querySelector('.blue i').style.transform='scaleX('+p.sh/Math.max(1,shieldMax(p))+')'
   const w=equippedGun(p),awakened=activeAwakening(p),rank=awakeningRank(p)
   const skillName=boons[awakened]?.name||heroes[p.hero].skill,skillRank=rank?['','I','II','III'][rank]:''
   const skillLabel=skillName+(skillRank?' · 觉醒 '+skillRank+' 阶':'')
@@ -92,19 +94,23 @@ export function hud(g,p){
   const perks=runes.filter((r,i)=>w.id===(i>>1)&&engraved(p,i)).map(r=>r.name)
   const element={shock:'电弧 · 破盾',ember:'灼焰 · 攻血',frost:'寒蚀 · 破甲'}[w.element]
   const ammo=p.ammo[p.gun],altCost=gearAltAmmo(p),gear=gearItem(p),capacity=cap(p)
-  html('gun','<small>'+[element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span><small class="altCue" '+(ammo<altCost?'data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+w.alt.name+' · '+altCost+' 发</small>')
-  const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=nearbyLoot(g.menu)
+  const special=w.id===11?(p.vent>0?'爆发 '+p.vent.toFixed(1)+' s':ammo>0&&ammo<=2?'R · 完美散热':'持续聚焦') :
+    w.id===9?'剑意 '+(p.edge??0)+' / 3':w.id===3&&p.charging?'蓄力 '+Math.floor(100*p.weaponCharge)+'%':
+    w.id===6?'印记 '+s.mobs.reduce((n,e)=>n+(Number(e.sigils?.[p.id])||0),0):''
+  html('gun','<small>'+[special||element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span><small class="altCue" '+(ammo<altCost?'data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+w.alt.name+' · '+altCost+' 发</small>')
+  const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
   const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>
     dist(q,p)<10&&Math.abs(q.y-p.y)<3&&line(point(p,EYE),point(q,1),m))
   const reading=reader&&expeditionMarkers[reader.id],nearInfo=near&&expeditionMarkers[near.id]
   const timer=q=>q.until===undefined?'':' · '+Math.max(0,q.until-s.time).toFixed(1)+' s'
-  const fieldCue=reading?(touch?'点按十字':'E')+' 交互 · '+reading.label+timer(reader):
+  const fieldCue=reading?(touch?'点按十字':'E')+' · '+expeditionPrompt(reader.id,p)+timer(reader):
     nearInfo?(near.by&&near.by!==p.id?'队友正在解读 · '+nearInfo.label:near.state==='armed'?nearInfo.label+timer(near):
       near.state==='fog'?'等雾开'+timer(near):near.state==='closing'?'雾将合拢 · 下一次再同步':nearInfo.hint):''
   const prompt=!p.hp?(s.players.some(q=>q.online&&q.hp)?'等待救援　'+(p.revive?Math.round(p.revive*100)+'%':s.revives?Math.ceil(p.down)+' 秒后复起':'需要队友靠近救起'):'正在复起'):
     ally?'长按 '+(touch?'救援':'E')+' 救起 '+ally.name+'　'+Math.round(ally.revive*100)+'%':
     !touch&&!g.controls.locked&&!g.controls.failed?'点击画面捕获鼠标':
-    loot?(touch?'点按十字':'E')+' 比较 · '+guns[loot.gun].name+' · '+rarities[loot.rarity].name:
+    loot?'':camp?(station?(touch?'点按十字':'E')+' · '+stationNames[station.kind]:touch?'点击上方营地入口':'H 圣匣　J 行商　K 工匠　B 背包'):
+    wallContact(p,m)?(touch?'跳跃':'空格')+' · 蹬墙':
     pad?'风跃台　'+(touch?'点按跳跃':'按空格')+'飞往'+m.points[pad.to].name:
     fieldCue|| (p.reload?'换弹　'+Math.max(.1,p.reload).toFixed(1)+'s':
     p.flight?'飞往'+m.points[p.flight].name+'　可瞄准射击、冲刺闪避':
@@ -156,7 +162,7 @@ export function hud(g,p){
       el.dataset.rendered=rendered
     }
   }
-  document.querySelector('[data-key=use]').hidden=!ally&&!reader&&!loot
+  document.querySelector('[data-key=use]').hidden=!ally&&!reader&&!loot&&!station
   const cue=ringCue(s,p,g.ping,g.pending?.at(-1))
   const echo=s.hazards.some(a=>a.type==='echo')
   const brand=s.hazards.find(a=>a.type==='brand'&&a.owner!==p.id&&dist(p,a)<a.r&&Math.abs(p.y-a.y)<4.4)

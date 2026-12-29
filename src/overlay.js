@@ -1,3 +1,4 @@
+import {stationNames} from '../shared/camp.js'
 import * as T from 'three'
 import {reticleFade} from './aiming.js'
 import {maps} from '../shared/maps.js'
@@ -325,7 +326,9 @@ export class Overlay{
       if(wind&&e.victim===p.id&&(!front||Math.abs(front[0]-x)>w*.39))
         bearing(angle(p,e),'#ff9939',.21*h,2.5)
       if(e.link&&!front)bearing(angle(p,e),violet,.235*h,3.4)
-      if(!isBoss&&state.site!==4&&!state.travel?.length&&state.total-state.fallen<=2&&dist(p,e)>22){
+      const courier=e.bounty?'鎏金信使 · '+clamp(Math.ceil(e.bounty-state.time),0,10)+'s':''
+      if(courier&&!front)ping(e,courier,amber)
+      if(!courier&&!isBoss&&state.site!==4&&!state.travel?.length&&state.total-state.fallen<=2&&dist(p,e)>22){
         const label='◆ '+Math.round(dist(p,e))+' m'
         if(front)text(c,label,front[0],Math.max(31,front[1]-32),'#ff9b71')
         else ping(e,label,'#ff9b71')
@@ -346,7 +349,7 @@ export class Overlay{
           }
         }
       }
-      if(!wind&&!exposedMask&&!e.elite&&!e.link&&!material&&!status&&e.max===e.hp&&!(role&&d<21))continue
+      if(!courier&&!wind&&!exposedMask&&!e.elite&&!e.link&&!material&&!status&&e.max===e.hp&&!(role&&d<21))continue
       if((wind||exposedMask)&&!e.ward&&!e.steadfast&&dist(e,p)<(exposedMask?54:34)&&line(point(p,EYE),weak(e),map)){
         const aim=project(weak(e))
         if(aim){
@@ -367,13 +370,13 @@ export class Overlay{
       if(j<20||Math.hypot(u-x,j-y)<33||tags.some(overlap))continue
       tags.push([u,j])
       const width=clamp(831/(dist(e,p)+1),34,74)
-      if(wind||e.elite||e.link||e.phase==='stun'||role&&d<21){
-        const desc=e.link?'灵链守卫':wind?roleTelegraph[e.role]??moves[e.action].name:e.phase==='stun'?'破招':
+      if(courier||wind||e.elite||e.link||e.phase==='stun'||role&&d<21){
+        const desc=courier?courier:e.link?'灵链守卫':wind?roleTelegraph[e.role]??moves[e.action].name:e.phase==='stun'?'破招':
           (state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+(role?.name??beasts[e.kind].name)
-        text(c,desc,u,j-6,e.link?violet:wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
+        text(c,desc,u,j-6,e.link?violet:courier||wind?amber:affix?hex(affix.color):role?hex(role.color):e.elite?amber:aqua)
       }
       c.fillStyle='#110e15db';c.fillRect(u-width*.5-1,j-1,width+2,5)
-      c.fillStyle=e.elite?'#ffb747':'#ff6349';c.fillRect(u-width*.5,j,width*e.hp/e.max,3)
+      c.fillStyle=courier||e.elite?'#ffb747':'#ff6349';c.fillRect(u-width*.5,j,width*e.hp/e.max,3)
       if(material)defenseMark(c,u-width*.5-8,j+1,!!e.sh)
       if(status){
         const k=u+width*.5+8
@@ -409,7 +412,14 @@ export class Overlay{
       const label='» 风跃台'+(small?'':' · '+map.points[pad.to].name),at=slot(label,...pt)
       if(at)text(c,label,...at,aqua)
     }
+    if(state.phase==='forge')for(const q of p.stations??[]){
+      const pt=project(point(q,2.28))
+      if(!pt||!line(point(p,EYE),point(q,1),map))continue
+      const label=stationNames[q.kind]+' · '+Math.round(dist(p,q))+' m',at=slot(label,...pt)
+      if(at)text(c,label,...at,q.kind==='blessing'?amber:aqua)
+    }
     for(const item of state.drops){
+      if(item.kind==='relic')continue
       if(item.kind==='spring'){
         if(dist(item,p)>30||!line(point(p,EYE),point(item,1.35),maps[state.zone]))continue
         const pt=project(point(item,2.31))

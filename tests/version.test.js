@@ -33,7 +33,7 @@ function checkLabel(html,version){
 }
 
 test('release is separate from protocol and source has a visible development fallback',()=>{
-  assert.equal(RELEASE,'0.15.0-p0')
+  assert.equal(RELEASE,'0.16.0-rc.1')
   checkLabel(template,createVersion())
 })
 
@@ -116,7 +116,7 @@ for(const injected of [false,true])test(`build emits matching page/JSON and keep
     assert.deepEqual(metadata,version)
     checkLabel(await readFile(join(outdir,'index.html'),'utf8'),metadata)
     if(!injected)assert.equal(calls.length,1)
-    for(const file of ['game.css','quartermaster.css','version.css','mark.svg']){
+    for(const file of ['game.css','quartermaster.css','field-card.css','sanctum.css','version.css','mark.svg']){
       assert.deepEqual(await readFile(join(outdir,file)),await readFile(join(root,'src',file)))
     }
     for(const name of await readdir(join(root,'media')))if(!name.startsWith('.')){

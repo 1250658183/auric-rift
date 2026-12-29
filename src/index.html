@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="game.css">
 <link rel="stylesheet" href="quartermaster.css">
 <link rel="stylesheet" href="version.css">
+<link rel="stylesheet" href="field-card.css">
+<link rel="stylesheet" href="sanctum.css">
 </head>
 <body>
 <main id="home">
@@ -44,13 +46,21 @@
       <button id="armory"><i data-ico="swap"></i>军械库</button>
       <button id="archive"><i data-ico="record"></i>档案</button>
     </div>
-    <!-- auric-version --><small id="build-version" aria-label="构建版本" data-release="0.15.0-p0" data-sha="development">0.15.0-p0 · development</small><!-- /auric-version -->
+    <!-- auric-version --><small id="build-version" aria-label="构建版本" data-release="0.16.0-rc.1" data-sha="development">0.16.0-rc.1 · development</small><!-- /auric-version -->
   </footer>
 </main>
 <section id="play" hidden>
   <canvas id="scene"></canvas>
   <canvas id="overlay"></canvas>
   <div id="hud">
+    <nav id="campNav" aria-label="营地" hidden>
+      <span id="campClock"></span>
+      <button data-camp="blessing"><kbd>H</kbd>圣匣</button>
+      <button data-camp="peddler"><kbd>J</kbd>行商</button>
+      <button data-camp="smithy"><kbd>K</kbd>工匠</button>
+      <button data-camp="spoils"><kbd>B</kbd>背包</button>
+    </nav>
+    <button id="pack" data-camp="spoils" aria-label="背包">背包</button>
     <div id="mission"><div id="location"></div><div id="objective"></div><div id="reviveCount"></div></div>
     <div id="team"></div>
     <div id="boss" hidden><b>赫曜 · 蚀日神像</b><div><i></i></div><span></span></div>

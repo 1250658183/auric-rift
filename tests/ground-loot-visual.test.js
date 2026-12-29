@@ -8,7 +8,7 @@ import {guns} from '../shared/weapons.js'
 import {affixPool,affixes,rarities,gearDamage,gearCap,gearReload,gearAltAmmo} from '../shared/loot.js'
 import {maps} from '../shared/maps.js'
 import {groundPosition,canClaimGround} from '../shared/ground-loot.js'
-import {nearbyLoot,inspectLoot,spoils,refreshQuartermaster,smithTools} from '../src/quartermaster.js'
+import {nearbyLoot,inspectLoot,spoils,refreshQuartermaster} from '../src/quartermaster.js'
 
 const offer=(id=1,gun=0,extra={})=>({id,gun,level:2,rarity:3,affix:affixPool(gun,3)[0],
   ground:{x:id,y:2,z:-3},expires:85,...extra})
@@ -95,7 +95,9 @@ test('all catalog silhouettes differ geometrically, with no optic, gauge, partic
   for(const gun of guns){
     view.update([offer(1,gun.id)],10)
     const root=scene.children[0],body=model(root),bounds=new T.Box3().setFromObject(body),size=bounds.getSize(new T.Vector3())
-    assert.ok(size.z>.9&&size.z>size.x*2,'a recognizably long weapon, not a cube')
+    if(gun.id===6){
+      assert.ok(size.x>.48&&size.y>.45&&size.z<size.x*.7,'floating focus has a broad disc profile')
+    }else assert.ok(size.z>.9&&size.z>size.x*2,'a recognizably long weapon, not a cube')
     signatures.add(signature(body))
     for(const name of ['charge','rotor','collimator','exit pupil'])assert.equal(root.getObjectByName(name),undefined)
     if(gun.id===5)assert.ok(root.getObjectByName('mortar-tube'))
@@ -258,11 +260,12 @@ test('manual inspection and forge combat claims explain expiry, block, death, of
   const s=dom()
   try{
     s.state.phase='forge';s.menu.mode='forge'
-    smithTools(s.menu,s.doc.panel)
     s.menu.choosing=true
     assert.equal(inspectLoot(s.menu,1),true)
-    assert.equal(s.menu.mode,'forge');assert.equal(s.menu.choosing,true)
-    assert.equal(s.doc.panel.querySelectorAll('details')[1].open,true)
+    assert.equal(s.menu.mode,'spoils');assert.equal(s.menu.choosing,true)
+    assert.equal(s.doc.panel.querySelector('.qm-inspect').hidden,false)
+    assert.equal(s.doc.panel.querySelector('.qm-sheet').hidden,true)
+    assert.equal(s.doc.panel.querySelector('.qm-shelf'),null)
     s.menu.choosing=false;selectReplacement(s.doc)
     s.p.x+=20;findButton(s.doc.panel,'领取并替换').onclick()
     assert.equal(s.sent.length,0);assert.match(s.doc.panel.textContent,/距离太远/)

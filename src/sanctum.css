@@ -1,0 +1,62 @@
+#campNav{
+  position:absolute;left:50%;top:max(16px,3.2vh);transform:translateX(-50%);
+  display:flex;align-items:center;font-size:14px;pointer-events:auto;
+  background:linear-gradient(95deg,#0a212bfa,#081421ed);border:1px solid #cea36c91;
+  box-shadow:0 8px 35px #040d1c80,inset 0 0 21px #d4993e15;border-radius:5px
+}
+#campNav button,#campClock{white-space:nowrap;min-height:46px;padding:0 15px}
+#campNav button{border-left:1px solid #f5dbb423}
+#campNav button:hover{background:#d199452e}
+#campClock{color:var(--sand);display:flex;align-items:center}
+#campNav kbd{opacity:.7;font-size:12px}
+#pack{display:none}
+#play:has(#campNav:not([hidden])) :is(#abilities,#boss,[data-key=skill],[data-key=tactic],[data-key=ultimate],[data-key=alt],[data-key=fire],[data-key=dash],[data-key=ads],[data-key=reload],[data-key=swap]){display:none}
+.touch #campNav kbd{display:none}
+.touch #campNav[hidden]~#pack{display:flex;position:absolute;left:2.35vw;top:calc(3.6vh + 50px);border:1px solid #deb47688;background:#071521bb;color:var(--paper);pointer-events:auto;padding:9px;font-size:12px}
+#curtain[data-mode=forge]{background:radial-gradient(ellipse,#14354d40,#030b18c9)}
+#curtain[data-mode=forge] #panel{width:min(982px,100%);background:linear-gradient(145deg,#0e2532f7,#071420f9);border-color:#9c875f;padding:clamp(18px,3vh,36px) clamp(14px,3vw,42px);box-shadow:0 30px 110px #010713c9,inset 0 0 42px #ffdb7b09}
+#curtain[data-mode=forge] h2{margin:0 0 12px;letter-spacing:.18em}
+#draftPage .gifts{perspective:1100px;margin-bottom:10px}
+#draftPage .gift{
+  --glow:#78d9ce;--shine:120,215,211;
+  padding:19px 17px 16px;isolation:isolate;overflow:hidden;gap:6px;opacity:1;
+  border:1px solid rgba(var(--shine),.48);border-radius:3px;
+  background:radial-gradient(ellipse at 50% 24%,rgba(var(--shine),.19),transparent 51%),linear-gradient(#0e2235,#0c1c29);
+  animation:deal .4s cubic-bezier(.19,.72,.18,1) backwards
+}
+#draftPage .gift[data-boon-kind=dual-edge]{--glow:#ff9684;--shine:255,94,91}
+#draftPage .gift[data-boon-kind=awakening]{--glow:#ffda8b;--shine:255,185,80}
+#draftPage .gift:nth-child(2){animation-delay:.075s}
+#draftPage .gift:nth-child(3){animation-delay:.15s}
+#draftPage .gift:is(.chosen,:hover){border-color:var(--glow);box-shadow:inset 0 0 30px rgba(var(--shine),.13),0 0 18px rgba(var(--shine),.14)}
+#draftPage .gift.chosen:after{background:var(--glow);box-shadow:0 0 13px var(--glow)}
+#draftPage .gift:before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:linear-gradient(110deg,transparent 32%,rgba(var(--shine),.15),transparent 68%);transform:translateX(-110%)}
+#draftPage .gift.chosen:before{animation:glint 4s 1s infinite}
+#draftPage .gift>svg{color:var(--glow);filter:drop-shadow(0 0 10px rgba(var(--shine),.65));padding:12px;border:1px solid rgba(var(--shine),.44);border-radius:50%;outline:1px dashed rgba(var(--shine),.35);outline-offset:5px}
+#draftPage .gift>span,#draftPage .gift .boonKind{color:var(--glow);font-weight:650}
+#draftPage .gift .synergy{font-size:13px;line-height:1.55;padding-top:9px;margin-top:auto;width:100%;border-top:1px solid rgba(var(--shine),.3);color:var(--glow)}
+#draftPage .gift p{padding:3px 0 12px;color:#e1ecea}
+#skipDraft,#revise{color:var(--sand);margin:auto;font-size:14px}
+#curtain[data-mode=forge] #pick{margin-top:5px}
+#curtain[data-mode=forge] #timer{margin:10px 0 0}
+@keyframes deal{from{transform:translateY(18px) rotateY(-52deg);opacity:.12}}
+@keyframes glint{0%{transform:translateX(-110%)}35%,100%{transform:translateX(110%)}}
+@media(prefers-reduced-motion:reduce){#draftPage .gift,#draftPage .gift.chosen:before{animation:none}}
+@media(max-height:780px){
+  #draftPage .gift{padding:12px;gap:4px}
+  #draftPage .gift>svg{width:40px;height:40px;padding:6px;margin:8px}
+  #draftPage .gift>b{font-size:21px}
+  #draftPage .gift p{font-size:13px;padding-bottom:6px}
+}
+@media(max-width:1050px){
+  #campNav{font-size:12px;top:12px}
+  #campNav button,#campClock{padding:0 10px}
+  #play:has(#campNav:not([hidden])) #mission{top:76px;left:2.35vw}
+}
+@media(max-width:680px){
+  #campNav{top:8px;white-space:nowrap;font-size:11px}
+  #campNav button,#campClock{padding:0 7px}
+  #campNav kbd{display:none}
+  #draftPage .gift .synergy{grid-column:2}
+  #play:has(#campNav:not([hidden])) #menu{display:none}
+}

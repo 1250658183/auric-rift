@@ -59,7 +59,7 @@ export class Controls{
       this.drag=!!(this.held.fire||this.adsDown)
     })
     play.addEventListener('pointerdown',e=>{
-      if(e.pointerType!=='touch'||!game.active()||e.target.closest('#menu'))return
+      if(e.pointerType!=='touch'||!game.active()||e.target.closest('#menu,#campNav,#pack,.field-card'))return
       const key=e.target.closest('[data-key]')?.dataset.key||
         (e.target.closest('#stick')?'move':e.clientX>innerWidth-120&&e.clientY<130?'Tab':'look')
       if(key==='use'&&game.interactLoot()){e.preventDefault();return}
@@ -160,14 +160,18 @@ export class Controls{
     if(e.target.tagName==='INPUT')return
     if(e.code==='KeyM')g.menu.mute()
     if(e.code==='F3'){e.preventDefault();g.opts.stats=!g.opts.stats;g.save()}
+    if(e.code==='KeyB'&&g.menu.mode==='spoils'){g.menu.back();return}
     if(g.menu.mode==='forge'){
       if(/^Key[ZXC]$/.test(e.code))g.menu.engrave('ZXC'.indexOf(e.code.at(-1)))
       if(/^Digit[123]$/.test(e.code))g.menu.highlight(+e.code.at(-1)-1)
-      if(e.code==='Enter'){e.preventDefault();g.menu.pick()}
+      if(e.code==='Enter'&&!e.target.closest?.('button')){e.preventDefault();g.menu.pick()}
       return
     }
     if(!g.active())return
     if(e.code==='KeyE'&&g.interactLoot()){e.preventDefault();return}
+    if(e.code==='KeyG'&&g.interactLoot('salvage')||e.code==='KeyQ'&&g.interactLoot('share')){e.preventDefault();return}
+    const station=e.code==='KeyB'?'spoils':g.state?.phase==='forge'&&({KeyH:'blessing',KeyJ:'peddler',KeyK:'smithy'})[e.code]
+    if(station){g.menu.station(station);return}
     if(e.code==='KeyQ')this.mark()
     if(e.code==='KeyL'&&!this.locked)this.lock()
     this.held[e.code]=true
