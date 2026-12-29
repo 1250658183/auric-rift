@@ -31,9 +31,12 @@ export class Player{
     this.ex=this.ey=0
   }
   choose(p){
+    if(!p.options.length)return -1
     const priority=[1.9,1.55,1.45,.92,1.6,1.4,1.25,.9,.72,1,1.35,1.25]
     if(p.hp<lifeMax(p)*.6)priority[11]=2.3
-    const scores=p.options.map(i=>this.random()*(this.mode==='novice'?1:priority[i]))
+    // Later cards have neutral weight. One undefined weight used to poison
+    // the entire draw with NaN, leaving solo simulations in camp forever.
+    const scores=p.options.map(i=>this.random()*(this.mode==='novice'?1:(priority[i]??1)))
     return p.options[scores.indexOf(Math.max(...scores))]
   }
   command(t,p,s,map){

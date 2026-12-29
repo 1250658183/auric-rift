@@ -41,7 +41,10 @@ function play(n,profile,seed){
   const delay=lag+profiles[profile].reaction
   while(['play','forge'].includes(room.phase)&&room.t<900*HZ){
     if(room.phase==='forge'){
-      for(const p of room.players)room.choose(p,pilots.get(p.id).choose(p),seed%2+1)
+      for(const p of room.players){
+        room.choose(p,pilots.get(p.id).choose(p),seed%2+1)
+        if(p.choice===null)throw Error(`Unresolved camp choice: seed ${seed}, profile ${profile}, options ${p.options}`)
+      }
       room.step(new Map())
       continue
     }
