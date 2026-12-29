@@ -247,7 +247,8 @@ test('guardian loot retains the defeated position and gives a bounded final clai
   r.paused=false
   for(let i=0;i<500&&r.phase==='play';i++)r.step(new Map())
   assert.equal(r.phase,'won');assert.ok(r.time>=deadline)
-  assert.equal(p.coins,coins);assert.equal(p.offers.length,1)
+  assert.equal(p.coins,coins);assert.equal(p.offers.filter(o=>!o.dropped).length,1)
+  assert.equal(p.offers.filter(o=>o.dropped).length,1)
   assert.equal(r.events.filter(e=>e.type==='guardianLoot').length,1)
 })
 test('public snapshots omit private quality, claim offers, resonance and supply timers',()=>{

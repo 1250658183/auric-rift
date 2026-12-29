@@ -7,7 +7,7 @@ import {performance} from 'node:perf_hooks'
 import {Run} from './run.js'
 import {PROTOCOL,DT,clamp,beasts,cancelTrigger} from '../shared/rules.js'
 import {isSlot,validateLoadout} from '../shared/loot.js'
-import {claimOffer,smith,lootState,lootRevision} from './loot.js'
+import {marketAction,claimOffer,smith,lootState,lootRevision} from './loot.js'
 import {maps} from '../shared/maps.js'
 import {guardians} from '../shared/guardians.js'
 import {tierOf} from '../shared/buildcraft.js'
@@ -154,9 +154,9 @@ function receive(ws,m){
     // Draft revisions are seat-local and independent of weapon kit changes.
     if(m.run!==r.run||m.epoch!==r.epoch||m.rev!==p.offerRev||r.phase!=='forge'||
       !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null)return
-    if(m.type==='reroll')r.reroll(p)
+    if(m.type==='reroll')r.reroll(p,m.paid===true)
     else{
-      r.choose(p,m.n,m.route,m.etch)
+      r.choose(p,m.n,m.route,m.etch,m.skip===true)
       if(p.choice!==null)r.dirty=true
     }
     return
@@ -168,13 +168,20 @@ function receive(ws,m){
     return
   }
   if(m.epoch!==r.epoch||m.kit!==p.kit||r.wait)return
-  if(m.type==='claim'||m.type==='smith'){
+  if(m.type==='relic'){
+    if(m.run!==r.run||r.paused||!p.hp||r.phase==='forge'&&p.choice!==null)return
+    const accepted=m.action==='share'?r.shareRelic(p,m.boon,m.rank):r.claimRelic(p,m.id,m.boon,m.confirm)
+    if(accepted)r.dirty=true
+    return
+  }
+  if(m.type==='claim'||m.type==='smith'||m.type==='market'){
+    if(m.type==='smith'&&m.action==='recast')return
     if(r.phase==='forge'&&p.choice!==null)return
-    const kit=p.kit,accepted=m.type==='claim'?claimOffer(r,p,m.id,m.slot):smith(r,p,m.action,m.slot,m.other,m.mode)
+    const kit=p.kit,accepted=m.type==='market'?marketAction(r,p,m):m.type==='claim'?claimOffer(r,p,m.id,m.slot):smith(r,p,m.action,m.slot,m.other,m.mode)
     if(accepted){if(p.kit!==kit)flushCommands(s);r.dirty=true}
     return
   }
-  if(r.phase!=='play'||r.paused||m.type!=='commands'||!Array.isArray(m.cmd))return
+  if((r.phase!=='play'&&r.phase!=='forge')||r.paused||m.type!=='commands'||!Array.isArray(m.cmd))return
   for(const c of m.cmd.slice(0,7)){
     if(!c||!Number.isSafeInteger(c.n)||c.n<=s.last)continue
     const q={n:c.n,f:number(c.f),r:number(c.r),yaw:number(c.yaw,1e5),pitch:number(c.pitch,1.48),gun:isSlot(c.gun)?c.gun:undefined}
@@ -238,7 +245,7 @@ function advance(){
         r.dirty=true
       }
     }
-    const period=r.phase==='play'&&!r.paused&&!r.wait?3:r.phase==='forge'?12:30
+    const period=r.phase==='play'&&!r.paused&&!r.wait?3:r.phase==='forge'?4:30
     if(period===3)active+=online.length
     if(!r.dirty&&tick%period)continue
     const state=r.snapshot()

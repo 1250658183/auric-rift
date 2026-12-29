@@ -68,7 +68,7 @@ function wire(...rooms){
 }
 
 test('draft contract keeps legacy IDs, adds thirty commons and six three-rank routes',()=>{
-  assert.equal(PROTOCOL,22);assert.equal(RELOADED,16)
+  assert.equal(PROTOCOL,23);assert.equal(RELOADED,16)
   assert.deepEqual(Object.values(build).filter(n=>n<25),[12,13,14,15,16,17,18,19,20,21,22,23,24])
   assert.equal(newCommons.length,30)
   assert.ok(boons.slice(0,16).every(b=>b.kind==='boon'))
@@ -520,4 +520,41 @@ test('boon 32 feedback follows actual cycle completion, never reload start, swap
     r.control(p,IDLE)
     assert.equal(r.events.filter(e=>e.type==='relic'&&e.boon===32).length,events.length)
   }
+})
+
+test('replaying paid refresh or skip messages does not spend or grant coins twice',()=>{
+  const r=offered([0,1]),[p,q]=r.players,c=wire(r).connect(r,p)
+  grantCoins(p,15)
+  for(let i=0;i<2;i++)c.send(scope(r,p,{type:'reroll'}))
+  const refresh=scope(r,p,{type:'reroll',paid:true})
+  c.send(refresh)
+  assert.equal(p.coins,10)
+  rejected(r,p,()=>c.send(refresh))
+  const skip=scope(r,p,{type:'choice',n:-2,skip:true,route:2})
+  rejected(r,p,()=>c.send({...skip,skip:false}))
+  rejected(r,p,()=>c.send({...skip,rev:skip.rev-1}))
+  c.send(skip)
+  assert.equal(p.choice,-2);assert.equal(p.vote,2);assert.equal(p.coins,16);assert.equal(q.coins,0)
+  rejected(r,p,()=>c.send(skip))
+})
+
+test('relic payloads bind the actual book, revision of equipment, user confirmation, epoch and run',()=>{
+  const r=room([0,1]),[p,q]=r.players,c=wire(r).connect(r,p)
+  const d={x:p.x,y:p.y,z:p.z,kind:'relic',boon:build.lightframe,id:r.uid(),life:15}
+  r.drops.push(d)
+  const request={type:'relic',id:d.id,boon:d.boon,run:r.run,epoch:r.epoch,kit:p.kit,confirm:true}
+  for(const invalid of [{id:-1},{boon:0},{run:r.run-1},{epoch:0},{kit:p.kit+1},{confirm:1},{confirm:false}]){
+    rejected(r,p,()=>c.send({...request,...invalid}))
+  }
+  c.send(request)
+  assert.equal(p.mods[d.boon],1);assert.equal(q.mods[d.boon],0)
+  rejected(r,p,()=>c.send(request))
+  const book={...d,id:r.uid(),life:40,boon:3};r.drops.push(book)
+  c.send({...request,id:book.id,boon:book.boon,confirm:false})
+  assert.equal(p.mods[3],1)
+  const give={...request,action:'share',boon:3,rank:1}
+  rejected(r,p,()=>c.send({...give,rank:0}))
+  c.send(give);assert.equal(p.mods[3],0)
+  rejected(r,p,()=>c.send(give))
+  assert.equal(r.drops.filter(f=>f.donor===p.id).length,1)
 })

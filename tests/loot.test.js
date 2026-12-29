@@ -8,7 +8,7 @@ import {EYE,RADIUS,DT,SWAP,cycle,free,line,point,rescueTarget} from '../shared/r
 import {deck,onBridge} from '../shared/terrain.js'
 import {groundPosition,canClaimGround} from '../shared/ground-loot.js'
 import {Run} from '../server/run.js'
-import {initKit,beginLootZone,giveOffers,claimOffer,smith,grantCoins,lootState,lootRevision,expireOffers} from '../server/loot.js'
+import {initKit,beginLootZone,giveOffers,claimOffer,smith,marketAction,grantCoins,lootState,lootRevision,expireOffers} from '../server/loot.js'
 
 const t=lootTuning
 let seatId=0
@@ -183,10 +183,12 @@ test('upgrades train the catalog model across gear changes, not the slot',()=>{
 
 test('smithing has no partial failure; a recast rolls a different applicable affix',()=>{
   const p=seat(undefined,{gun:2}),r=scene(()=>.74,'forge')
+  r.players=[p];beginLootZone(r,p)
+  const request=()=>marketAction(r,p,{action:'recast',slot:2})
   rejected(r,p,()=>smith(r,p,'upgrade',2))
   grantCoins(p,20)
   rejected(r,p,()=>smith(r,p,'upgrade',-1))
-  rejected(r,p,()=>smith(r,p,'recast',2)) // common item
+  rejected(r,p,request) // common item
   rejected(r,p,()=>smith(r,p,'toString',2))
   const [offer]=giveOffers(r,p,'encounter',origin(r))
   const pool=affixPool(2,1),rolled=pool[Math.floor(.74*pool.length)]
@@ -203,13 +205,18 @@ test('smithing has no partial failure; a recast rolls a different applicable aff
   assert.equal(p.refire,.9,'replacing the active model must not bypass existing recovery')
   near(gearReload(p),guns[2].reload*(affixes[rolled].reload??1))
   r.phase='play'
-  rejected(r,p,()=>smith(r,p,'recast',2))
+  rejected(r,p,request)
   rejected(r,p,()=>smith(r,p,'upgrade',2))
   r.phase='forge';p.coins=11
-  rejected(r,p,()=>smith(r,p,'recast',2))
+  rejected(r,p,request)
   p.coins=12
   const kit=p.kit,draws=r.draws
-  assert.equal(smith(r,p,'recast',2),true)
+  rejected(r,p,()=>smith(r,p,'recast',2)) // instant, blind overwrite removed
+  assert.equal(request(),true)
+  assert.equal(p.gear[2].affix,rolled)
+  assert.equal(p.kit,kit)
+  const quote=lootState(p).market.recast
+  assert.equal(marketAction(r,p,{action:'accept',id:quote.id}),true)
   assert.equal(r.draws-draws,1)
   const alternatives=pool.filter(a=>a!==rolled),recast=alternatives[Math.floor(.74*alternatives.length)]
   assert.notEqual(recast,rolled)
@@ -262,7 +269,10 @@ test('risk pays life and coins once per seat/zone and guarantees an applicable h
   assert.equal(claimOffer(r,p,legendary.id,0),true)
   assert.equal(gearCap(p,0),guns[0].mag+Math.ceil(guns[0].mag*(affixes[pool[0]].mag??0)))
   assert.equal(gearAltAmmo(p,0),Math.max(1,guns[0].alt.ammo-(affixes[pool[0]].altSave??0)))
-  assert.equal(smith(r,p,'recast',0),true)
+  r.players=[p]
+  assert.equal(marketAction(r,p,{action:'recast',slot:0}),true)
+  assert.equal(p.gear[0].affix,legendary.affix)
+  assert.equal(marketAction(r,p,{action:'accept',id:lootState(p).market.recast.id}),true)
   const recast=pool.find(a=>a!==legendary.affix)
   assert.notEqual(recast,legendary.affix)
   assert.equal(p.gear[0].affix,recast)
@@ -498,7 +508,8 @@ test('protected paid rewards coexist with FIFO combat eviction and cannot be rep
   rejected(r,p,()=>claimOffer(r,p,risk.id,0))
   rejected(r,p,()=>smith(r,p,'risk'))
   r.time=75
-  assert.equal(expireOffers(r,p),3)
+  assert.equal(p.offers.filter(o=>o.dropped).length,1,'the paid replacement returned the previous weapon')
+  assert.equal(expireOffers(r,p),4)
   assert.equal(lootState(p).riskUsed,true)
 })
 
@@ -617,7 +628,8 @@ test('reconnect preserves current scope while expiry uses only unfrozen simulati
   rejected(r,p,()=>claimOffer(r,p,offer.id,0))
   const [,stale]=giveOffers(r,p,'encounter',origin(r)),beforeExpiry=lootRevision(p)
   p.online=false;r.time=stale.expires
-  assert.equal(expireOffers(r,p),3,'offline recipients are pruned when the room simulation advances')
+  assert.equal(p.offers.filter(o=>o.dropped).length,1)
+  assert.equal(expireOffers(r,p),4,'offline recipients and exchanged guns age on the same simulation clock')
   assert.equal(lootRevision(p),beforeExpiry+1)
   p.online=true;beginLootZone(r,p);atGround(p,stale)
   rejected(r,p,()=>claimOffer(r,p,stale.id,0))

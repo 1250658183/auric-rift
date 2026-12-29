@@ -12,10 +12,11 @@ import {firstShotRange} from '../shared/pass.js'
 import {chip} from './prism.js'
 import {reply} from './fields.js'
 import {awakening} from './awakening.js'
+import {onDirect,spreadFire} from './confluence.js'
 import {build,buildTuning as tuning} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {gearDamage,gearMechanism,resonanceElement,lootTuning} from '../shared/loot.js'
-import {weaponAction} from './weapon-actions.js'
+import {weaponAction,impulse} from './weapon-actions.js'
 import {chargeUltimate} from './disciplines.js'
 import {roleDefense,noteThreat,eliteDeath} from './squad.js'
 const center=e=>point(e,torsoHeight(e))
@@ -176,6 +177,8 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
       room.drops.push({x:e.x,z:e.z,y:e.base||0,id:room.uid(),mob:e.id,kind:e.elite?'core':'heal',life:28})
     }
   }
+  if(weaponDirect&&dealt)onDirect(room,p,e,harm,critical,reaction,split.broken,kill)
+  if(source==='burn'&&kill)spreadFire(room,p,e,harm)
   if(reaction==='flashover'){
     let left=3
     for(const f of room.enemies)if(f!==e&&f.hp&&!f.post&&reach(e,f)<4&&line(pos,center(f),room.map)){
@@ -297,7 +300,7 @@ export function fireWeapon(room,p,c,g,alt,commit){
 }
 
 function fieldShot(room,p,c,g,shot){
-  const trail=nearbyBell(room.map,room,p),seeking=room.projectiles.some(b=>b.seek)
+  const trail=nearbyBell(room.map,room,p),seeking=g.id!==9&&room.projectiles.some(b=>b.seek)
   if(!trail&&!seeking&&!room.danger.some(h=>h.type==='prism'&&h.facets))return false
   const o=point(p,EYE),d=aim(p.yaw,p.pitch),k=g.primaryParams
   const reach=k.range??k.speed*k.fuse
@@ -307,7 +310,7 @@ function fieldShot(room,p,c,g,shot){
   const bell=trail&&bellHit(o,d,trail.bell,limit)
   let orb
   const back=Math.min(.18,Math.max(0,(room.t-(c.at||room.t))/60))
-  for(const b of room.projectiles)if(b.seek){
+  for(const b of room.projectiles)if(seeking&&b.seek){
     const x=b.x-b.vx*back-o.x,y=b.y-b.vy*back-o.y,z=b.z-b.vz*back-o.z,f=x*d.x+y*d.y+z*d.z
     if(f>=0&&f<limit&&x*x+y*y+z*z-f*f<.49){orb=b;limit=f}
   }
@@ -336,6 +339,7 @@ export function shoot(room,p,c){
   const hits=new Map()
   let end=null,intercepted=false
   const trail=nearbyBell(room.map,room,p)
+  const pellets=g.id===1?[]:undefined
   const choke=g.id===1&&p.ads&&engraved(p,3)
   const cone=g.cone*(choke?.265:p.ads?.58:1)
   for(let i=0;i<g.pellets;i++){
@@ -355,6 +359,7 @@ export function shoot(room,p,c){
       if(f>=0&&f<near&&x*x+y*y+z*z-f*f<.49){near=f;index=j}
     }
     const lens=firstLens(room.danger,o,dir,near)
+    if(pellets&&i%2)pellets.push(tip(o,dir,lens?.distance??near))
     if(lens){
       chip(room,p,lens.h)
       if(!i)end=tip(o,dir,lens.distance)
@@ -396,7 +401,7 @@ export function shoot(room,p,c){
     }
   }
   const charge=g.id===2&&engraved(p,5)?p.charge:0
-  room.event('shot',{by:p.id,n:c.n,serial:p.shots,gun:p.gun,weapon:g.id,from:o,to:end,hit:hits.size>0||intercepted,charge})
+  room.event('shot',{by:p.id,n:c.n,serial:p.shots,gun:p.gun,weapon:g.id,from:o,to:end,hit:hits.size>0||intercepted,charge,pellets})
   if(hits.size||intercepted)p.hits++
   if(!hits.size||g.id!==0)p.series=p.focusId=0
   const lucky=hits.size>0&&luckyRoll(room,p)
@@ -414,6 +419,7 @@ export function shoot(room,p,c){
     weaponHit(room,p,e,h.d*(p.prime?2:1)*bonus,h.critical,spec,{lucky:lucky||undefined})
     if(!g.id&&engraved(p,0)&&++p.bursts%4===0)chain(room,p,center(e),2,65,e.id)
     if(g.id===2&&h.critical&&engraved(p,4))chain(room,p,center(e),1,148,e.id)
+    if(g.id===1&&e.hp&&range(o,center(e))<8)impulse(room,e,o,Math.min(1.75,h.d/g.dmg*.2))
     if(g.id===1&&engraved(p,2)&&range(o,center(e))<=10&&!ignited){
       ignited=true;room.event('blast',{pos:center(e),r:4})
       for(const f of room.enemies)if(f!==e&&f.hp&&reach(f,e)<=4&&line(center(f),center(e),room.map))

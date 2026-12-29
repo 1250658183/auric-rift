@@ -1,6 +1,7 @@
 import {guardians} from './guardians.js'
 import {maps} from './maps.js'
-import {dist,EYE,heroes,line,point} from './rules.js'
+import {boons,dist,EYE,heroes,line,point} from './rules.js'
+import {build,draftable} from './buildcraft.js'
 
 export const expeditionTuning={reach:2.6,rise:1.45,cooldown:.42,
   clear:8,fog:4,relayLead:3,fuse:2.4,blast:5.8,blastHeight:2.4,damage:24,
@@ -17,9 +18,9 @@ export const expeditionMarkers={
 }
 
 export const expeditionColors={wind:0xf5d07f,mist:0x8bf5d6,pulse:0xff9459,cache:0xb7a5ff}
-const relic={kind:'relic',amount:1,label:'遗物 ×1'}
+const relic=boon=>({kind:'relic',amount:1,boon,label:boons[boon].name})
 export const expeditionRegions=[
-  {key:'rift',title:'逆羽风',speaker:'砂羽 · 测风员',markers:['wind-vane','wind-echo'],reward:relic,
+  {key:'rift',title:'逆羽风',speaker:'砂羽 · 测风员',markers:['wind-vane','wind-echo'],reward:relic(3),
     lore:['栈桥双旗风记','谷风下沉，桥风却往山上走。旧路队靠两面方向相反的旗辨清高低。'],
     routes:[['西风账角','集市商人曾把失踪者的名字写在赊账背面，货单比石碑留得更久。'],
       ['断渠水印','水退后露出一排向上的箭头。修渠人早就把断水后的路刻在了石上。']],
@@ -28,7 +29,7 @@ export const expeditionRegions=[
     reveal:'赤獠在断层尽头。金帆岗露出前额，流沙沟有补给。',
     phases:['赤獠在叫护卫，先打断灵链，扑击锁定后再变向。','震波接得更紧，留一次跳跃给落地后的那道。'],
     barks:{linked:'第一面旗入册。沿桥去另一面，不必下到河床。',recorded:'两面旗都记下了。栈桥风记归档。'}},
-  {key:'lagoon',title:'折潮雾',speaker:'汀白 · 潮位员',markers:['mist-gauge','mist-echo'],reward:relic,
+  {key:'lagoon',title:'折潮雾',speaker:'汀白 · 潮位员',markers:['mist-gauge','mist-echo'],reward:relic(5),
     lore:['落英溪双潮谱','水尺没有升降，雾却一进一退。记下两岸回光，才知道不是海在涨潮。'],
     routes:[['白鹭回巢牌','涨水时引路牌浸没，白鹭便从同一条干石线飞回。'],
       ['水院阀签','翡翠水院的旧阀签都写着人名。开哪道闸，便把水送到哪一家。']],
@@ -46,7 +47,7 @@ export const expeditionRegions=[
     reveal:'熔锋守着百炼王座。铁砧脊远射，冷灰道补给。',
     phases:['先拆灵链；光带亮起就横移，别顺着地裂跑。','火刃从脚下过，跳起来打发亮的面甲。'],
     barks:{armed:'回压将至！退到标圈外，或绕到石柱背后。',failed:'回压阀已碎，铸币没能回收。',recorded:'安全卸压。铸币与旧泄压条都回收了。'}},
-  {key:'altar',title:'星砂计时',speaker:'夜筹 · 守时人',markers:['star-latch','star-cache'],reward:relic,
+  {key:'altar',title:'星砂计时',speaker:'夜筹 · 守时人',markers:['star-latch','star-cache'],reward:relic(build.teamwork),
     lore:['长明星砂漏','旧守台人在夜袭时打落一颗星，才能赶在封匣合拢前留下姓名。'],
     routes:[['陨石落点图','星陨祭坛的坑正对长明之巅。旧图把连线画成了撤离方向。'],
       ['无影誓片','月影圣所的长誓被磨去，只剩下四个字：不要独守。']],
@@ -58,6 +59,15 @@ export const expeditionRegions=[
       failed:'封匣闭合了。主路不受影响，继续前进。',recorded:'封匣及时打开。星砂漏归档。'}}
 ]
 
+// Only the final, explicitly activated marker delivers the named gift.
+export function expeditionPrompt(id,p){
+  const region=expeditionRegions.find(r=>r.markers.at(-1)===id)
+  if(!region)return expeditionMarkers[id]?.label
+  const {boon,label}=region.reward
+  if(boon===undefined)return expeditionMarkers[id].label+' · '+label
+  if(!draftable(p,boon))return label+'已满阶 · 换取 5 铸币'
+  return '领取'+label+' · '+boons[boon].info
+}
 function entry(region,suffix,[title,text]){
   const id=`${region.key}:${suffix}`
   return [id,{id,title,text}]

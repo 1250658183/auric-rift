@@ -1,5 +1,8 @@
 import {guns} from '../shared/weapons.js'
-import {cancelTrigger,rescueTarget} from '../shared/rules.js'
+import {cancelTrigger,rescueTarget,lifeMax,shieldMax} from '../shared/rules.js'
+import {salvagePrice} from '../shared/market.js'
+import {acceptBoon} from './confluence.js'
+import {stock,copyMarket,ticket} from './stock.js'
 import {groundPosition,canClaimGround} from '../shared/ground-loot.js'
 import {affixPool,lootAct,lootTuning,upgradeLimit,isSlot,validateLoadout,gearItem,gearCap,
   canResonate,validResonance,smithPrice} from '../shared/loot.js'
@@ -30,7 +33,7 @@ export function initKit(p,wanted){
   p.kit=Math.min(MAX,kitOf(p)+1)
   p.coins=0;p.offers=[];p.resonance=null;p.ammoRescue=[0,0,0]
   clearReload(p)
-  seats.set(p,{mastery:ids.map(()=>0),riskId:0,rev:0})
+  seats.set(p,{mastery:ids.map(()=>0),riskId:0,rev:0,reserve:[true,true,true]})
   return p
 }
 
@@ -40,6 +43,8 @@ export function beginLootZone(room,p){
   const state=seats.get(p)
   if(!room||!state||inZone(state,room))return
   state.room=room;state.scope=scope(room);state.riskId=0
+  state.market=null
+  state.market=stock(room,p,state)
   p.offers=[];touch(p)
 }
 
@@ -60,6 +65,12 @@ export function grantCoins(p,n){
   return coinsOf(p)
 }
 
+export function spendCoins(p,n){
+  if(!seats.has(p)||!Number.isSafeInteger(n)||n<=0||coinsOf(p)<n)return false
+  p.coins-=n;touch(p)
+  return true
+}
+
 // Only this injected stream is used. Clamp endpoint/bad samples without
 // rejection sampling; every pool has a bounded number of draws.
 function roll(room){
@@ -68,19 +79,29 @@ function roll(room){
 }
 const pick=(room,pool)=>pool[Math.floor(roll(room)*pool.length)]
 const serial=room=>serials.get(room)??0
+// Two separate slots for incoming gifts prevent another player from
+// displacing a teammate's private drops or their paid risk offer.
+const incoming=(p,o)=>o.sharedBy!==undefined&&o.sharedBy!==p.id
+function queueOffer(p,state,added){
+  const queue=[...p.offers,...added]
+  const personal=o=>!incoming(p,o)
+  while(queue.filter(personal).length>t.maxOffers)
+    queue.splice(queue.findIndex(o=>o.id!==state.riskId&&personal(o)),1)
+  while(queue.filter(o=>incoming(p,o)).length>2)
+    queue.splice(queue.findIndex(o=>incoming(p,o)),1)
+  p.offers=queue
+}
 function addOffers(room,p,state,items){
   const start=serial(room),added=items.map((item,i)=>({id:start+i+1,...item}))
   serials.set(room,start+items.length)
-  const queue=[...p.offers,...added]
-  while(queue.length>t.maxOffers)queue.splice(queue.findIndex(o=>o.id!==state.riskId),1)
-  p.offers=queue;touch(p)
+  queueOffer(p,state,added);touch(p)
   return added.map(cloneOffer)
 }
 
 const rewards={
   kill:{coins:1,count:0,quality:0},elite:{coins:3,count:1,quality:.12},
   encounter:{coins:5,count:2,quality:0},guardian:{coins:8,count:2,quality:.18},
-  hunt:{coins:8,count:2,quality:.28}
+  hunt:{coins:8,count:2,quality:.28},bounty:{coins:12,count:1,quality:1}
 }
 const maxRarity=[1,2,2,3]
 function rewardItem(room,state,pool,act,quality){
@@ -102,7 +123,11 @@ export function giveOffers(room,p,source,origin){
   grantCoins(p,coins)
   if(!count||serial(room)>MAX-count)return []
   const act=actOf(room),pools=count===1?[ids]:[p.loadout,ids.filter(gun=>!p.loadout.includes(gun))]
-  const items=pools.map(pool=>rewardItem(room,state,pool,act,quality))
+  const items=pools.map(pool=>{
+    if(source!=='bounty')return rewardItem(room,state,pool,act,quality)
+    const gun=pick(room,pool)
+    return {gun,level:Math.max(state.mastery[gun],act+1),rarity:3,affix:pick(room,affixPool(gun,3))}
+  })
   const ground=groundPosition(room.map,origin),expires=room.time+75
   if(!ground||!Number.isFinite(room.time)||room.time<0||!Number.isFinite(expires))return []
   return addOffers(room,p,state,items.map(item=>({...item,ground:{...ground},expires})))
@@ -117,7 +142,7 @@ function install(p,slot,item){
   if(slot!==p.gun)return
   // Abort the old weapon's in-hand actions without skipping existing recovery.
   cancelTrigger(p)
-  Object.assign(p,{reload:0,reloadSpan:0,ads:false,focus:0,charge:0,flash:0,
+  Object.assign(p,{vent:0,venting:false,heatRest:0,edge:0,reload:0,reloadSpan:0,ads:false,focus:0,charge:0,flash:0,
     prime:false,bursts:0,series:0,focusId:0,focusUntil:0})
   p.swap=Math.max(.225,Number.isFinite(p.swap)?p.swap:0)
   p.refire=Math.max(.176,Number.isFinite(p.refire)?p.refire:0)
@@ -132,10 +157,7 @@ export function claimOffer(room,p,id,slot){
     room.paused||room.wait||!Array.isArray(room.players)||rescueTarget(p,room.players,room.map))return false
   const {gun,level,rarity,affix}=offer,old=p.gear[slot]
   if(old.gun===gun&&old.level===level&&old.rarity===rarity&&old.affix===affix)return false
-  install(p,slot,{gun,level,rarity,affix})
-  p.offers=p.offers.filter(o=>o.id!==id)
-  p.kit=kitOf(p)+1;touch(p)
-  return true
+  return replace(room,p,state,slot,offer)
 }
 
 function risk(room,p,state,balance,act){
@@ -158,7 +180,8 @@ function risk(room,p,state,balance,act){
 // explicit sixth argument for the mode (defaults to 'element').
 export function smith(room,p,action,slot,other,mode='element'){
   const state=seats.get(p)
-  if(room?.phase!=='forge'||!state)return false
+  // Recasts must go through marketAction's quote-and-confirm path.
+  if(room?.phase!=='forge'||!state||action==='recast')return false
   if(action==='resonance'){
     if(mode!=='element'&&mode!=='reload')return false
     action=mode
@@ -173,16 +196,8 @@ export function smith(room,p,action,slot,other,mode='element'){
     if(p.resonance?.mode===action&&p.resonance.slots?.[0]===a&&p.resonance.slots?.[1]===b)return false
     p.resonance={mode:action,slots:[a,b]}
     clearReload(p)
-  }else{
-    const item={...p.gear[slot]}
-    if(action==='upgrade'){
-      item.level++
-      state.mastery[item.gun]=item.level
-      // Offer previews and actual claims agree even when a drop predates the imprint.
-      p.offers=p.offers.map(o=>o.gun===item.gun&&o.level<item.level?{...o,level:item.level}:o)
-    }else item.affix=pick(room,affixPool(item.gun,item.rarity).filter(a=>a!==item.affix))
-    install(p,slot,item)
-  }
+  }else if(action==='upgrade')upgrade(p,state,slot)
+  else return false
   p.coins=coins-price;p.kit=kitOf(p)+1;touch(p)
   return true
 }
@@ -194,6 +209,183 @@ export function lootState(p){
     const item=gearItem(p,slot)
     return item?.gun===gun?{gun,level:item.level,rarity:item.rarity,affix:item.affix}:{gun,level:0,rarity:0,affix:0}
   }),kit:kitOf(p),coins:coinsOf(p),offers:state?p.offers.map(cloneOffer):[],
+  market:copyMarket(state?.market),
   mastery:state?.mastery.slice()??ids.map(()=>0),riskUsed:!!state?.riskId,
   resonance:validResonance(p)?{mode:p.resonance.mode,slots:p.resonance.slots.slice()}:null}
+}
+
+// The receiver's mastery is a floor. A shared pickup can be above a giver's
+// floor on one seat without silently altering the other seats' gear.
+function upgrade(p,state,slot){
+  const item={...p.gear[slot],level:p.gear[slot].level+1}
+  state.mastery[item.gun]=Math.max(state.mastery[item.gun],item.level)
+  const adjust=o=>o.gun===item.gun&&o.level<item.level?{...o,level:item.level}:o
+  p.offers=p.offers.map(adjust)
+  if(state.market)state.market.items=state.market.items.map(adjust)
+  install(p,slot,item)
+}
+function withdraw(room,p,o){
+  p.offers=p.offers.filter(item=>item.id!==o.id)
+  if(o.sharedBy===undefined)return
+  for(const q of room.players){
+    if(q===p||!q.offers?.some(item=>item.id===o.id))continue
+    q.offers=q.offers.filter(item=>item.id!==o.id)
+    touch(q)
+  }
+}
+function publish(room,p,o){
+  const peers=room.players.filter(q=>q!==p&&q.online&&seats.has(q)&&inZone(seats.get(q),room))
+  if(!peers.length||o.sharedBy!==undefined)return false
+  o.sharedBy=p.id
+  for(const q of peers){
+    const state=seats.get(q)
+    const view=cloneOffer(o)
+    view.level=Math.max(view.level,state.mastery[view.gun])
+    queueOffer(q,state,[view]);touch(q)
+  }
+  room.event?.('lootMark',{by:p.id,gun:o.gun,pos:{...o.ground}})
+  return true
+}
+
+// Toss the old gun into the player's view without sending it through
+// cover or down through a bridge. Prefer an immediately reachable point.
+function dropPoint(room,p){
+  if(Number.isFinite(p.yaw)){
+    const front={x:p.x+1.15*Math.sin(p.yaw),y:p.y+.45,z:p.z-1.15*Math.cos(p.yaw)}
+    const ground=groundPosition(room.map,front)
+    if(ground&&canClaimGround(room,p,{ground,expires:room.time+75}))return ground
+  }
+  return groundPosition(room.map,p)
+}
+
+function replace(room,p,state,slot,item,donate=false){
+  if(!isSlot(slot)||serial(room)>=MAX||p.loadout.some((gun,i)=>gun===item.gun&&i!==slot))return false
+  // Existing pickup or camp centre is a safe fallback for airborne exchanges.
+  const ground=dropPoint(room,p)??item.ground??
+    (room.phase==='forge'&&groundPosition(room.map,room.map.points?.[room.site??0]))
+  if(!ground)return false
+  const old={...p.gear[slot],dropped:true,ground:{...ground},expires:room.time+75,
+    reserve:state.reserve[slot],ammo:p.ammo[slot],rescue:p.ammoRescue[slot]}
+  if(!item.kind&&!donate)withdraw(room,p,item)
+  install(p,slot,{gun:item.gun,level:item.level,rarity:item.rarity,affix:item.affix})
+  // Picking up an exchanged gun must not mint a full magazine or reset
+  // its legendary continuation timer, even when it changes hands.
+  if(item.dropped){
+    p.ammo[slot]=Math.min(p.ammo[slot],item.ammo)
+    p.ammoRescue[slot]=Math.max(p.ammoRescue[slot],item.rescue)
+  }
+  state.reserve[slot]=!!item.reserve
+  if(state.market.recast?.slot===slot){
+    state.market.recast=null
+    state.market.rev=ticket(room)
+  }
+  old.id=serial(room)+1;serials.set(room,old.id)
+  queueOffer(p,state,[old])
+  if(donate)publish(room,p,old)
+  p.kit=kitOf(p)+1;touch(p)
+  return true
+}
+
+function swap(p,state,a,b){
+  if(!isSlot(a)||!isSlot(b)||a===b)return false
+  for(const arr of [p.gear,p.loadout,p.ammo,p.ammoRescue,p.backgroundReload,p.backgroundSpan,state.reserve]){
+    if(!Array.isArray(arr))continue
+    const tmp=arr[a];arr[a]=arr[b];arr[b]=tmp
+  }
+  // Preserve what is actually in hand, including any ongoing reload.
+  const moved=i=>i===a?b:i===b?a:i
+  p.gun=moved(p.gun)
+  if(p.resonance)p.resonance.slots=p.resonance.slots.map(moved).sort()
+  if(state.market.recast)state.market.recast.slot=moved(state.market.recast.slot)
+  p.kit++;touch(p)
+  return true
+}
+
+function purchase(room,p,state,m){
+  const item=state.market.items.find(i=>i.id===m.id)
+  if(!item||item.sold||coinsOf(p)<item.price)return false
+  if(item.kind==='gun'){
+    if(!replace(room,p,state,m.slot,item))return false
+  }else if(item.kind==='relic'){
+    if(m.confirm!==true||!acceptBoon(p,item.boon))return false
+    // Do not leave a capped choice in the current draft.
+    room.syncDraft(p)
+  }else if(item.kind==='heal'){
+    if(p.hp>=lifeMax(p)&&p.sh>=shieldMax(p))return false
+    p.hp=Math.min(lifeMax(p),p.hp+item.hp)
+    p.sh=Math.min(shieldMax(p),p.sh+item.sh)
+  }else if(item.kind==='upgrade'){
+    const old=gearItem(p,m.slot)
+    if(!isSlot(m.slot)||!old||old.level>=upgradeLimit(actOf(room)))return false
+    upgrade(p,state,m.slot)
+    p.kit++
+  }else return false
+  item.sold=true
+  p.coins-=item.price
+  state.market.rev=ticket(room)
+  touch(p)
+  return true
+}
+
+function recast(room,p,state,m){
+  const shop=state.market,quote=shop.recast
+  if(m.action==='recast'){
+    const price=smithPrice(p,'recast',m.slot,actOf(room))
+    if(quote||price===null||coinsOf(p)<price)return false
+    const gear=p.gear[m.slot]
+    const pool=affixPool(gear.gun,gear.rarity).filter(a=>a!==gear.affix)
+    if(!pool.length)return false
+    shop.recast={id:ticket(room),slot:m.slot,affix:pick(room,pool)}
+    p.coins-=price
+  }else{
+    if(!quote||m.id!==quote.id)return false
+    if(m.action==='accept'){
+      const item={...p.gear[quote.slot],affix:quote.affix}
+      install(p,quote.slot,item);p.kit++
+    }
+    shop.recast=null
+  }
+  shop.rev=ticket(room);touch(p)
+  return true
+}
+
+// The socket checks epoch and kit before calling. Each economic transaction
+// also consumes one specific offer, shelf revision or paid recast quote.
+export function marketAction(room,p,m){
+  const state=seats.get(p)
+  if(!m||!state||!active(room)||!inZone(state,room)||room.wait||room.paused||
+    !room.players.includes(p)||!p.online||!Number.isFinite(p.hp)||p.hp<=0||kitOf(p)>=MAX||
+    room.phase==='forge'&&p.choice!=null||rescueTarget(p,room.players,room.map))return false
+  if(m.action==='swap')return swap(p,state,m.slot,m.other)
+  if(m.action==='donate'){
+    if(!isSlot(m.slot)||!room.players.some(q=>q!==p&&q.online&&seats.has(q)&&inZone(seats.get(q),room)))return false
+    const old=p.gear[m.slot]
+    if(old.gun<3&&!old.level&&!old.rarity)return false
+    const gun=[0,1,2].find(i=>!p.loadout.includes(i))??old.gun
+    return replace(room,p,state,m.slot,{gun,level:0,rarity:0,affix:0,reserve:true,dropped:true,ammo:0,rescue:0},true)
+  }
+  if(m.action==='share'||m.action==='salvage'){
+    const o=p.offers.find(item=>item.id===m.id)
+    if(!o||!canClaimGround(room,p,o))return false
+    if(m.action==='share'){
+      if(!publish(room,p,o))return false
+      touch(p)
+      return true
+    }
+    const coins=Math.min(t.coinCap-coinsOf(p),salvagePrice(o))
+    if(coins<=0)return false
+    withdraw(room,p,o);grantCoins(p,coins)
+    room.event?.('salvage',{by:p.id,coins,pos:{...o.ground}})
+    return true
+  }
+  if(room.phase!=='forge')return false
+  if(m.action==='buy')return purchase(room,p,state,m)
+  if(m.action==='refresh'){
+    const shop=state.market
+    if(m.rev!==shop.rev||!spendCoins(p,shop.price))return false
+    state.market=stock(room,p,state,shop.refreshes+1)
+    return true
+  }
+  if(['recast','accept','keep'].includes(m.action))return recast(room,p,state,m)
+  return false
 }
