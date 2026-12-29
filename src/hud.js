@@ -22,7 +22,7 @@ import {noticeTime,passRoad,firstShotRange} from '../shared/pass.js'
 import {activeAwakening,awakeningRank,tiers} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {gearAltAmmo,gearItem,rarities} from '../shared/loot.js'
-import {resonanceCue} from './resonance.js'
+import {pairCue} from './resonance-cue.js'
 import {stationNames,focusStation} from '../shared/camp.js'
 import {wallContact} from '../shared/rules.js'
 import {disciplines,ultimateLevel} from '../shared/disciplines.js'
@@ -154,8 +154,8 @@ export function hud(g,p){
   const model=gear?.level?'Lv. '+gear.level:w.type
   const spent=ammo<altCost||hive&&!hive.hasTarget
   const mode=hive?' data-mode="'+hive.mode+'"':''
-  const pair=resonanceCue(p)
-  html('gun',(pair?'<small class="pairCue">'+pair+'</small>':'')+'<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
+  const pair=pairCue(g,p)
+  html('gun',(pair?'<small class="pairCue"'+(pair.hit?' data-hit':'')+'>'+pair.text+'</small>':'')+'<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
     '<small class="altCue"'+mode+(spent?' data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+altName+' · '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
   const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>

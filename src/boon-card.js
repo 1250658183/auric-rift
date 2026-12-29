@@ -84,17 +84,17 @@ function effects(n,p,q){
   }
 }
 
-function resonance(p,n){
+function setPreview(p,n){
   const pair=Object.entries(constellations).find(([,set])=>set.pieces.includes(n))
   if(!pair)return ''
   const [family,set]=pair
   const owned=p.mods[n]>0,have=pieceCount(p,set),after=have+Number(!owned)
-  const active=after>=4?4:after>=2?2:0,trigger=active>have
-  const progress=trigger?'激活 '+active+' 件':after>=4?'4 件已激活':after+' / '+(after>=2?4:2)+' 件'
+  const threshold=after>2?4:2,trigger=!owned&&after===threshold
+  const progress=trigger?'激活 '+threshold+' 件':after>=threshold?threshold+' 件生效':after+' / '+threshold+' 件'
   const match=buildThemes[equippedGun(p)?.element]?.includes(n)
-  const tag=match?'武器契合':owned?'升级不增件':trigger?'新共鸣':'共鸣'
+  const tag=match?'武器契合':owned?'不增件':''
   return '<small class="synergy" data-family="'+family+'" data-trigger="'+trigger+'"><strong>'+
-    set.name+'</strong><em>'+progress+'</em><i>'+tag+'</i></small>'
+    set.name+'套装</strong><em>'+progress+'</em>'+(tag?'<i>'+tag+'</i>':'')+'</small>'
 }
 
 const roman=['未觉醒','Ⅰ','Ⅱ','Ⅲ']
@@ -120,7 +120,7 @@ export function boonCard({n,i,p={},selected=false}){
     '<span class="bcEffects"><strong>'+gain+'</strong>'+
     '<span class="'+(dual?'bcCost':'bcNote')+'">'+(dual?'代价 · ':'')+note+'</span>'+
     (extra?'<span class="bcNote">'+extra+'</span>':'')+'</span>'+
-    resonance(player,n)+'</button>'
+    setPreview(player,n)+'</button>'
 }
 
 // The stamped outer edge, luminous inlay and cut facets use a local 64-unit

@@ -20,6 +20,8 @@ test('all offered cards have a distinct silhouette, stable input hooks and an ex
     const kind={awakening:'awakening',boon:'common',relic:'dual-edge'}[v.kind]
     assert.ok(html.includes('data-boon-kind="'+kind+'"'))
     assert.ok(html.includes(v.name)&&html.includes('class="synergy"'))
+    assert.doesNotMatch(html,/共鸣/)
+    assert.equal(plain(html).match(/套装/g)?.length,1)
     assert.equal(html.includes('class="bcCost"'),v.kind==='relic')
     const edge=html.match(/<path d="([^"]+)" fill="url\(#([^)]+)\)"/)
     assert.ok(edge&&html.includes('<linearGradient id="'+edge[2]+'"'),v.name)
@@ -76,22 +78,27 @@ test('before and after values use the same hero, tuning, slot and existing penal
   }
 })
 
-test('only a new set piece can trigger two and four piece resonance',()=>{
+test('set progress marks the second and fourth unique piece without counting rank upgrades',()=>{
   for(const set of Object.values(constellations)){
-    const p=player(),[a,b,c,d]=set.pieces
-    assert.ok(plain(card(a,p)).includes(set.name+' 1 / 2 件'))
+    const p=player(),[a,b,c,d,e]=set.pieces
+    assert.ok(plain(card(a,p)).includes(set.name+'套装 1 / 2 件'))
     p.mods[a]=1
     assert.doesNotMatch(card(a,p),/data-trigger="true"/)
-    assert.ok(plain(card(a,p)).includes(set.name+' 1 / 2 件'))
-    assert.ok(plain(card(b,p)).includes('激活 2 件'))
+    assert.ok(plain(card(a,p)).includes(set.name+'套装 1 / 2 件'))
+    assert.match(card(b,p),/data-trigger="true"/)
+    assert.ok(plain(card(b,p)).includes(set.name+'套装 激活 2 件'))
     p.mods[b]=1
-    assert.ok(plain(card(c,p)).includes(set.name+' 3 / 4 件'))
+    assert.ok(plain(card(a,p)).includes(set.name+'套装 2 件生效'))
+    assert.doesNotMatch(card(a,p),/data-trigger="true"/)
+    assert.ok(plain(card(c,p)).includes(set.name+'套装 3 / 4 件'))
     p.mods[c]=1
     assert.doesNotMatch(card(a,p),/data-trigger="true"/)
     assert.match(card(d,p),/data-trigger="true"/)
-    assert.ok(plain(card(d,p)).includes('激活 4 件'))
+    assert.ok(plain(card(d,p)).includes(set.name+'套装 激活 4 件'))
     p.mods[d]=1
-    assert.ok(plain(card(a,p)).includes('4 件已激活'))
+    assert.ok(plain(card(a,p)).includes(set.name+'套装 4 件生效'))
+    assert.ok(plain(card(e,p)).includes(set.name+'套装 4 件生效'))
+    assert.doesNotMatch(card(e,p),/data-trigger="true"/)
   }
   const p=player()
   assert.match(card(0,p),/武器契合/)

@@ -68,7 +68,7 @@ function wire(...rooms){
 }
 
 test('draft contract keeps legacy IDs, adds thirty commons and six three-rank routes',()=>{
-  assert.equal(PROTOCOL,32);assert.equal(RELOADED,16)
+  assert.equal(PROTOCOL,33);assert.equal(RELOADED,16)
   assert.deepEqual(Object.values(build).filter(n=>n<25),[12,13,14,15,16,17,18,19,20,21,22,23,24])
   assert.equal(newCommons.length,30)
   assert.ok(boons.slice(0,16).every(b=>b.kind==='boon'))

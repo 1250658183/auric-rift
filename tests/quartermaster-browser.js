@@ -82,20 +82,71 @@ try{
     await page.getByText('刷新货架').click();await action('refresh')
     await page.evaluate(()=>workshop.smithy(menu))
     await shot('smithy')
+    // Render the sparse states using the same private-kit data as a real visit.
+    // Restore the original loadout before placing orders with the authority.
+    const twins=page.locator('.qm-twins')
+    const preview=async ids=>{
+      await page.evaluate(ids=>{
+        const kit=menu.g.inventory
+        kit.loadout=ids
+        kit.gear=ids.map(gun=>({gun,level:0,rarity:gun===2?0:2,affix:0}))
+        workshop.refreshQuartermaster(menu)
+      },ids)
+      await twins.scrollIntoViewIfNeeded()
+    }
+    await preview([0,2,4])
+    assert.equal(await twins.locator('.qm-pair-buy:visible').count(),1)
+    assert.match(await twins.innerText(),/切枪.*自动装弹/s)
+    assert.doesNotMatch(await twins.innerText(),/开火|二选一|换一组/)
+    await shot('same')
+    await preview([0,1,4])
+    const cyclePair=twins.locator('.qm-pair-next')
+    for(let i=0;i<3;i++)await cyclePair.click()
+    assert.equal(await page.evaluate(()=>outbox.length),0)
+    await shot('three')
+    await page.evaluate(()=>{
+      menu.g.inventory.gear.slice(1).forEach(w=>w.rarity=0)
+      workshop.refreshQuartermaster(menu)
+    })
+    assert.match(await twins.innerText(),/再装备 1 把/)
+    assert.doesNotMatch(await twins.innerText(),/印记|◆|切枪|开火|二选一|换一组/)
+    assert.equal(await twins.locator('.qm-pair-buy:visible').count(),0)
+    await shot('missing')
+    await twins.getByText('去行商').click()
+    assert.equal(await page.locator('.qm-stock[data-suggested=true]').count(),1)
+    assert.doesNotMatch(await page.locator('.qm-tabbar [aria-pressed=true]').innerText(),/风隼/)
+    await shot('stock')
+    await page.getByText('回工匠').click()
+    assert.match(await twins.innerText(),/再装备 1 把/)
+    assert.equal(await page.evaluate(()=>outbox.length),0)
+    await sync()
     // Eligibility, price, replacement and acknowledgement must agree with
     // the authority even after a player has claimed the camp reward.
     p.choice=0;p.campReady=true
     await sync()
     for(const mode of ['element','reload']){
       const balance=p.coins,button=page.locator('[data-action='+mode+']')
+      const panel=page.locator('.qm-twins')
+      assert.ok((await panel.innerText()).replace(/\s/g,'').length<=48)
+      assert.doesNotMatch(await panel.innerText(),/1\.2|印记|推荐|同一目标/)
+      const more=panel.locator('summary')
+      await more.click()
+      assert.match(await panel.innerText(),/1\.2 秒.*印记/s)
+      await more.click()
       await button.click()
+      if(mode==='reload'){
+        assert.match(await button.innerText(),/确认替换/)
+        await sync()
+        assert.equal(await page.evaluate(()=>outbox.length),0)
+        await button.click()
+      }
       await action(mode)
       assert.equal(p.resonance.mode,mode)
       assert.deepEqual(p.resonance.slots,[0,1])
       assert.equal(p.coins,balance-smithPrice(p,mode))
       assert.equal(await button.isDisabled(),true)
-      const active=page.locator('.qm-lesson[data-state=active]')
-      assert.match(await active.innerText(),mode==='element'?/无需切枪/:/后台装满/)
+      const active=page.locator('.qm-pair-buy[data-state=active]')
+      assert.match(await active.innerText(),mode==='element'?/开火.*过载破盾/s:/切枪.*自动装弹/s)
       await shot(mode)
     }
     await page.getByText('重铸词缀').first().click()

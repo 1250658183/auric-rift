@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {guns} from '../shared/weapons.js'
 import {affixPool,gearDamage,gearMechanism,gearCap,lootTuning} from '../shared/loot.js'
 import {boons,cycle,DT,FIRE,ALT,SWAP,RELOAD,IDLE,loadTime} from '../shared/rules.js'
+import {Run} from '../server/run.js'
+import {lootState,smith} from '../server/loot.js'
 
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`)
 function player(){
@@ -135,14 +137,104 @@ test('manual reload progress transfers once and external full refills cancel bac
   assert.equal(cycle(p,{reload:true})&RELOAD,RELOAD)
   for(let i=0;i<20;i++)cycle(p,IDLE)
   const remaining=p.reload
-  cycle(p,{gun:1})
+  cycle(p,{gun:2})
   near(p.backgroundReload[0],remaining)
   p.ammo[0]=gearCap(p,0)
   cycle(p,IDLE)
   assert.equal(p.backgroundReload[0],0);assert.equal(p.backgroundSpan[0],0)
-  const q=linked();q.ammo[0]=0
-  cycle(q,{gun:2})
-  assert.equal(q.backgroundReload[0],0,'switch outside the linked pair gives no supply')
+})
+
+test('all weapon models use their own original reload time when holstered for an unrelated gun',()=>{
+  for(const g of guns){
+    const p=linked()
+    p.loadout=p.loadout.map(i=>(g.id+i)%guns.length)
+    p.gear=p.gear.map((item,i)=>({...item,gun:p.loadout[i]}))
+    p.mods[2]=1
+    const full=gearCap(p,0)
+    for(const count of new Set([0,full-1,full])){
+      const q=structuredClone(p)
+      q.ammo[0]=count
+      const duration=count===full?0:loadTime(q)
+      assert.equal(cycle(q,{gun:2}),SWAP)
+      assert.equal(q.ammo[0],count)
+      assert.deepEqual(q.backgroundReload,[duration,0,0],g.name)
+      assert.deepEqual(q.backgroundSpan,[duration,0,0])
+    }
+  }
+})
+
+test('cyclic touch swaps can leave both linked guns reloading, never the third one',()=>{
+  for(let a=0;a<3;a++){
+    const b=(a+1)%3,third=(a+2)%3,p=linked()
+    p.resonance.slots=[a,b]
+    p.gun=a;p.ammo=[2,2,2]
+    const first=loadTime(p)
+    cycle(p,{gun:b})
+    for(let i=0;i<15;i++)cycle(p,IDLE)
+    const second=loadTime(p)
+    assert.equal(cycle(p,{gun:third}),SWAP)
+    near(p.backgroundReload[a],first-16*DT)
+    near(p.backgroundReload[b],second)
+    assert.equal(p.reload,0)
+    for(let i=0;i<15;i++)cycle(p,IDLE)
+    assert.equal(cycle(p,{gun:a}),SWAP)
+    near(p.reload,first-32*DT);near(p.reloadSpan,first)
+    near(p.backgroundReload[b],second-16*DT)
+    assert.equal(p.backgroundReload[third],0)
+    assert.deepEqual(p.ammo,[2,2,2])
+    for(let i=0;i<180;i++)cycle(p,IDLE)
+    assert.equal(p.ammo[a],gearCap(p,a))
+    assert.equal(p.ammo[b],gearCap(p,b))
+    assert.equal(p.ammo[third],2)
+    assert.deepEqual(p.backgroundReload,[0,0,0])
+    assert.deepEqual(p.backgroundSpan,[0,0,0])
+  }
+})
+
+test('losing a supply link while holding the third weapon cancels both pending loads without rewards',()=>{
+  for(const lost of ['rarity','replaced']){
+    const p=linked();p.ammo=[1,2,3]
+    cycle(p,{gun:1})
+    for(let i=0;i<15;i++)cycle(p,IDLE)
+    cycle(p,{gun:2})
+    assert.ok(p.backgroundReload[0]>0&&p.backgroundReload[1]>0)
+    if(lost==='rarity')p.gear[1].rarity=1
+    else p.resonance.mode='element'
+    for(let i=0;i<180;i++)assert.equal(cycle(p,IDLE)&RELOADED,0)
+    assert.deepEqual(p.backgroundReload,[0,0,0])
+    assert.deepEqual(p.backgroundSpan,[0,0,0])
+    assert.deepEqual(p.ammo,[1,2,3])
+  }
+})
+
+test('server and client replay agree across a cyclic switch, a manual cancellation and a mid-load resync',()=>{
+  const room=new Run('SUPPLY',true,42),p=room.join('tester',0)
+  room.start(false)
+  room.phase='forge';p.coins=60
+  for(const item of p.gear)item.rarity=2
+  assert.ok(smith(room,p,'reload',0,2))
+  room.phase='play';p.ammo=[3,2,0]
+  const snapshot=()=>{
+    const {gear,resonance}=lootState(p)
+    return structuredClone({...room.snapshot().players[0],gear,resonance,
+      ammoRescue:p.ammoRescue,backgroundReload:p.backgroundReload,backgroundSpan:p.backgroundSpan})
+  }
+  let predicted=snapshot()
+  for(let i=0;i<210;i++){
+    const gun=i<16?1:i<32?2:i<48?0:1
+    const c={...IDLE,n:i+1,gun,reload:i===15,yaw:0,pitch:0}
+    cycle(predicted,c)
+    room.control(p,c)
+    for(const key of ['gun','ammo','reload','reloadSpan','swap','backgroundReload','backgroundSpan'])
+      assert.deepEqual(predicted[key],p[key],key+' on tick '+i)
+    if(i===15)assert.ok(p.reload>0)
+    if(i===16)assert.equal(p.backgroundReload[1],0)
+    if(i===48){
+      assert.ok(p.backgroundReload[0]>0&&p.backgroundReload[2]>0)
+      predicted=snapshot()
+    }
+  }
+  assert.deepEqual(p.ammo,[gearCap(p,0),2,gearCap(p,2)])
 })
 
 test('background reload follows elapsed simulation time at 30/60/144Hz and cooldown survives reload',()=>{
@@ -180,7 +272,7 @@ function runner(hero=0){
 }
 
 test('third-batch build IDs preserve the legacy ledger and classify every added entry explicitly',()=>{
-  assert.equal(PROTOCOL,32);assert.equal(RELOADED,16);assert.equal(boons.length,36)
+  assert.equal(PROTOCOL,33);assert.equal(RELOADED,16);assert.equal(boons.length,36)
   assert.deepEqual(boons.slice(0,25).map(b=>b.name),[
     '雷池','炽心','烈风','飞羽','星火','护心镜','日冕','逆流','拔刃','共振','破甲','丰饶',
     '吉兆','元素导体','同调','崩甲','碎镜过载','震膛','轻骨','贯天雷','联弧供弹','守誓壁垒','炉心挑战','断命','暗渡'

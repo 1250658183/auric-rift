@@ -118,26 +118,116 @@ test('insufficient funds, pending blessing, stale quote and disconnected seat ca
   assert.equal(upgrade.getAttribute('aria-disabled'),'true')
 })
 
-test('recommended partner, reverse trigger lesson and engravings follow selected guns in the pack',t=>{
+test('automatic pairing, short pack receipt and engravings follow selected guns in the pack',t=>{
   const {menu,p,action,apply,query,sent,sync}=forge(t)
   p.runes=63
   for(const i of [0,2])p.gear[i].rarity=2
   sync();smithy(menu)
-  assert.match(query('qm-twins').textContent,/推荐/)
+  assert.match(query('qm-pair-art').textContent,/风隼.*星轨/)
   action('element').onclick()
   const m=apply('element')
   assert.equal(m.slot,0);assert.equal(m.other,2)
   action('element').onclick();assert.equal(sent.length,0)
   assert.match(query('qm-twins').textContent,/已生效/)
+  action('reload').onclick();assert.equal(sent.length,0)
+  assert.match(action('reload').textContent,/确认替换/)
   action('reload').onclick();apply('reload')
   spoils(menu)
   for(const i of [0,2,1]){
     query('qm-picker').children[i].onclick()
     const effects=query('qm-effects').textContent,link=activeResonance(p,i)
-    if(link){assert.ok(effects.includes(link.tip));assert.ok(effects.includes(link.benefit))}
-    else assert.doesNotMatch(effects,/供弹共鸣/)
+    if(link)assert.ok(effects.includes(link.summary))
+    else assert.doesNotMatch(effects,/共鸣/)
     for(const line of equippedEngravings(p,i))assert.ok(effects.includes(line))
   }
+})
+
+test('only a real pair is offered, including two reserves with the same element',t=>{
+  const {menu,p,query,sent,action,apply,sync}=forge(t,{loadout:[1,0,4]})
+  p.gear[1].rarity=3;sync();smithy(menu)
+  assert.match(query('qm-pair-empty').textContent,/再装备 1 把/)
+  assert.ok(query('qm-pair-options').hidden)
+  p.gear[2].rarity=2;sync()
+  assert.ok(query('qm-pair-empty').hidden)
+  assert.ok(query('qm-pair-next').hidden)
+  assert.ok(action('element').hidden)
+  action('element').onclick();assert.equal(sent.length,0)
+  action('reload').onclick();action('reload').onclick()
+  const m=apply('reload')
+  assert.deepEqual([m.slot,m.other],[1,2])
+  assert.equal(p.coins,102)
+})
+
+test('cycling three pairs is free and changing the pair or wallet invalidates confirmation',t=>{
+  const {menu,p,query,sent,action,apply,sync}=forge(t)
+  p.gear.forEach(w=>w.rarity=2)
+  sync();smithy(menu)
+  const next=query('qm-pair-next')
+  assert.equal(next.hidden,false)
+  for(const names of ['风隼熔脉','风隼星轨','熔脉星轨']){
+    assert.equal(query('qm-pair-art').textContent,names)
+    next.onclick()
+  }
+  assert.equal(sent.length,0)
+  action('reload').onclick();apply('reload')
+  action('element').onclick()
+  assert.match(action('element').textContent,/确认替换/)
+  next.onclick()
+  assert.doesNotMatch(action('element').textContent,/确认替换/)
+  action('element').onclick()
+  grantCoins(p,1);sync()
+  action('element').onclick()
+  assert.equal(sent.length,0)
+  next.onclick();next.onclick()
+  assert.match(query('qm-twins').textContent,/将替换 风隼 \+ 熔脉/)
+  action('element').onclick()
+  assert.equal(sent.length,0)
+  action('element').onclick();apply('element')
+  assert.equal(p.coins,85)
+  assert.deepEqual(p.resonance,{mode:'element',slots:[1,2]})
+  assert.equal(query('qm-pair-art').textContent,'熔脉星轨')
+})
+
+test('only one shortfall, no deduction during recast, disconnection or a stale quote',t=>{
+  const {menu,p,query,sent,action,apply,sync,refresh}=forge(t,{coins:7})
+  p.gear[0].rarity=p.gear[1].rarity=2
+  sync();smithy(menu)
+  assert.equal(query('qm-twins').textContent.match(/还差 11 铸币/g).length,1)
+  action('reload').onclick()
+  grantCoins(p,50);sync()
+  action('recast').onclick();apply('recast')
+  action('element').onclick()
+  assert.equal(sent.length,0)
+  query('qm-recast').children[0].onclick();apply('keep')
+  menu.g.online=false;refresh();action('reload').onclick()
+  menu.g.online=true;refresh()
+  menu.g.inventory.kit++;action('element').onclick()
+  assert.equal(sent.length,0)
+})
+
+test('a trip to the merchant fills two different slots and returns to an eligible pair',t=>{
+  const {menu,p,query,sent,action,apply}=forge(t)
+  smithy(menu)
+  const shop=query('qm-pair-empty').children[1]
+  assert.equal(shop.hidden,false)
+  shop.onclick()
+  assert.equal(menu.mode,'peddler')
+  const used=[]
+  for(let i=0;i<2;i++){
+    const item=query('qm-shelf').find(n=>n.dataset.suggested==='true')
+    const buy=item.querySelector('.qm-buy')
+    buy.onclick();assert.equal(sent.length,0)
+    buy.onclick();const paid=apply('buy')
+    assert.ok(!used.includes(paid.slot))
+    used.push(paid.slot)
+  }
+  assert.ok(used.every(i=>p.gear[i].rarity>=2))
+  assert.equal(query('qm-shelf').find(n=>n.dataset.suggested==='true'),undefined)
+  query('qm-back-to-smith').onclick()
+  assert.equal(menu.mode,'smithy')
+  assert.equal(query('qm-pair-options').hidden,false)
+  action('reload').onclick();apply('reload')
+  assert.deepEqual(p.resonance.slots,used.sort())
 })
 
 test('after choosing a blessing paid recast still requires an explicit decision and blocks upgrades',t=>{
@@ -177,7 +267,8 @@ test('blood pact needs two deliberate presses, rechecks HP and locks for the are
 test('the forge explains rarity without charging for an impossible pairing or blood pact',t=>{
   const {menu,p,sync,sent,action,query}=forge(t)
   smithy(menu)
-  assert.match(query('qm-twins').textContent,/淬炼不改品质.*行商.*拾取/)
+  assert.match(query('qm-pair-empty').textContent,/装备 2 把稀有或传说枪/)
+  assert.ok(query('qm-pair-options').hidden)
   action('element').onclick();action('reload').onclick()
   assert.equal(sent.length,0)
   for(const w of p.gear){w.level=2;w.rarity=2}

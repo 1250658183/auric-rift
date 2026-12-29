@@ -25,10 +25,19 @@ function checkSource(a,s,h){
   if(h.shape==='lane')assert.ok(point(h.end).every(Number.isFinite))
   if(h.shape==='ring')assert.ok(h.inner>0&&h.inner<h.r)
   if(h.partner){
-    assert.equal(h.role,factions[s.zone].roles[1])
     const partner=a.members.get(h.partner)?.[1]
     assert.equal(partner?.biome,s.zone,'missing or cross-region partner')
     assert.notEqual(partner.role,actor.role,'a combo needs two different roles')
+    // Only Westwind's low route lets the jackal call a sapper trap.
+    // Its own charge stays unpaired. Ordinary banners can still link here.
+    if(h.role==='jackal'){
+      assert.equal(s.zone,0)
+      assert.equal(s.site,1)
+      assert.ok(s.group>=2)
+      assert.equal(s.tempo?.market,'low')
+      assert.equal(partner.role,'sapper')
+      assert.equal(h.shape,'disc')
+    }else assert.equal(h.role,factions[s.zone].roles[1])
   }
 }
 

@@ -5,7 +5,7 @@ import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,is
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=32
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=33
 // Keep the original six saved bits. Every element has two inscriptions.
 // The starter weapons retain their original effects.
 export const runes=[
@@ -388,7 +388,9 @@ export function cycle(p,c,dt=DT,accept=()=>true){
   p.swap=Math.max(0,p.swap-dt)
   if(isSlot(c.gun)&&c.gun!==p.gun&&!p.swap){
     const from=p.gun
-    if(resonanceMate(p,'reload',from)===c.gun&&p.ammo[from]<cap(p,from)&&!p.backgroundReload[from]){
+    // Holstering either linked gun starts its own timer, even on a cyclic
+    // touch swap through the third slot. The destination earns no reload.
+    if(resonanceMate(p,'reload',from)>=0&&p.ammo[from]<cap(p,from)&&!p.backgroundReload[from]){
       const remaining=equippedGun(p).primary==='scatter'?shellSpan(p)*(cap(p,from)-p.ammo[from]-1):0
       const span=p.reload?p.reload+remaining:loadTime(p)
       p.backgroundReload[from]=span;p.backgroundSpan[from]=p.reload?p.reloadSpan+remaining:span

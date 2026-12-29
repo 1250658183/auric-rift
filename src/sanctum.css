@@ -1,5 +1,14 @@
-#gun small.pairCue{display:block;color:#a5f5e1;font-size:12px;letter-spacing:.03em;margin-bottom:3px}
-.touch #gun small.pairCue{font-size:10px;line-height:1.2;letter-spacing:0;margin:0}
+#gun small.pairCue{
+  position:absolute;right:0;bottom:calc(100% + 3px);padding:2px 7px 2px 13px;
+  color:#a5f5e1;font-size:13px;letter-spacing:.03em;font-variant-numeric:tabular-nums;white-space:nowrap;
+  background:linear-gradient(90deg,transparent,#06232bde 26%);border-right:2px solid;pointer-events:none
+}
+#gun small.pairCue[data-hit]{color:#ffe29a}
+#hud:has(>#delayed:not([hidden])) #gun small.pairCue{visibility:hidden}
+.touch #gun small.pairCue{font-size:11px;line-height:1.25;letter-spacing:0}
+@media (orientation:landscape){
+  .touch #gun small.pairCue{right:calc(100% + 8px);bottom:50%;transform:translateY(50%)}
+}
 #campNav{
   position:absolute;left:50%;top:max(16px,3.2vh);transform:translateX(-50%);
   display:flex;gap:0;margin:0;align-items:center;font-size:14px;pointer-events:auto;

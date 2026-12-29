@@ -140,13 +140,11 @@
 .qm-copy p.qm-link,.qm-details .qm-link{color:var(--blue)}
 .qm-copy p.qm-link[data-down=true]{color:#ff9b85}
 .qm-buy{min-height:44px;padding:6px 8px;font-size:13px;font-weight:650;background:#152e3d;border:1px solid var(--qm-rim)}
+.qm-stock[data-suggested=true]{border-color:#88e8d2;box-shadow:inset 0 0 24px #49e5b41c}
+.qm-workbench .qm-back-to-smith{color:#91ebda;border-color:#66af9f}
 .qm-stock .qm-buy{grid-column:1/-1;color:var(--qm-ink);background:color-mix(in srgb,var(--qm-ink) 10%,#091521)}
 .qm-stock[data-confirm=true] .qm-buy{background:var(--qm-ink);color:#081a24}
 .qm-bench,.qm-recast{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.qm-bond{display:flex;gap:8px;align-items:center;color:var(--qm-ink);font-size:14px}
-.qm-bond .qm-emblem{flex:1;gap:5px}
-.qm-bond .qm-emblem:before,.qm-bond .qm-emblem:after{content:'';height:1px;background:currentColor;flex:1;opacity:.7}
-.qm-bond[data-active=true]{--qm-ink:#6de9d5;color:var(--qm-ink)}
 .qm-recast .qm-choice:last-child{--qm-ink:var(--sand)}
 .qm-risk .qm-buy{border-color:#fe9d7766;color:#ffb392}
 .qm-effects{display:grid;gap:4px;padding:8px 12px;border-left:2px solid var(--blue);background:#5fddcf0c}
@@ -782,21 +780,58 @@
 .qm-anvil .qm-memory,.qm-anvil .qm-status{grid-area:5/1;text-align:center;font-size:12px;letter-spacing:0}
 .qm-anvil .qm-memory:has(+.qm-status:not(:empty)){visibility:hidden}
 .qm-anvil .qm-status{color:var(--mint);min-height:18px}
-.qm-twins{display:grid;gap:9px;align-content:start}
+.qm-twins{
+  --qm-ink:var(--mint);display:grid;gap:8px;grid-template-rows:auto 1fr;
+  background:radial-gradient(ellipse at 50% 34%,#1e776c33,transparent 69%),#071722df;border-color:#5fa59860
+}
 .qm-twins .qm-heading{font:700 19px var(--serif)}
-.qm-twins p,.qm-job p{font-size:12px;letter-spacing:.01em}
-.qm-twins .qm-bond{min-width:38%;color:var(--mint)}
-.qm-partners,.qm-trades{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.qm-partners .qm-button{min-width:0;padding:6px}
-.qm-lesson,.qm-job{display:grid;align-items:center;gap:10px;grid-template-columns:minmax(0,1fr) 108px}
-.qm-lesson{padding:10px 0 0;border-top:1px solid var(--qm-rim)}
-.qm-lesson b,.qm-job b{font-size:14px}
-.qm-lesson p,.qm-job p{margin-top:3px}
-.qm-lesson .qm-cause{color:#ffc58f}
-.qm-lesson[data-state=active] b,.qm-lesson[data-state=recommended] b{color:var(--mint)}
-.qm-lesson .qm-buy,.qm-job .qm-buy{min-width:0;line-height:1.6;letter-spacing:.01em;white-space:pre-line;text-wrap:balance}
-.qm-lesson[data-state=recommended] .qm-buy[aria-disabled=false]{border-color:#89dcc6;background:#13504e;color:#b3ffec}
-.qm-lesson[data-state=active] .qm-buy{color:var(--mint);border-color:#86ead554}
+.qm-twins>.qm-bar{min-height:38px}
+.qm-pair-title{display:flex;align-items:center;gap:10px}
+.qm-pick-one{color:var(--mint);font-size:13px;border-left:1px solid #72ac996b;padding-left:10px}
+.qm-twins .qm-pair-next{min-height:38px;padding:5px 13px;border:1px solid #74cabb66;color:var(--mint);background:#113836;font-size:14px}
+.qm-pair-art{display:grid;grid-template-columns:1fr 15% 1fr;align-items:center;text-align:center}
+.qm-pair-art>.qm-emblem{position:relative;color:var(--mint);background:linear-gradient(#7adccd66,#7adccd66) center/100% 1px no-repeat}
+.qm-pair-art>.qm-emblem svg{padding:5px;width:36px;height:36px;background:#0b272c;border-radius:50%;border:1px solid #7adccd66}
+.qm-pair-art[data-ready=false]>.qm-emblem{opacity:.36}
+.qm-pair-gun{min-width:0;display:grid;gap:3px;font:700 15px var(--serif)}
+.qm-pair-gun .qm-emblem{max-width:85%;margin:auto;width:100%;color:#b7f4e6}
+.qm-pair-gun:last-child .qm-emblem{transform:scaleX(-1)}
+.qm-pair-ghost{display:grid;place-items:center;height:60px;border:1px dashed #8ee6d563;background:#33575426;margin:6px}
+.qm-pair-ghost svg{height:23px;width:23px;opacity:.6}
+.qm-pair-empty{display:grid;justify-items:center;align-content:center;gap:12px;padding:0 0 18px;text-align:center;color:#b3dad7;font-size:15px}
+.qm-pair-options{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+.qm-pair-buy{
+  --accent:var(--mint);display:grid;justify-items:center;align-content:center;min-width:0;gap:6px;letter-spacing:.03em;
+  border:1px solid color-mix(in srgb,var(--accent) 50%,transparent);border-top:2px solid var(--accent);
+  background:linear-gradient(color-mix(in srgb,var(--accent) 14%,transparent),transparent),#0b1d27;
+  color:var(--paper);padding:11px 3px 9px
+}
+.qm-pair-buy[data-action=element]{--accent:var(--fire)}
+.qm-pair-buy strong{font:800 21px var(--serif)}
+.qm-pair-buy b{font-size:14px;color:var(--fire);line-height:1.5}
+.qm-trigger{display:flex;align-items:center;gap:5px;font-size:14px;color:var(--accent);font-weight:700}
+.qm-trigger .qm-emblem{color:inherit}
+.qm-trigger svg{width:17px;height:17px}
+.qm-twins .qm-pair-buy[data-state=active]{border-color:var(--mint);background:#123d3e;color:var(--paper)}
+.qm-pair-buy[data-state=active] b{color:var(--mint)}
+.qm-twins .qm-pair-buy[data-state=confirm]{border-color:var(--fire);background:#53341e;color:#ffe8bc}
+.qm-twins>.qm-status{color:#ffd095;margin:0;min-height:0}
+.qm-pair-info{color:#b9d1d4}
+.qm-pair-info summary{cursor:pointer;text-align:center;padding:9px 0;font-size:13px}
+.qm-pair-info summary:is(:focus-visible,:hover){color:var(--mint)}
+.qm-pair-info p{margin:4px 0;letter-spacing:0}
+.qm-job p{font-size:12px;letter-spacing:.01em;margin-top:3px}
+.qm-trades{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.qm-job{display:grid;align-items:center;gap:10px;grid-template-columns:minmax(0,1fr) 108px}
+.qm-job b{font-size:14px}
+.qm-job .qm-buy{min-width:0;line-height:1.6;letter-spacing:.01em;white-space:pre-line;text-wrap:balance}
+@media(max-height:520px),(max-width:740px){
+  .qm-twins{gap:5px}
+  .qm-pair-art .qm-silhouette{height:34px}
+  .qm-pair-buy{padding:6px 2px;gap:2px}
+  .qm-pair-buy strong{font-size:17px}
+  .qm-pair-buy b,.qm-trigger{font-size:13px}
+}
 .qm-risk .qm-heading{color:#ffa588}
 @media(prefers-reduced-motion:no-preference){
   .qm-forge-art .qm-emblem{animation:qm-heat .42s ease-out}
@@ -807,7 +842,7 @@
   .qm[data-kind=smithy] .qm-picker .qm-slot{padding:6px 9px}
   .qm-bench,.qm-trades{gap:8px}
   .qm-anvil,.qm-twins,.qm-job{padding:10px}
-  .qm-lesson,.qm-job{grid-template-columns:minmax(0,1fr) 92px;gap:6px}
+  .qm-job{grid-template-columns:minmax(0,1fr) 92px;gap:6px}
   .qm-gains{gap:5px}
   .qm-gains b{font-size:14px}
   .qm-gains>small,.qm-balance{font-size:12px}

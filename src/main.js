@@ -211,7 +211,7 @@ class Game{
       if(m.type==='state'&&this.token){
         // Catch-up and engine loading must not merge a later private timer into this frame.
         this.privateStates.set(m,this.receivedInventory)
-        this.delivery.push(m,performance.now())
+        this.delivery.push(m,performance.now(),this.id)
       }
     }
     ws.onclose=ev=>{
@@ -413,7 +413,7 @@ class Game{
         this.audio.action('vault');toast('拆解完成　+'+e.coins+' 铸币',1450)
         $('campClock').animate([{color:'#fff',transform:'scale(1.25)'},{color:'#ffda92',transform:'scale(1)'}],450)
       }
-      if(e.type==='confluence'&&own)toast('共鸣 · '+e.label,1450)
+      if(e.type==='confluence'&&own)toast(e.label,1450)
       if(e.type==='wave'&&e.index>1){
         const title=guardians[s.zone]
         if(e.site===4)announce(title.name,e.opening==='ambush'?'先手破招 · 首领额外损失 4% 生命':

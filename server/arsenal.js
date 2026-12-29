@@ -161,6 +161,8 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   const direction=distance>.001?{x:(pos.x-origin.x)/distance,y:(pos.y-origin.y)/distance,z:(pos.z-origin.z)/distance}:undefined
   if(kill||stun)e.stoppedBy={by:p.id,t:room.t}
   room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill,stun,pos,direction,source,lucky,element,reaction,
+    // A matching live mark can boost damage even while reactions are cooling down.
+    ...(resonance>1&&dealt>0?{resonated:true}:null),
     layer:split.layer,broken:split.broken||undefined,health,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak,
     weapon:hit.weapon,gun:hit.slot,kit:hit.kit,activation:hit.activation?.id,mechanism:hit.mechanism||undefined,target:hit.activation?.target})
   if(kill){

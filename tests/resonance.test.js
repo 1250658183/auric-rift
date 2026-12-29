@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {resonancePair,activeResonance,resonanceGuide,resonancePolicy,resonanceCue} from '../src/resonance.js'
+import {resonancePair,activeResonance,resonanceOptions} from '../src/resonance.js'
 import {canResonate,gearCap,smithPrice,lootTuning} from '../shared/loot.js'
 import {DT,EYE,SWAP,boons,cycle,guns,point} from '../shared/rules.js'
 import {build} from '../shared/buildcraft.js'
@@ -28,34 +28,33 @@ test('all ordered weapon pairs use the shared tier and element gates without mut
       for(const kind of ['element','reload']){
         const lesson=plan[kind]
         assert.equal(lesson.eligible,canResonate(p,kind,0,1))
-        assert.equal(!lesson.reason,lesson.eligible)
+        assert.equal(lesson.trigger,kind==='element'?'开火':'切枪')
         assert.equal(lesson.price,smithPrice(p,kind))
-        assert.ok(lesson.reason.length<=24&&lesson.tip.length<=40&&lesson.benefit.length<=24)
-        assert.doesNotMatch(lesson.tip+lesson.benefit,/NaN|undefined/)
+        assert.ok(lesson.benefit.length<=4&&lesson.detail.length<=64)
+        assert.doesNotMatch(lesson.detail+lesson.benefit,/NaN|undefined/)
       }
       assert.equal(JSON.stringify(p),before)
     }
   }
 })
 
-test('explain the unusable weapon, offer another valid slot, and separate slot choice from price',()=>{
+test('automatic pairing skips ineligible slots, prefers a live pair and never duplicates a combination',()=>{
   const p=kit([0,4,1],[0,1,3])
-  assert.match(resonancePair(p,0,1).element.reason,/风隼为普通.*精良.*稀有或传说/)
-  assert.match(resonanceGuide(p,0).tip,/保留熔脉/)
+  assert.deepEqual(resonanceOptions(p,0),{rare:[2],pairs:[]})
   p.gear[1].rarity=2
-  assert.match(resonanceGuide(p,0).tip,/2 号.*3 号熔脉/)
+  assert.deepEqual(resonanceOptions(p,0).pairs,[[1,2]])
   p.gear[0].rarity=2;p.coins=0
   const same=resonancePair(p,0,1)
-  assert.match(same.element.reason,/同为电弧.*供弹/)
-  assert.ok(same.reload.eligible)
-  assert.equal(resonanceGuide(p,0).other,2)
-  assert.ok(resonancePair(p,0,2).element.recommended)
+  assert.ok(!same.element.eligible&&same.reload.eligible)
+  assert.deepEqual(resonanceOptions(p,0).pairs,[[0,2],[0,1],[1,2]])
+  assert.deepEqual(resonanceOptions(p,1).pairs,[[1,2],[0,1],[0,2]])
+  p.resonance={mode:'reload',slots:[1,0]}
+  assert.deepEqual(resonanceOptions(p,2).pairs,[[0,1],[0,2],[1,2]])
   p.gear[2].rarity=0
-  assert.equal(resonanceGuide(p,0).kind,'reload')
-  assert.ok(resonancePair(p,0,1).reload.recommended)
-  assert.match(resonancePair(p,0,0).reload.reason,/另一槽/)
-  assert.match(resonancePair(p,0,-1).reload.reason,/先选/)
-  assert.match(resonanceGuide({},0).tip,/同步/)
+  assert.deepEqual(resonanceOptions(p,2).pairs,[[0,1]])
+  assert.ok(!resonancePair(p,0,0).reload.eligible)
+  assert.ok(!resonancePair(p,0,-1).reload.eligible)
+  assert.deepEqual(resonanceOptions({},0).pairs,[])
   assert.equal(activeResonance(null,0),null)
 })
 
@@ -66,13 +65,13 @@ test('a paid link follows a swap, can be replaced once paid, and breaks on losin
   Object.assign(p,room.map.points[0])
   beginLootZone(room,p);beginLootZone(room,q)
   const fee=smithPrice(p,'element')
-  assert.ok(resonancePolicy.includes(String(fee)))
+  assert.equal(fee,18)
   assert.equal(smith(room,p,'element',2,0),true)
   assert.equal(smith(room,p,'element',0,2),false)
   assert.equal(activeResonance(lootState(p),2).other,0)
   assert.equal(activeResonance(p,1),null)
   assert.equal(marketAction(room,p,{action:'swap',slot:0,other:1}),true)
-  assert.equal(resonanceGuide(p,1).other,2)
+  assert.deepEqual(resonanceOptions(p,0).pairs[0],[1,2])
   assert.equal(smith(room,p,'reload',1,0),true)
   assert.equal(p.coins,90-2*fee)
   assert.equal(activeResonance(p,2),null)
@@ -90,15 +89,13 @@ test('supply lessons match a real empty swap with affixes, boons and the reverse
   for(const slot of [0,1]){
     const lesson=activeResonance(p,slot)
     assert.equal(lesson.other,1-slot)
-    assert.ok(lesson.tip.includes(guns[slot].name+'缺弹时直接切到'+guns[1-slot].name))
+    assert.ok(lesson.summary.includes(guns[1-slot].name+'　切枪自动装弹'))
     p.ammo[slot]=0
     assert.ok(cycle(p,{gun:1-slot})&SWAP)
     const seconds=p.backgroundReload[slot]
-    assert.ok(resonanceCue(p).includes(guns[slot].name+'装填中'))
-    assert.ok(seconds>0&&lesson.benefit.includes(String(Number(seconds.toFixed(2)))))
+    assert.ok(seconds>0&&lesson.detail.includes(guns[slot].name+' '+Number(seconds.toFixed(2))+' 秒'))
     for(let i=0;i<=Math.ceil(seconds/DT);i++)cycle(p,{})
     assert.equal(p.ammo[slot],gearCap(p,slot))
-    assert.ok(resonanceCue(p).includes('切到'+guns[slot].name))
   }
 })
 
@@ -114,11 +111,11 @@ for(const [ids,reaction,label] of [[[0,1,2],'overload','过载'],[[0,2,1],'shatt
     const e=Object.assign(r.spawn('guard',false,{x:0,z:-10}),{hp:5000,max:5000,sh:0,ar:0})
     p.pitch=Math.atan2(point(e,torsoHeight(e)).y-EYE,10)
     assert.ok(smith(r,p,'element',0,1))
-    assert.ok(resonanceCue(p).includes('借'+guns[ids[1]].name+'印记'))
-    assert.equal(resonanceCue({...p,gun:2}),'')
-    const {tip,benefit}=activeResonance(p,0)
-    assert.match(tip,/无需切枪.*1\.2 秒/)
-    assert.ok(benefit.includes(label)&&benefit.includes(lootTuning.elementDamage*100+'%'))
+    assert.equal(activeResonance(p,2),null)
+    const {detail,summary}=activeResonance(p,0)
+    assert.ok(summary.includes('开火'+label)&&summary.includes(guns[ids[1]].name))
+    assert.ok(summary.length<=17)
+    assert.ok(detail.includes('1.2 秒')&&detail.includes(lootTuning.elementDamage*100+'%'))
     r.phase='play'
     for(const time of [1,1.94,2.2]){
       r.time=time;r.t=Math.round(time/DT);p.refire=0
