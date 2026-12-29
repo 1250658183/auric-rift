@@ -1,4 +1,6 @@
-import {DT,EYE,RADIUS,beasts,shotTime,aim,clamp,line,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
+import {target} from '../shared/target.js'
+import {forkParams,cue,fanOut,forkChain,discharge,linkedMine} from './mid-forks.js'
+import {DT,EYE,RADIUS,beasts,shotTime,aim,clamp,line,dist,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
 import {center,delta,norm,scale,dot,distance,canHit,bodies,event,bolt,damage,sphere,ray,near,blast} from './weapon-geometry.js'
 import {specialAction,stepSpecial,specialTrace} from './special-weapons.js'
 import {deck,ground} from '../shared/terrain.js'
@@ -88,7 +90,14 @@ export function impulse(room,e,source,amount){
 function inscribe(room,f,e){
   const marks=e.inscriptions??=new Map(),prior=marks.get(f.p.id)
   for(const [by,v] of marks)if(v.until<=room.time)marks.delete(by)
-  marks.set(f.p.id,{until:room.time+4,stacks:Math.min(3,1+(prior?.until>room.time?prior.stacks:0))})
+  const stacks=Math.min(3,1+(prior?.until>room.time?prior.stacks:0))
+  if(f.branch==='quarry'&&stacks===3){
+    marks.delete(f.p.id)
+    cue(room,f,center(e))
+    damage(f,e,f.raw*1.42,false,false,undefined,true)
+    return
+  }
+  marks.set(f.p.id,{until:room.time+4,stacks})
 }
 export function sigils(e,now){
   if(!e.hp||!e.inscriptions?.size)return
@@ -97,14 +106,21 @@ export function sigils(e,now){
   return Object.keys(result).length?result:undefined
 }
 function detonateSigils(room,a,o){
-  for(const e of room.enemies){
+  // Reserve every visible marked host before emitting any shards. A
+  // later host must never be struck by a shard from an earlier host.
+  const hosts=room.enemies.filter(e=>{
     const mark=e.inscriptions?.get(a.p.id)
-    if(!canHit(e)||!mark||mark.until<=room.time)continue
+    if(!canHit(e)||!mark||mark.until<=room.time)return false
     const pos=center(e)
-    if(distance(o,pos)>46||!line(o,pos,room.map))continue
+    return distance(o,pos)<=46&&line(o,pos,room.map)
+  })
+  const shards=a.branch==='cascade'?new Set(hosts.map(e=>e.id)):null
+  for(const e of hosts){
+    const pos=center(e),mark=e.inscriptions.get(a.p.id)
     e.inscriptions.delete(a.p.id)
     event(room,a,'blast',{pos,mode:'sigil',r:.7+.4*mark.stacks})
-    damage(a,e,a.raw*.38*mark.stacks,false,false,undefined,true)
+    damage(a,e,a.raw*(shards?.27:.38)*mark.stacks,false,false,undefined,true)
+    if(shards)fanOut(room,a,pos,3.5,2,a.raw*.22,shards)
   }
 }
 
@@ -158,9 +174,10 @@ const armed=(f,time)=>f.armAt!==undefined&&time+EPS>=f.armAt&&time<f.expires-EPS
 // the activation's hit callback and serial even if the shooter swaps guns.
 export function weaponAction(room,p,c,g,alt,ops){
   if(!p.hp||p.online===false)return false
-  const k=alt?g.alt:g.primaryParams,mode=alt?k.mode:g.primary
+  const base=alt?g.alt:g.primaryParams,mode=alt?base.mode:g.primary
+  const branch=p.forks?.[g.id],k=branch?forkParams(base,mode,branch):base
   const o=point(p,EYE),d=aim(p.yaw,p.pitch),list=room.weaponEffects??[]
-  const a={p,mode,params:k,gun:g.id,hero:p.hero??0,raw:g.dmg*(alt?k.mult:1),born:room.time,
+  const a={p,mode,branch,params:k,gun:g.id,hero:p.hero??0,raw:g.dmg*(alt?k.mult:1),born:room.time,
     serial:(p.shots??0)+1,slot:p.gun,kit:p.kit??0,equipped:p.loadout?.[p.gun],mechanism:ops.mechanism??0,
     hit:ops.hit,confirm:ops.confirm,prepare:ops.prepare}
   const owned=m=>list.filter(f=>f.p===p&&f.mode===m)
@@ -185,6 +202,7 @@ export function weaponAction(room,p,c,g,alt,ops){
     if(full())return false
     shot(o,false,projectile)
     if(mode==='flak')detonateSigils(room,a,o)
+    if(mode==='return'&&branch)cue(room,a,tip(o,d,1.5))
     return add({pos:point(o),dir:d,vy:d.y*k.speed,left:k.range??Infinity,life:k.fuse??k.flightTTL??k.ttl??Infinity,
       lock:mode==='homing'?acquire(room,o,d,k):undefined,hits:mode==='return'?new Set():undefined})
 
@@ -226,12 +244,18 @@ export function weaponAction(room,p,c,g,alt,ops){
       if(t<limit&&line(o,f.pos,room.map)){chosen=f;limit=t}
     }
     if(!chosen)return false
+    const linked=branch==='daisy'&&linkedMine(room,chosen,owned('mine'),o,armed)
     const targets=near(room,chosen.pos,k.radius,chosen.params.maxTargets)
     shot(chosen.pos,!!targets.length,projectile)
     list.splice(list.indexOf(chosen),1)
     // Detonation spends a new command, not a new mine. Keep the mine's launch
     // hit/gear/proc owner while retaining this command's visual serial and radius.
     blast(room,a,chosen.pos,k.radius,targets,chosen.raw*k.mult,chosen)
+    if(linked){
+      list.splice(list.indexOf(linked),1)
+      cue(room,a,chosen.pos,linked.pos)
+      blast(room,a,linked.pos,linked.params.radius,near(room,linked.pos,linked.params.radius,linked.params.maxTargets),linked.raw*k.mult,linked)
+    }
     return true
   }
   case 'sweep':{
@@ -258,7 +282,9 @@ export function weaponAction(room,p,c,g,alt,ops){
     const direct=!legs.length
     shot(first.to,canHit(h.e,direct))
     for(const [from,to] of legs)bolt(room,a,from,to)
-    damage(a,h.e,raw,direct&&h.critical,direct)
+    if(damage(a,h.e,raw,direct&&h.critical,direct)&&!direct&&branch==='shards')
+      fanOut(room,a,center(h.e),3,2,raw*.36,new Set([h.e.id]))
+    if(branch==='bank'&&legs.length===2)cue(room,a,...legs[1])
     return true
   }
   case 'charge':case 'chain':case 'burst':case 'tether':case 'slug':case 'weak-mark':case 'feedback':case 'backstep-shot':{
@@ -270,12 +296,13 @@ export function weaponAction(room,p,c,g,alt,ops){
     const from=mode==='feedback'&&contact?center(e):null
     const relay=from?near(room,from,k.hopRadius,1,new Set([e.id]))[0]:null
     let raw=from?(relay?a.raw:g.dmg*k.fallbackMult):charge===undefined?a.raw:a.raw*mix(k.minMult,k.maxMult,charge)
-    if(charge>=1-EPS&&contact){
+    if((charge>=1-EPS||branch==='lance'&&charge>=.5)&&contact){
       // All shots sample one rewind frame. Never wake a second outpost
       // behind the reticle target or extend this ray through solid cover.
       const hits=[h],seen=new Set([e.id])
       let last=h
-      while(seen.size<boxes.length){
+      const limit=branch==='lance'?2:branch==='nova'?1:Infinity
+      while(seen.size<Math.min(boxes.length,limit)){
         last=ray(room,o,d,k.range,boxes.filter(box=>!seen.has(box.id)),true)
         if(!last.e||!canHit(last.e)||seen.has(last.e.id))break
         hits.push(last);seen.add(last.e.id)
@@ -284,8 +311,10 @@ export function weaponAction(room,p,c,g,alt,ops){
       a.prepare?.(raw,hits.map(v=>v.e))
       const critical=hits.find(v=>v.critical)
       for(const [i,v] of hits.entries())damage(a,v.e,i?raw*.72:raw,v.critical,!i)
-      if(critical){
-        const pos=critical.to
+      if(branch==='lance'&&hits.length>1)cue(room,a,h.to,hits[1].to)
+      if(branch!=='lance'&&(critical||branch==='nova')){
+        const pos=(critical||h).to
+        if(branch==='nova')cue(room,a,pos)
         event(room,a,'blast',{pos,r:3.4})
         for(const {e} of near(room,pos,3.4,3,seen))damage(a,e,raw*.45,false,false,undefined,true)
       }
@@ -308,7 +337,7 @@ export function weaponAction(room,p,c,g,alt,ops){
     shot(h.to,contact,visual)
     const struck=damage(a,e,raw,h.critical,!alt)
     if(relay)bolt(room,a,from,relay.pos)
-    if(mode==='chain'&&struck)hops(room,a,e)
+    if(mode==='chain'&&struck&&!forkChain(room,a,e))hops(room,a,e)
     if(mode==='weak-mark'&&struck&&e.hp)e.weaponMark={until:room.time+k.markTime,bonus:k.markBonus,by:p.id}
     if(mode==='burst'||mode==='tether'&&struck&&e.hp)return add({foe:e,next:room.time+a.params.interval,left:(k.rounds??k.pulses)-1})
     if(mode==='backstep-shot')return add({dir:aim(p.yaw),left:k.stepTime})
@@ -329,11 +358,23 @@ function channel(room,f){
   if(tether){
     const ramp=f.mechanism===11?1+.08*(k.pulses-f.left):1
     event(room,f,'bolt',{from:o,to,heat:f.heat});damage(f,e,f.raw*ramp)
+    if(f.branch==='conduct'&&f.left===1)fanOut(room,f,to,6,2,f.raw*.52,new Set([e.id]))
+    if(f.branch==='grasp'&&e.hp&&dist(p,e)>2){
+      const x=e.x,z=e.z
+      impulse(room,e,o,-Math.min(1.5,dist(p,e)-2))
+      if(e.x!==x||e.z!==z)cue(room,f,to,center(e))
+    }
     if(f.left===1&&e.hp)p.beamLink={id:e.id,until:room.time+.5,streak:f.streak,kit:f.kit}
   }
   else{
-    const h=ray(room,o,aim(p.yaw,p.pitch),k.range,bodies(room),true)
+    const offset=f.branch==='rake'&&!p.ads?(f.left===2?-.13:.13):0
+    const h=ray(room,o,aim(p.yaw+offset,p.pitch),k.range,bodies(room),true)
     bolt(room,f,o,h.to);damage(f,h.e,f.raw,h.critical)
+    if(offset&&h.e)cue(room,f,h.to)
+    if(f.branch==='triple'){
+      if(h.e!==e)f.foe=null
+      else if(e&&f.left===1)discharge(room,f,center(e),2.8,f.raw*.68,3)
+    }
   }
   return --f.left>0&&(!tether||e.hp>0)
 }
@@ -365,6 +406,7 @@ function flak(room,f,o,d,stop,cover){
 }
 function burstAt(room,f){
   const {pos,params:k}=f
+  if(f.branch==='impact'||f.branch==='sink'||f.branch==='ambush')cue(room,f,pos)
   blast(room,f,pos,k.radius,near(room,pos,k.radius,k.maxTargets))
   return false
 }
@@ -429,9 +471,18 @@ function flight(room,f){
       return true
     }
     f.pos=s?.pos??tip(o,d,Math.max(0,stop-SKIN));f.rest=true
+    if(f.branch==='impact')return burstAt(room,f)
   }else f.pos=tip(o,d,len)
   if(mode==='lob')return alive||burstAt(room,f)
   return alive&&(f.left-=len)>EPS
+}
+
+function mineTriggered(room,f){
+  const r=f.params.triggerRadius
+  if(f.branch!=='ambush')return near(room,f.pos,r,1).length>0
+  // A small pressure pad tests the feet. Using torso distance here would
+  // make tall guards immune even while standing directly on the mine.
+  return room.enemies.some(e=>canHit(e)&&distance(f.pos,target(e))<=r&&line(f.pos,center(e),room.map))
 }
 
 export function stepWeaponActions(room){
@@ -449,7 +500,7 @@ export function stepWeaponActions(room){
     }
     if(f.armAt!==undefined){
       if(room.time>=f.expires-EPS)return false
-      return !armed(f,room.time)||!near(room,f.pos,f.params.triggerRadius,1).length||burstAt(room,f)
+      return !armed(f,room.time)||!mineTriggered(room,f)||burstAt(room,f)
     }
     return flight(room,f)
   })

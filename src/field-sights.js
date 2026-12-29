@@ -30,7 +30,9 @@ function locks(state,map,o,d,marks){
 export function sightData(g,p,state,map){
   const mode=g.primary,o=point(p,EYE),d=aim(p.yaw,p.pitch)
   const owned=tracked[mode]?(state.traces??[]).filter(m=>m.by===p.id&&m.mode===tracked[mode]&&m.life>0):[]
-  const visible=owned.filter(m=>range(m,o)<=(limits[mode]??Infinity)&&line(o,m,map))
+  const remote=mode==='twin'&&p.forks?.[g.id]==='undertow'&&owned[0]?.r>=3
+  const reach=remote?24:limits[mode]??Infinity
+  const visible=owned.filter(m=>range(m,o)<=reach&&line(o,m,map))
   const enough=(p.ammo?.[p.gun]??0)>=gearAltAmmo(p)
   const model={mode,owned,visible,enough,ready:enough&&!(p.refire>.00006)&&!p.swap&&!p.reload}
   if(mode==='sting'){
@@ -51,7 +53,9 @@ export function sightData(g,p,state,map){
     model.fuse=visible.reduce((life,m)=>Math.min(life,m.life),1)*1.6
   }else if(mode==='twin'){
     model.count=visible[0]?.r??0
-    model.obstructed=owned[0]&&range(owned[0],o)<=g.alt.radius&&!model.count
+    model.remote=!!(remote&&model.count)
+    model.reach=reach
+    model.obstructed=owned[0]&&range(owned[0],o)<=reach&&!model.count
     model.hand=(p.shots??0)%2?1:-1
     model.near=state.mobs.some(e=>{
       if(!enabled(e))return false
@@ -116,7 +120,7 @@ function footprint(c,m,p,map,project,x,y,color){
 
 export function drawFieldSight(c,g,p,state,map,cam,project,x,y,ads,opt,warning,small){
   const m=sightData(g,p,state,map),{mode,owned,visible,ready}=m
-  const base=g.color,accent=ready?base:'#b7bccc',action=key+' · '+g.alt.name
+  const base=g.color,accent=ready?base:'#b7bccc',action=key+' · '+(m.remote?'逆汐远爆':g.alt.name)
   const pulse=opt.crosshairDynamic===false?0:clamp((p.flash||0)/.09,0,1)
   const r=16+5*pulse-4*ads,custom=opt.crosshairStyle&&opt.crosshairStyle!=='cross'
   let label='',tone=base
@@ -230,7 +234,7 @@ export function drawFieldSight(c,g,p,state,map,cam,project,x,y,ads,opt,warning,s
       }
       if(stacks)arc(c,base,0,0,24,PI*.5-1.1*owned[0].life,PI*.5+1.1*owned[0].life)
       if(m.count){label=action+'  '+m.count+'层';tone=accent}
-      else if(stacks)label=m.obstructed?'目标受阻':'靠近至 9 m'
+      else if(stacks)label=m.obstructed?'目标受阻':'靠近至 '+m.reach+' m'
       else if(m.near&&ready)label=action
       break
     }

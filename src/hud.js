@@ -1,3 +1,5 @@
+import {branch} from '../shared/forks.js'
+import {sightData} from './field-sights.js'
 import {forkedHive,hiveCue} from './hive-cues.js'
 import {formationRole,threat,warning as formationWarning} from './formation-cues.js'
 import {objective} from './chronicle.js'
@@ -109,10 +111,16 @@ export function hud(g,p){
     w.id===16?'烙印 '+fields.length+' / 4':w.id===17?'霜潮 '+(fields[0]?.r||0)+' / 6':w.id===11?(p.vent>0?'爆发 '+p.vent.toFixed(1)+' s':ammo>0&&ammo<=2?'R · 完美散热':'持续聚焦') :
     w.id===9?'剑意 '+(p.edge??0)+' / 3':[3,14].includes(w.id)&&p.charging?'蓄力 '+Math.floor(100*p.weaponCharge)+'%':
     w.id===6?'印记 '+s.mobs.reduce((n,e)=>n+(Number(e.sigils?.[p.id])||0),0):''
-  const altName=hive?.action??w.alt.name
+  const path=branch(w.id,p.forks?.[w.id])
+  const remote=path?.id==='undertow'&&sightData(w,p,s,m).remote
+  const altName=hive?.action??(remote?'逆汐远爆':w.alt.name)
+  const title=path?'<b style="color:'+path.color+'">'+path.name+'</b>':''
+  const status=[special||element,...perks].join('　')
+  const info=path&&!hive?(touch?title+' · '+(special||path.short):title+' · '+path.short):status
+  const model=gear?.level?'Lv. '+gear.level:w.type
   const spent=ammo<altCost||hive&&!hive.hasTarget
   const mode=hive?' data-mode="'+hive.mode+'"':''
-  html('gun','<small>'+[special||element,...perks].join('　')+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+(gear?.level?'Lv. '+gear.level:w.type)+'</span>'+
+  html('gun','<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
     '<small class="altCue"'+mode+(spent?' data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+altName+' · '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
   const markers=s.expedition.markers,reader=nearbyExpedition(m,markers,p),near=markers.find(q=>

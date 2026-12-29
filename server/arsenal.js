@@ -19,6 +19,7 @@ import {equippedGun} from '../shared/weapons.js'
 import {gearDamage,gearMechanism,resonanceElement,lootTuning} from '../shared/loot.js'
 import {weaponAction,impulse} from './weapon-actions.js'
 import {near} from './weapon-geometry.js'
+import {coreBranch,curtainAim,planCore,resolveCore} from './core-forks.js'
 import {chargeUltimate} from './disciplines.js'
 import {roleDefense,noteThreat,eliteDeath} from './squad.js'
 const center=e=>point(e,torsoHeight(e))
@@ -384,8 +385,8 @@ function primeBlast(room,p,e){
 
 export function shoot(room,p,c){
   const g=equippedGun(p),spec=shotSpec(p,g),o=point(p,EYE),targets=room.targets(c.at)
-  const hits=new Map()
-  let end=null,intercepted=false
+  const hits=new Map(),branch=coreBranch(p,g)
+  let end=null,intercepted=false,blocked=false
   const trail=nearbyBell(room.map,room,p)
   const pellets=g.id===1?[]:undefined
   const choke=g.id===1&&p.ads&&engraved(p,3)
@@ -393,7 +394,7 @@ export function shoot(room,p,c){
   for(let i=0;i<g.pellets;i++){
     const theta=i*2.4+p.shots*1.28
     const r=i===0?0:Math.sqrt(i/(g.pellets-1))*cone
-    const dir=aim(p.yaw+Math.cos(theta)*r,p.pitch+Math.sin(theta)*r)
+    const dir=branch==='broadside'&&!p.ads?curtainAim(p,i):aim(p.yaw+Math.cos(theta)*r,p.pitch+Math.sin(theta)*r)
     const {length,id,critical}=cast(o,dir,room.map,targets)
     // The visible homing core can be shot. A lag-compensated, slightly
     // forgiving radius keeps this viable while strafing on a remote server.
@@ -438,16 +439,19 @@ export function shoot(room,p,c){
     const dmg=g.dmg*(g.id===1?Math.min(1,(choke?24:12)/Math.max(1,length)):1)*(choke?1.15:1)
     const a=hits.get(e)||{d:0,critical:false}
     a.d+=dmg
+    if(branch==='vortex')a.count=(a.count??0)+1
     if(!e.post||!i)a.critical||=critical
     hits.set(e,a)
     // The rail weapon can pass through one target, never a piece of cover.
     if(g.id===2){
       const b=cast(o,dir,room.map,targets,id)
+      blocked=b.id!==null
       const other=room.enemies.find(f=>f.id===b.id&&f.hp&&!f.post)
       if(other)hits.set(other,{d:g.dmg*.8,critical:b.critical})
       if(other)end=tip(o,dir,b.length)
     }
   }
+  const fork=branch&&planCore(room,p,g,branch,hits,o,blocked||intercepted)
   const charge=g.id===2&&engraved(p,5)?p.charge:0
   room.event('shot',{by:p.id,n:c.n,serial:p.shots,gun:p.gun,weapon:g.id,from:o,to:end,hit:hits.size>0||intercepted,charge,pellets})
   if(hits.size||intercepted)p.hits++
@@ -467,7 +471,7 @@ export function shoot(room,p,c){
     weaponHit(room,p,e,h.d*(p.prime?2:1)*bonus,h.critical,spec,{lucky:lucky||undefined})
     if(!g.id&&engraved(p,0)&&++p.bursts%4===0)chain(room,p,center(e),2,65,e.id)
     if(g.id===2&&h.critical&&engraved(p,4))chain(room,p,center(e),1,148,e.id)
-    if(g.id===1&&e.hp&&range(o,center(e))<8)impulse(room,e,o,Math.min(1.75,h.d/g.dmg*.2))
+    if(g.id===1&&!fork?.anchor&&e.hp&&range(o,center(e))<8)impulse(room,e,o,Math.min(1.75,h.d/g.dmg*.2))
     if(g.id===1&&engraved(p,2)&&range(o,center(e))<=10&&!ignited){
       ignited=true;room.event('blast',{pos:center(e),r:4})
       for(const f of room.enemies)if(f!==e&&f.hp&&reach(f,e)<=4&&line(center(f),center(e),room.map))
@@ -476,6 +480,7 @@ export function shoot(room,p,c){
     if(p.mods[0]&&p.hits%5===0)chain(room,p,center(e),3,65*p.mods[0],e.id)
     if(p.prime)primeBlast(room,p,e)
   }
+  if(fork)resolveCore(room,p,branch,fork,spec,harm,restore)
   p.prime=false
 }
 export function ability(room,p){

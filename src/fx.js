@@ -1,3 +1,4 @@
+import {branch} from '../shared/forks.js'
 import * as T from 'three'
 import {WeaponFields,turretBody} from './weapon-fields.js'
 import {Ballistics,HandTrail} from './ballistics.js'
@@ -300,7 +301,13 @@ export class Effects{
     }
   }
   event(e,id){
-    if(e.type==='hive')this.fields.hive.event(e,id)
+    if(e.type==='fork'){
+      const path=branch(e.weapon,e.branch)
+      if(!path||!finitePoint(e.pos))return
+      const color=parseInt(path.color.slice(1),16),own=e.by===id
+      if(finitePoint(e.to)&&own)this.ray(e.pos,e.to,color,.024,.14)
+      this.spark(e.to??e.pos,color,own?7:2,own?.83:.45)
+    }else if(e.type==='hive')this.fields.hive.event(e,id)
     else if(e.type==='hit')this.hit(e)
     else if(e.type==='shot'){
       const g=guns[e.weapon??e.gun]

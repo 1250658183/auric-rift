@@ -3,16 +3,55 @@ import assert from 'node:assert/strict'
 import {guns,fanOffsets} from '../shared/weapons.js'
 import {affixPool,affixes,rarities} from '../shared/loot.js'
 import {hiveTuning} from '../shared/hive.js'
-import {fieldTechniques,showTechniques} from '../src/field-techniques.js'
+import {branches} from '../shared/forks.js'
+import {fieldTechniques} from '../src/field-techniques.js'
 
-test('pickup rollout stays on the study trio in normal runs and covers the arsenal in trials',()=>{
+test('each candidate resolves its own conversion independently of slot, rarity and affix',()=>{
   assert.equal(guns.length,18)
   for(const g of guns){
-    const item={gun:g.id}
-    const featured=['蜂巢','烽灯','弦月'].includes(g.name)
-    for(const flag of [false,undefined,1])assert.equal(showTechniques(item,{hiveTrial:flag}),featured)
-    assert.equal(showTechniques(item,{hiveTrial:true}),true)
+    const options=branches(g.id)
+    assert.equal(options.length,2,g.name)
+    const item={gun:g.id,rarity:0,level:0,affix:0}
+    const plain=fieldTechniques(item)
+    assert.deepEqual(fieldTechniques(item,undefined,'invalid'),plain)
+    assert.equal(plain.fork,undefined)
+    for(const option of options){
+      const card=fieldTechniques(item,undefined,option.id)
+      assert.equal(card.fork,option)
+      assert.ok(card.fork.tip&&card.fork.short)
+      assert.equal(card.cost,plain.cost)
+      assert.notDeepEqual([card.primary,card.secondary],[plain.primary,plain.secondary],option.name)
+      if(g.id===12)assert.deepEqual(card,fieldTechniques(item,option.id))
+      for(const [rarity] of rarities.entries())for(const affix of affixPool(g.id,rarity)){
+        const t=fieldTechniques({...item,rarity,affix},undefined,option.id)
+        assert.equal(t.fork,option)
+        assert.equal(t.cost,Math.max(1,g.alt.ammo-(affixes[affix].altSave??0)))
+        assert.equal(t.primary,card.primary)
+        assert.equal(t.secondary,card.secondary)
+        assert.doesNotMatch(t.primary+t.secondary,/NaN|undefined|null/)
+      }
+    }
   }
+})
+
+test('branch trigger prompts do not promise the stock area, direction or target',()=>{
+  const card=(gun,id)=>fieldTechniques({gun,level:1,rarity:1,affix:3},undefined,id)
+  assert.doesNotMatch(card(3,'nova').primary,/贯穿/)
+  assert.doesNotMatch(card(5,'impact').primary,/聚敌/)
+  assert.match(card(6,'cascade').secondary,/冰棱/)
+  assert.match(card(8,'triple').primary,/同一/)
+  assert.match(card(10,'daisy').secondary,/连爆/)
+  assert.match(card(13,'barrage').secondary,/火线/)
+  assert.doesNotMatch(card(13,'barrage').secondary,/5 米/)
+  assert.match(card(14,'crossbow').primary,/横/)
+  assert.match(card(14,'shatter').secondary,/霜/)
+  assert.match(card(16,'wildfire').secondary,/扩大/)
+  assert.doesNotMatch(card(16,'wildfire').secondary,/传火/)
+  assert.match(card(17,'undertow').secondary,/远程/)
+  assert.doesNotMatch(card(17,'undertow').secondary,/周身/)
+  assert.match(card(17,'drift').primary,/转火/)
+  assert.equal(card(0,'wire').fork,undefined)
+  assert.equal(card(12,'beacon').fork,undefined)
 })
 
 test('ordinary and all legal affixes preserve both moves and cost the candidate’s actual ammo',()=>{

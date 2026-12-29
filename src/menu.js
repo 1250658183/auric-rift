@@ -296,6 +296,7 @@ export class Menu{
     document.querySelectorAll('[data-choice],[data-route],[data-rune],.hiveOptions [data-hive]').forEach(el=>{
       el.disabled=blocked||(el.hasAttribute('data-rune')&&!(p.blueprints?.[+el.dataset.rune]>=0))
     })
+    if($('forgeForks'))$('forgeForks').disabled=blocked
     if($('ballotCount'))this.panels.tally(s)
     const refresh=$('reroll'),pick=$('pick')
     if(refresh){
@@ -326,7 +327,7 @@ export class Menu{
     }else if(selected)this.clearForgePending()
     this.choosing=selected||!!this.forgePending
     if(selected&&p.etch!=null)this.etch=p.etch
-    const key=JSON.stringify([offer,options,p.choice,s.zone,s.group,p.offerRev,p.rerolls,p.mods,p.loadout])
+    const key=JSON.stringify([offer,options,p.choice,s.zone,s.group,p.offerRev,p.rerolls,p.mods,p.loadout,p.forks])
     if(this.mode!=='forge'||this.key!==key){
       const roman=['0','I','II','III']
       const labels=options.map((n,i)=>{
@@ -353,7 +354,10 @@ export class Menu{
         '<button id="revise">← 返回祝福</button></section>'
       this.open('forge',selected?'整装待发':'启封圣匣',(selected?waiting:draft+destination+action('pick','确认祝福'))+'<p id="timer"></p>','wide',!selected,selected)
       this.key=key
-      if(s.hiveTrial&&!selected)this.panels.mountHive(this)
+      if(!selected){
+        if(s.hiveTrial)this.panels.mountHive(this)
+        else this.panels.mountForks(this)
+      }
       document.querySelectorAll('[data-rune]').forEach(el=>el.onclick=()=>this.engrave(+el.dataset.rune))
       document.querySelectorAll('[data-choice]').forEach(el=>el.onclick=()=>this.highlight(+el.dataset.choice))
       document.querySelectorAll('[data-route]').forEach(el=>{
@@ -389,7 +393,7 @@ export class Menu{
     if(s.cleared&&!this.nextStep){this.page(true);return}
     if(n===undefined)return
     this.waitForForge('choice');g.controls.lock()
-    g.send({type:'choice',skip:this.skipping,run:s.run,epoch:s.epoch,rev:p.offerRev,n,route:this.route,etch:this.etch,...(s.hiveTrial?this.panels.hiveChoice(this):{})})
+    g.send({type:'choice',skip:this.skipping,run:s.run,epoch:s.epoch,rev:p.offerRev,n,route:this.route,etch:this.etch,...(s.hiveTrial?this.panels.hiveChoice(this):this.panels.forkChoice(this))})
   }
   result(){
     const g=this.g,s=g.state,p=g.me

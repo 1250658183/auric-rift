@@ -9,6 +9,14 @@ import {maps} from '../shared/maps.js'
 import {preferred,toward} from './pilot.js'
 import {withPass,withHunt,chooseTrail} from './trail-pilot.js'
 
+// FORKS=1 exercises an optional, ordinary camp transaction every time.
+// Visit each slot before replacing an earlier branch on a later visit.
+const forks=['1','middle'].includes(process.env.FORKS)?await import('../shared/forks.js'):null
+if(forks)assert.ok(process.env.FULL,'FORKS=1 requires FULL=1')
+function campPath(p,index){
+  const gun=p.loadout[(p.hero+index)%3]
+  return {gun,id:forks.branches(gun)[(p.slot+Math.floor(index/3))%2].id,kit:p.kit}
+}
 const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt)),watch=hunt==='watch'
 const market=process.env.MARKET==='1'
 const volley=process.env.VOLLEY==='1'?await import('./volley-party.js'):null
@@ -16,7 +24,9 @@ const chronicles=process.env.CHRONICLES==='1'
 const campaign=chronicles||process.env.FULL?await import('./chronicles-party.js'):null
 const firstCamp=market||chronicles&&!process.env.FULL
 if(chronicles&&(volley||market||hunt||pass))throw Error('Run CHRONICLES=1 alone or with FULL=1')
-const armaments=chronicles?campaign.armaments:volley?.armaments
+const middle=process.env.FORKS==='middle'
+if(middle)assert.ok(!chronicles&&!volley,'Run FORKS=middle separately from CHRONICLES/VOLLEY')
+const armaments=middle?[[7,3,5],[6,4,9],[10,11,8],[2,0,1]]:chronicles?campaign.armaments:volley?.armaments
 if(volley&&(market||hunt||pass||process.env.FULL))throw Error('Run VOLLEY=1 as a standalone weapon scenario')
 if(market&&(hunt||pass||process.env.FULL))throw Error('Run MARKET=1 as a standalone first-camp scenario')
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
@@ -203,6 +213,7 @@ try{
       if(state.phase==='forge'){
         if(firstCamp)continue
         if(me.choice===null)q.send({type:'choice',run:state.run,epoch:state.epoch,rev:me.offerRev,
+          fork:forks?campPath(me,state.act*2+Number(!!state.cleared)):undefined,
           n:preferred(me)??-1,route:chronicles?campaign.ballot(state.act):2})
         continue
       }
@@ -278,6 +289,20 @@ try{
       assert.equal(q.me.runes.toString(2).split('1').length-1,3)
       assert.deepEqual(q.state.players.map(x=>x.damage),b.state.players.map(x=>x.damage))
     }
+    if(forks){
+      const expected=b.state.players.map(p=>p.forks)
+      for(const p of b.state.players){
+        const paths={}
+        for(let i=0;i<7;i++){
+          const {gun,id}=campPath(p,i)
+          paths[gun]=id
+        }
+        assert.deepEqual(p.forks,paths)
+        assert.equal(p.hive,paths[12])
+      }
+      for(const q of group)assert.deepEqual(q.state.players.map(p=>p.forks),expected)
+      console.log('Seven camp choices, all weapon branches agree',expected)
+    }
     assert.equal(guardians.size,4)
     assert.equal(visits.size,20)
     assert.equal(bridges.size,4)
@@ -335,6 +360,7 @@ try{
     host.send({type:'start',tier:1})
     await until(()=>group.every(q=>q.state.phase==='play'&&q.state.hard&&q.state.zone===0))
     for(const q of group)assert.deepEqual(q.state.story,{id:nextStory,choices:[],won:0,done:0,mark:0,until:0,progress:0})
+    if(forks)for(const q of group)assert.deepEqual(q.me.forks,{})
     console.log('Synchronized win, seven blessings, three weapon upgrades, restart on hard passed')
   }else assert.ok(b.state.players.every(p=>p.shots>0&&p.damage>0))
 }finally{

@@ -222,7 +222,7 @@ async function bundle(key){
    ${spec?'enhanceHive,enhanceBanner,':''}
    ${fx?'Feedback,feedbackSound':''}
  })`
- const b=await build({...buildOptions,stdin:{contents,resolveDir:process.cwd()}})
+ const b=await build({...buildOptions,define:{__ART_STUDY__:'true'},stdin:{contents,resolveDir:process.cwd()}})
  return b.outputFiles[0]
 }
 

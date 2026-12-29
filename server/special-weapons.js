@@ -3,6 +3,7 @@
 import {aim,angle,clamp,line,mix,point,tip,wall} from '../shared/rules.js'
 import {center,delta,dot,distance,canHit,event,bolt,damage,ray,near} from './weapon-geometry.js'
 import {change} from './ai.js'
+import {barrage,breach,crossWire,directSentry,drift,forkCue,rebound,shatter,shieldPoint,smelt,undertow,wildfire} from './special-forks.js'
 import {breakDrill,hiveCenter,hiveTrace,isHive,launchHive,stepHive} from './hive.js'
 import {fanOffsets} from '../shared/weapons.js'
 import {deployDistance,volleyStep} from '../shared/reticle.js'
@@ -20,6 +21,7 @@ function freeze(e,time){
   if(!canHit(e)||e.kind==='titan'||e.elite||e.ward||e.steadfast||!['wind','move','recover'].includes(e.phase))return
   e.vx=e.vz=0
   change(e,'stun',time)
+  return true
 }
 
 function detonate(room,f,radius,mult){
@@ -58,19 +60,21 @@ function swarm(room,a,o,d,pins,shot){
   return true
 }
 
-function fan(a,aimed,shot){
+function fan(room,a,aimed,shot,current){
   const {p,mode}=a,arrows=mode==='volley',step=volleyStep(arrows,p.ads)
   const hits=new Map(),pellets=[]
-  let to
+  let main
   for(const i of fanOffsets){
     const h=aimed(aim(p.yaw+i*step,p.pitch))
     if(i)pellets.push(h.to)
-    else to=h.to
+    else main=h
     if(canHit(h.e,!arrows&&!i))hits.set(h.e,arrows?1:1+(hits.get(h.e)||0))
   }
-  shot(to,!!hits.size,{pellets})
+  shot(main.to,!!hits.size,{pellets})
   a.prepare?.(a.raw,[...hits.keys()])
   for(const [e,count] of hits)damage(a,e,a.raw*count,false,!!e.post)
+  if(arrows&&a.branch==='shatter')shatter(room,a,hits,current('frost-wire'))
+  if(!arrows&&a.branch==='breach')breach(room,a,current('bulwark')[0],main,freeze)
   return true
 }
 
@@ -91,13 +95,16 @@ function bow(room,a,o,d,boxes,shot,place){
   const length=Math.min(34,end-.08)
   if(drawn&&length>1.5){
     // Traversal tests use this fixed segment, never the archer's later aim.
-    place('frost-wire',2.2,2,{pos:point(o),to:tip(o,d,length),dir:d,length,hits:new Set()})
+    const bar=crossWire(room,a,o,hits[0])
+    const path=bar||{pos:point(o),to:tip(o,d,length),dir:d,length}
+    if(place('frost-wire',2.2,2,{...path,hits:new Set()})&&bar)forkCue(room,a,bar.pos,bar.to)
   }
   return true
 }
 
 export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
   const {p,mode}=a
+  a.branch=p.forks?.[a.gun]
   const current=type=>owned(type).filter(f=>active(room,f)&&!expires(room,f))
   const place=(type,span,limit,fields)=>{
     if(full())return false
@@ -127,22 +134,26 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     const burn=mode==='kindle',targets=current(burn?'brand':'sentry').filter(f=>visible(room,o,f,burn?f.params.range:a.params.reach))
     if(!targets.length)return false
     shot(position(targets[0]),burn,projectile)
+    const wide=burn&&wildfire(room,a,targets)
+    const radius=burn?(wide?4:2.8):barrage(room,a,targets)
     const skip=new Set(targets.map(t=>t.foe?.id))
     for(const f of targets){
       const pos=position(f)
-      if(detonate(room,f,burn?2.8:a.params.blastRadius,burn?.72:a.params.mult))a.confirm?.()
-      if(!burn)continue
+      if(detonate(room,f,radius,burn?.72:a.params.mult))a.confirm?.()
+      if(!burn||wide)continue
       const [link]=near(room,pos,7,1,skip)
       if(link){skip.add(link.e.id);bolt(room,a,pos,link.pos);damage(a,link.e)}
     }
     return true
   }
   case 'longbow':return bow(room,a,o,d,boxes(),shot,place)
-  case 'volley':case 'fan':return fan(a,aimed,shot)
+  case 'volley':case 'fan':return fan(room,a,aimed,shot,current)
   case 'whiteout':{
-    const targets=near(room,o,a.params.radius,5),[mark]=current('twin')
-    shot(o,!!targets.length,projectile)
-    event(room,a,'blast',{pos:o,r:a.params.radius})
+    const [mark]=current('twin'),remote=undertow(room,a,o,mark)
+    const pos=remote||o,r=remote?6:a.params.radius,targets=near(room,pos,r,5)
+    shot(pos,!!targets.length,projectile)
+    if(remote)forkCue(room,a,pos)
+    event(room,a,'blast',{pos,r})
     a.prepare?.(a.raw,targets.map(v=>v.e))
     for(const {e} of targets){
       const stacks=mark?.foe===e?mark.r:0
@@ -158,12 +169,16 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     if(twin&&marks.length&&!prior)retire(marks[0])
     if(!damage(a,e,a.raw,h.critical,true)||!canHit(e))return true
     if(mode==='sting'&&p.hive==='drill'&&breakDrill(room,a,e,current('drill'),boxes))return true
-    if(mode==='brand')place(mode,a.params.duration,a.params.hostCap,{foe:e})
-    else if(prior){
+    if(mode==='brand'){
+      if(place(mode,a.params.duration,a.params.hostCap,{foe:e})&&a.branch==='smelt')
+        smelt(room,a,current(mode),detonate)
+    }else if(prior){
       const link=!twin||prior.serial===a.serial-1&&prior.hand!==hand
       prior.r=link?Math.min(a.params.maxStacks,prior.r+1):1
       prior.hand=hand;prior.serial=a.serial;prior.until=room.time+prior.span
-    }else place(mode,a.params.duration,a.params.hostCap,{foe:e,r:1,hand})
+    }else if(place(mode,a.params.duration,a.params.hostCap,{foe:e,r:1,hand})&&twin){
+      drift(room,a,marks[0],freeze)
+    }
     return true
   }
   default:return false
@@ -192,7 +207,7 @@ export function stepSpecial(room,f){
   }
   if(f.mode==='sentry'&&f.left>0&&room.time+EPS>=f.next){
     f.next+=.5
-    const [target]=near(room,f.pos,16,1)
+    const target=directSentry(room,f)??near(room,f.pos,16,1)[0]
     if(target){
       f.yaw=angle(f.pos,target.pos);f.left--
       bolt(room,f,f.pos,target.pos);damage(f,target.e)
@@ -215,11 +230,10 @@ export function specialTrace(room,f){
 export function interceptBarrier(room,b,next){
   for(const f of room.weaponEffects??[]){
     if(f.mode!=='bulwark'||!active(room,f)||expires(room,f))continue
-    const n=aim(f.yaw),start=dot(delta(f.pos,b),n),end=dot(delta(f.pos,next),n)
-    if(start*end>0||Math.abs(start-end)<EPS)continue
-    const hit=tip(b,delta(b,next),start/(start-end))
-    if(Math.abs(hit.y-f.pos.y)>1.65||distance({...hit,y:f.pos.y},f.pos)>f.r||!line(f.pos,hit,room.map))continue
+    const hit=shieldPoint(room,f,b,next)
+    if(!hit)continue
     event(room,f,'intercept',{pos:hit});f.confirm?.()
+    rebound(room,f,hit)
     if(!--f.left)retire(f)
     return true
   }

@@ -1,3 +1,5 @@
+import {detailRigs} from '../detail-rigs.js'
+import {mounts,ammunition,pin} from './detail.js'
 import {articulateChronicle} from './chronicles.js'
 import * as T from 'three'
 import {m,Forge,lit,pi,tau,half,side,vertical,node,clamp,smooth,swing} from './forge.js'
@@ -255,6 +257,7 @@ function kiln(b){
   b.block(cinnabar,0,.045,.088,.143,.046,.109,.28,[.18,0,0])
   b.block(ink,0,.064,.088,.113,.019,.113,.19,[.18,0,0])
   for(const s of sides)b.block(gold,s*.052,.073,.088,.009,.011,.115,.23,[.18,0,0])
+  if(detailRigs)return // Live seven-shell carrier in armory/detail.js
   b.block(gasket,-.083,.032,-.102,.038,.091,.281,.28)
   b.block(bronze,-.091,.038,-.105,.042,.073,.251,.17)
   for(let j=0;j<4;j++){
@@ -481,9 +484,11 @@ function sight(b){
     b.block(j%7===0?gold:iron,.095*Math.cos(a),y+.095*Math.sin(a),.06,.009,.012,.034,.19,[0,0,a])
   }
   for(let j=0;j<8;j++)b.arc(j%2?iris:ice,0,y,.114,.087,.082,.003,j*pi*.25-.092,.184,5)
-  b.tube(black,-.096,y,-.034,.033,.042,16,side)
-  b.tube(silver,-.109,y,-.034,.039,.021,16,side)
-  mark(b,-.123,y,-.034,.033,ice)
+  if(!detailRigs){
+    b.tube(black,-.096,y,-.034,.033,.042,16,side)
+    b.tube(silver,-.109,y,-.034,.039,.021,16,side)
+    mark(b,-.123,y,-.034,.033,ice)
+  }
   b.tube(ink,0,y+.097,-.032,.043,.03,24,vertical)
   b.tube(brass,0,y+.112,-.032,.044,.009,24,vertical)
   b.tube(indigo,0,y+.121,-.032,.039,.011,24,vertical)
@@ -499,15 +504,20 @@ function sight(b){
   for(const z of [-.093,-.042])b.ring(gold,0,y,z,.094,.091,.003,30)
 }
 const glyphs=[0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f]
-function gauge(i,parent){
-  const b=new Forge(),w=i===1?.12:.086,y=i===2?.068:.056,z=i===2?.161:.133
+function gauge(spec,parent){
+  const i=spec.family,hive=detailRigs&&spec.id===12
+  const round=hive?pin:detailRigs?ammunition[spec.id]:null
+  const b=new Forge(),w=i===1?.12:.086,y=hive?.115:i===2?.068:.056,z=hive?.06:i===2?.161:.133
   const base=new Forge()
-  const n=i===1?7:10
-  base.block(ink,0,y,z,w+.028,.027,.029,.21,[.23,0,0])
-  base.block(gold,0,y+.009,z,w+.019,.014,.024,.21,[.23,0,0])
-  base.block(black,0,y+.011,z,w+.014,.013,.023,.18,[.23,0,0])
-  // The numeric counter and the bar share one mesh. Only the first 56
-  // vertices change colour, and only when the remaining ammo changes.
+  const n=round?spec.count:i===1?7:10
+  if(hive){
+    base.block(ink,0,y,.051,.047,.019,.049,.26)
+  }else{
+    base.block(ink,0,y,z,w+.028,.027,.029,.21,[.23,0,0])
+    base.block(gold,0,y+.009,z,w+.019,.014,.024,.21,[.23,0,0])
+    base.block(black,0,y+.011,z,w+.014,.013,.023,.18,[.23,0,0])
+  }
+  // The numeric counter, bar and ammunition share a single mesh.
   base.block(brass,0,y+.001,z+.015,.039,.019,.005,.15)
   base.block(black,0,y+.001,z+.017,.036,.017,.004,.15)
   for(const s of sides){
@@ -521,10 +531,20 @@ function gauge(i,parent){
     }
   }
   const digits=b.index.length
+  // Both the bank of rounds and its bar are indexed by ammunition order.
+  // Only the 14 digits are uploaded on change. No new draw call per round.
   for(let j=0;j<n;j++){
+    round?.(b,j)
+    if(hive)continue
     const x=w*((j+.5)/n-.5)
-    base.block(iron,x,y+.017,z,w/n*.69,.003,.014,.11,[.23,0,0])
-    b.block(colors[i],x,y+.019,z,w/n*.69,.003,.014,.11,[.23,0,0])
+    if(n===30){
+      const width=w/n*.76
+      b.surface(colors[i],1,1,(u,v)=>[x+(u-.5)*width,y+.02+(v-.5)*.0032,z+(.5-v)*.014])
+      if(j%3===1)base.block(iron,x,y+.017,z,w/10*.85,.003,.014,.11,[.23,0,0])
+    }else{
+      base.block(iron,x,y+.017,z,w/n*.69,.003,.014,.11,[.23,0,0])
+      b.block(colors[i],x,y+.019,z,w/n*.69,.003,.014,.11,[.23,0,0])
+    }
   }
   const geo=b.mesh('charge',parent).geometry
   const attr=geo.getAttribute('color')
@@ -607,7 +627,7 @@ function append(body,part){
 }
 export function weapon(id=0){
   if(!Number.isInteger(id)||!visuals[id])id=0
-  const spec=visuals[id],i=spec.family,root=node('gun'+id),panel=gauge(i,root)
+  const spec=visuals[id],i=spec.family,root=node('gun'+id),panel=gauge(spec,root)
   let template=structures.get(id)
   if(!template){
     template=node('structure');const body=new Forge()
@@ -623,6 +643,10 @@ export function weapon(id=0){
       body.at([0,spec.sight-tracks[i].sight,0],null,()=> (id===5?quadrant:id===11?induction:[reflex,chokeSight,sight][i])(body))
       append(body,panel.base)
     }
+    if(detailRigs){
+      if(id<3)mounts[id](body)
+      if(id===12)append(body,panel.base)
+    }
     body.mesh('receiver',template)
     structures.set(id,template)
   }
@@ -633,7 +657,7 @@ export function weapon(id=0){
   const mag=root.getObjectByName('mag'),rotor=root.getObjectByName('rotor'),hatch=root.getObjectByName('hatch')??(id===2?bolt:undefined)
   const material=rotor.material
   rotor.material=material.clone();rotor.material.onBeforeCompile=material.onBeforeCompile
-  if(id===6||id===9||id>=12)root.getObjectByName('charge').visible=false
+  if(id===6||id===9||id>=12&&!(detailRigs&&id===12))root.getObjectByName('charge').visible=false
   const focus=collimator(i,root,spec)
   const muzzleLocal=new T.Vector3(0,id===5?.035:0,spec.muzzle-(id===5?-.315:0))
   mag.position.set(spec.magX,spec.magY,spec.mag)

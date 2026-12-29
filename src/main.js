@@ -149,6 +149,7 @@ class Game{
   }
   init({Renderer,warm}){
     this.view=new Renderer($('scene'),$('overlay'),this.opts)
+    this.audio.feedback=this.view.feedback
     this.warm=warm
   }
   send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}

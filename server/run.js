@@ -8,6 +8,7 @@ import {forging,wheelLimit} from '../shared/wheel.js'
 import {advanceFlap} from '../shared/flightpose.js'
 import {activeAwakening,build,buildThemes,draftable,omens,tierOf,draftCost,skipCoins} from '../shared/buildcraft.js'
 import {school,DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,RELOADED,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
+import {branch} from '../shared/forks.js'
 import {equippedGun} from '../shared/weapons.js'
 import {target,between,cast,weak} from '../shared/target.js'
 import {EYE,aim,tip} from '../shared/rules.js'
@@ -70,6 +71,7 @@ export class Run{
   }
   player(p){
     delete p.hive
+    p.forks={}
     resetTrades(p)
     Object.assign(p,{hp:0,sh:0,rank:0,gun:this.hiveTrial?0:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
       casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,ack:0,stress:0,signalAt:0,
@@ -521,7 +523,7 @@ export class Run{
   forge(cleared){
     this.phase='forge';this.cleared=cleared;this.left=60
     for(const p of this.players){
-      delete p.hive
+      if(this.hiveTrial)delete p.hive
       if(!p.hp)this.revive(p)
       cancelTrigger(p);p.reload=0;p.ads=false
       p.stations=campSites(p,this.map)
@@ -534,8 +536,16 @@ export class Run{
     for(const p of this.players)p.ultTarget=p.ultWind=0
     this.projectiles=[];this.weaponEffects=[];this.danger=[];this.signals=[]
   }
-  choose(p,n,v,etch,skip=false,hive){
+  choose(p,n,v,etch,skip=false,hive,fork){
     if(this.phase!=='forge'||p.choice!==null)return
+    // A stale inventory must not spend a choice, grant skip coins, or
+    // silently apply the selection to a different weapon in that slot.
+    if(fork!==undefined){
+      if(this.hiveTrial||!p.online||!p.hp||this.wait||this.paused||!this.players.includes(p)||
+        !fork||typeof fork!=='object'||Array.isArray(fork)||fork.kit!==p.kit||
+        !Number.isInteger(fork.gun)||!p.loadout.includes(fork.gun)||
+        (fork.id!=='stock'&&!branch(fork.gun,fork.id)))return
+    }
     if(n===-2&&skip===true){
       if(!p.options.length||!p.online||!this.players.includes(p)||!p.hp||this.paused||this.wait)return
       grantCoins(p,skipCoins)
@@ -543,6 +553,14 @@ export class Run{
     else if(!p.options.includes(n)||!canDraft(p,n))return
     if(this.hiveTrial&&this.act===0&&!this.cleared&&this.group===2&&
       (hive==='wire'||hive==='drill')&&p.online&&p.hp&&!this.wait&&!this.paused&&this.players.includes(p))p.hive=hive
+    if(fork!==undefined){
+      const {gun,id}=fork
+      // Copy on write. Snapshots already in flight retain their old state.
+      p.forks={...p.forks}
+      if(id==='stock')delete p.forks[gun]
+      else p.forks[gun]=id
+      if(gun===12)p.hive=p.forks[12]
+    }
     p.choice=n;p.vote=v===2?2:1
     p.etch=this.validRune(p,etch)
   }
@@ -723,7 +741,7 @@ export class Run{
 }
 const riderFields=('x y z vx vy vz yaw pitch air wallKick stations flight glide padCD buffer coyote land dash boost dashMode dx dz '+
   'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
-  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive loadout kit ammo rank mods runes choice vote options blueprints etch rerolls offerRev ack '+
+  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive forks loadout kit ammo rank mods runes choice vote options blueprints etch rerolls offerRev ack '+
   'ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
 function publicPlayer(p,compact){
   const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}

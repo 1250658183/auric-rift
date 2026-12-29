@@ -1,3 +1,4 @@
+import {Feedback} from './detail-feedback.js'
 import * as T from 'three'
 import {createWorld,warmWorldAssets} from './world.js'
 import {createArms,createAlly} from './arms.js'
@@ -78,6 +79,8 @@ export class Renderer{
     this.storyBeacon=new StoryBeacon(this.world)
     this.camp=new Camp(this.world)
     this.actors=new Map()
+    // Only the offline A/B/C/D capture harness opts out of live feedback.
+    if(typeof __ART_STUDY__==='undefined'||!__ART_STUDY__)this.feedback=new Feedback(this)
     this.resize(opt)
     this.bob=0;this.kick=0;this.dash=0;this.roll=0;this.lastStride=0
     this.eyeHeight=EYE
@@ -96,6 +99,7 @@ export class Renderer{
     this.ui.resize(w,h)
   }
   reset(zone){
+    this.feedback?.clear()
     this.fx.zone=zone
     if(this.zone!==zone){
       this.env?.dispose()
@@ -193,10 +197,11 @@ export class Renderer{
     if(gong){hit.length=gong;hit.id=-1;hit.critical=false}
     const targetPoint=tip(point(p,EYE),d,hit.length)
     this.tracer={targetPoint,gun:gun.id}
-    this.ui.shoot(p,hit)
+    this.ui.shoot()
   }
   event(e,id){
-    this.fx.event(e,id);this.ui.event(e,id)
+    if(!this.feedback?.event(e,id))this.fx.event(e,id)
+    this.ui.event(e,id)
     this.regional.event(e)
     this.formation.event(e)
     if(e.type==='hit'){
@@ -295,7 +300,10 @@ export class Renderer{
     this.ui.shelters=fx.sun.visible&&!state.wait?fx.shadeSpots?.spots:null
     fx.muzzle(dt,this.arms.muzzle,ads)
     const prime=state.wait&&this.primeGuard()
-    post.draw(world,cam,env,this.zone)
+    // Temporary reactions may move only the rendered bones. Keep the
+    // next interpolation sample and the world-to-reticle transform clean.
+    this.feedback?.update(s,time,dt,p.id)
+    try{post.draw(world,cam,env,this.zone)}finally{this.feedback?.restore()}
     if(prime){
       prime.root.removeFromParent()
       prime.root.traverse(o=>{o.frustumCulled=true})

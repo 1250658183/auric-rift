@@ -165,7 +165,7 @@ function receive(ws,m){
       !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null)return
     if(m.type==='reroll')r.reroll(p,m.paid===true)
     else{
-      r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive)
+      r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive,m.fork)
       if(p.choice!==null)r.dirty=true
     }
     return
@@ -222,7 +222,7 @@ wss.on('connection',ws=>{
     if(!s)return
     s.ws=null;s.p.online=false;s.expire=Date.now()+60000;flushCommands(s)
     // Clear even when all seats are offline and simulation is suspended.
-    if(s.r.hiveTrial&&s.r.weaponEffects)s.r.weaponEffects=s.r.weaponEffects.filter(f=>f.p!==s.p||f.gun!==12)
+    if((s.r.hiveTrial||s.p.hive)&&s.r.weaponEffects)s.r.weaponEffects=s.r.weaponEffects.filter(f=>f.p!==s.p||f.gun!==12)
     elect(s.r)
   })
 })

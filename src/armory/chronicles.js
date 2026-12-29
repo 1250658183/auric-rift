@@ -1,5 +1,7 @@
 // Measured in bore space. These assemblies are built only when selected or
 // dropped. Every rigid animation shares the existing armory metal program.
+import {detailRigs} from '../detail-rigs.js'
+import {comb,cyclone,shutter,seal} from './detail.js'
 import {Forge,m,lit,coat,half,tau,vertical,side,swing,smooth} from './forge.js'
 const {ink,steel,gold,edge,black,teal,cobalt,indigo,ceramic,silver,mint,ice,brass,bronze,red,hot,sun}=m
 const honey=lit(0xffdf61),aqua=lit(0x7ffaff),pink=lit(0xff3769),azure=lit(0x98abff)
@@ -29,6 +31,21 @@ function dial(b,r,c,n=8){
   for(let j=0;j<n;j++)b.arc(c,0,0,.016,r*.75,r*.53,.004,tau*j/n,.48*tau/n,3)
 }
 function hive(b,bar,bolt,mag,lid,core){
+  for(let j=0;j<6;j++)bar.at([0,0,0],[0,0,j*tau/6],()=>{
+    bar.tube(steel,0,.055,-.66,.033,.24,6)
+    bar.ring(gold,0,.055,-.748,.038,.023,.042,6)
+    bar.tube(honey,0,.055,-.782,.002,.072,6,null,.017)
+  })
+  bar.ring(brass,0,0,-.63,.099,.072,.046,6)
+  bar.tube(honey,0,0,-.69,.006,.26,6,null,.04)
+  for(const z of [-.359,-.485])bolt.ring(steel,0,0,z,.12,.092,.048,12)
+  if(detailRigs){
+    comb(b)
+    cyclone(mag)
+    shutter(lid)
+    seal(core)
+    return
+  }
   grip(b,brass)
   for(const s of both){
     b.link(gold,[s*.045,.088,-.021],[s*.064,.154,-.021],.012,.004)
@@ -43,15 +60,7 @@ function hive(b,bar,bolt,mag,lid,core){
     b.ring(gold,0,.065,.068,.036,.028,.021,6)
     b.tube(black,0,.065,.074,.028,.012,6)
     b.ring(honey,0,.065,.082,.021,.014,.005,6)
-    bar.at([0,0,0],[0,0,j*tau/6],()=>{
-      bar.tube(steel,0,.055,-.66,.033,.24,6)
-      bar.ring(gold,0,.055,-.748,.038,.023,.042,6)
-      bar.tube(honey,0,.055,-.782,.002,.072,6,null,.017)
-    })
   })
-  bar.ring(brass,0,0,-.63,.099,.072,.046,6)
-  bar.tube(honey,0,0,-.69,.006,.26,6,null,.04)
-  for(const z of [-.359,-.485])bolt.ring(steel,0,0,z,.12,.092,.048,12)
   mag.tube(bronze,0,0,0,.091,.093,6,side)
   mag.ring(edge,0,0,0,.095,.076,.035,6,side)
   mag.at([-.053,0,0],[0,-half,0],()=>dial(mag,.088,honey,6))

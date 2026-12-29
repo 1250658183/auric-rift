@@ -8,7 +8,7 @@ import {buildTag,buildLink,draftable} from '../shared/buildcraft.js'
 import {salvagePrice} from '../shared/market.js'
 import {icon,boonIcons} from './icons.js'
 import {gunGlyph} from './loadout-sheet.js'
-import {fieldTechniques,showTechniques} from './field-techniques.js'
+import {fieldTechniques} from './field-techniques.js'
 
 const hues=['#d2e1ed','#75f5bf','#8fcbff','#ffc262']
 const elements={ember:['flame','燃焰'],shock:['chain','雷电'],frost:['gem','寒霜']}
@@ -27,20 +27,21 @@ export function comparison(p,o){
     return {name,value:fmt(value),diff,trend:Math.sign(diff)*dir}
   })
 }
-function weaponInfo(p,o,touch,study){
+function weaponInfo(p,o,touch){
   const gun=guns[o.gun],held=guns[p.loadout[p.gun]],affix=affixes[o.affix]
   const [glyph,element]=elements[gun.element]||['gem','']
   const stats=comparison(p,o).map(({name,value,diff,trend})=>
     '<div><span>'+name+'</span><b>'+value+'</b><i class="'+(trend>0?'up':trend<0?'down':'')+'">'+(trend?(diff>0?'+':'')+diff:'—')+'</i></div>').join('')
-  const base='<div class="field-heading"><span>'+rarities[o.rarity].name+'　+'+o.level+'　'+gun.type+'</span>'+
+  const {primary,secondary,name,cost,fork}=fieldTechniques(o,p.hive,p.forks?.[o.gun])
+  const mod=fork?'<div class="field-fork" style="--fork:'+fork.color+'"><b>'+fork.name+'</b>'+
+    '<span class="field-tip">'+fork.tip+'</span><span class="field-short">'+fork.short+'</span></div>':''
+  return '<div class="field-heading"><span>'+rarities[o.rarity].name+'　+'+o.level+'<span class="field-type">'+gun.type+'</span></span>'+
     '<span style="color:'+gun.color+'">'+icon(glyph)+element+'</span></div>'+
     '<div class="field-name"><strong>'+gun.name+'</strong>'+gunGlyph(o.gun)+'</div>'+
-    '<div class="field-stat"><small>对比<br>'+held.name+'</small>'+stats+'</div>'
-  if(!study)return base+'<div class="field-detail">'+(o.affix?'<b>'+affix.name+'</b>　'+affix.info:gun.info)+'</div>'
-  const {primary,secondary,name,cost}=fieldTechniques(o,p.hive)
-  return base+'<div class="field-techniques"><b>主射</b><span class="field-primary">'+primary+'</span>'+
+    '<div class="field-stat"><small>对比<br>'+held.name+'</small>'+stats+'</div>'+
+    '<div class="field-techniques"><b>主射</b><span class="field-primary">'+primary+'</span>'+
     '<b><kbd>'+(touch?'副射':'V')+'</kbd>'+name+'</b><span class="field-secondary">'+secondary+'</span>'+
-    '<small>耗 '+cost+' 发</small></div>'+
+    '<small>耗 '+cost+' 发</small></div>'+mod+
     '<div class="field-detail"><b>'+affix.name+'</b>'+(o.affix?'　'+affix.info:'')+'</div>'
 }
 function scrollInfo(p,item,warning){
@@ -192,15 +193,14 @@ export class FieldCard{
     const el=this.#card
     if(el.hidden)el.hidden=false
     const touch=document.body.classList.contains('touch')
-    const study=!scroll&&showTechniques(item,game.state)
-    const stamp=[t.key,t.ready,t.blocked,study,warning,item.level,item.sharedBy,game.state.solo,
-      item.gun,item.rarity,item.affix,game.me.hive,touch,
+    const stamp=[t.key,t.ready,t.blocked,warning,item.level,item.sharedBy,game.state.solo,
+      item.gun,item.rarity,item.affix,game.me.hive,game.me.forks?.[item.gun],touch,
       game.me.mods.join('.'),innerWidth,innerHeight].join(':')
     if(stamp!==this.#stamp){
       this.#stamp=stamp
       el.style.setProperty('--tint',scroll?t.cursed?'#ff947d':'#6df4db':hues[item.rarity])
-      el.classList.toggle('field-weapon',study)
-      const content=scroll?scrollInfo(game.me,item,warning):weaponInfo(game.me,item,touch,study)
+      el.classList.toggle('field-weapon',!scroll)
+      const content=scroll?scrollInfo(game.me,item,warning):weaponInfo(game.me,item,touch)
       this.#node.innerHTML=content+'<div class="field-actions">'+actions(t,game.state.solo,warning)+'</div>'
       // Translation changes on every frame. Measure only when the text
       // or viewport changes to avoid forced layout on a moving camera.

@@ -3,11 +3,7 @@
 import {guns} from '../shared/weapons.js'
 import {gearAltAmmo} from '../shared/loot.js'
 import {hiveTuning} from '../shared/hive.js'
-
-// Keep the rollout limited to the three study guns outside a trial room.
-export function showTechniques(item,state){
-  return state.hiveTrial===true||['sting','sentry','longbow'].includes(guns[item.gun].primary)
-}
+import {branch} from '../shared/forks.js'
 
 const moves={
   hitscan:(p,a)=>['持续连射，跟住弱点',`电针打断普通敌人 ${a.stagger} 秒`],
@@ -30,17 +26,66 @@ const moves={
   twin:(p,a)=>[`连射同一敌人，叠至 ${p.maxStacks} 层霜潮`,`消耗霜潮，冰爆周身 ${a.radius} 米`]
 }
 
-export function fieldTechniques(item,hive){
-  const g=guns[item.gun],p=g.primaryParams,a=g.alt
+// The full branch tip explains the condition. Keep both trigger prompts valid
+// when a conversion changes the effect, target, or firing pattern.
+function converted(g,fork){
+  const p=g.primaryParams,a=g.alt
   const [primary,secondary]=moves[g.primary](p,a,g)
+  switch(fork?.id){
+  case 'wire':{
+    const k=hiveTuning.wire
+    return [`给 ${k.minHosts} 名互相可见的敌人寄针 ${p.duration} 秒`,`连线 ${k.duration} 秒，切割穿过的敌人`]
+  }
+  case 'drill':{
+    const k=hiveTuning.drill
+    return [`同一敌人寄满 ${k.minPins} 针，持续 ${p.duration} 秒`,`暴露针簇，${k.duration} 秒内主射击破`]
+  }
+  case 'relay':return ['交替点射相邻目标，引电回击',secondary]
+  case 'battery':return ['连射同一目标，末发瞄弱点',secondary]
+  case 'broadside':return ['腰射横铺弹幕，开镜恢复散射',secondary]
+  case 'vortex':return ['开镜贴近射击，集中弹丸聚敌',secondary]
+  case 'prismshot':return ['点射单敌弱点，折光追击邻敌',secondary]
+  case 'backstop':return ['瞄准背靠墙的单敌，反弹追击',secondary]
+  case 'lance':return ['半蓄松手贯穿纵队，不再冰爆',secondary]
+  case 'nova':return [`蓄满 ${p.chargeTime} 秒，射中首敌引爆`,secondary]
+  case 'star':return ['射击人群中心，电击四周邻敌',secondary]
+  case 'span':return ['点射首敌，跨远距电击邻敌',secondary]
+  case 'sink':return ['压低抛射，落地快速聚敌再炸',secondary]
+  case 'impact':return ['直射墙面或地面，触碰即爆',secondary]
+  case 'cascade':return [primary,'引爆可见霜印，冰棱迸向邻敌']
+  case 'quarry':return ['连续追射同一敌人，霜印叠满自爆','提前引爆可见霜印']
+  case 'bank':return ['斜射夹角，借两面墙连弹',secondary]
+  case 'shards':return ['借墙反弹，命中后碎片溅射',secondary]
+  case 'rake':return [`腰射横扫 ${p.rounds} 发，开镜直射`,secondary]
+  case 'triple':return [`${p.rounds} 发连中同一敌人，引爆周围`,secondary]
+  case 'orbit':return ['近身投出宽刃，扫敌挡弹',secondary]
+  case 'skewer':return ['对准纵队投刃，横移再穿刺',secondary]
+  case 'ambush':return [`窄口布雷，${p.armTime} 秒后近距感应`,secondary]
+  case 'daisy':return [primary,'瞄准就绪雷，连爆可见邻雷']
+  case 'conduct':return [`持续锁定 ${p.pulses} 跳，放电击邻敌`,secondary]
+  case 'grasp':return ['持续锁定，拉近轻敌',secondary]
+  case 'beacon':return [`放置至多 ${p.hostCap} 座浮炮，开镜指敌`,secondary]
+  case 'barrage':return [`分开放置 ${p.hostCap} 座浮炮，中间留空`,`${p.duration} 秒内引爆可见双炮间的火线`]
+  case 'crossbow':return [`蓄满 ${p.chargeTime} 秒松弦，命中横铺冰线`,secondary]
+  case 'shatter':return [primary,`横射 ${a.arrows} 箭，引爆沾霜的敌人`]
+  case 'rebound':return [primary,`迎敌架盾 ${a.duration} 秒，挡弹反击`]
+  case 'breach':return ['开镜穿过自己的盾，打断蓄势',secondary]
+  case 'smelt':return [`追射同敌，${p.duration} 秒内叠印齐爆`,secondary]
+  case 'wildfire':return [`分射群敌，烙印 ${p.duration} 秒后爆炸`,'趁多敌带印引爆，扩大爆圈']
+  case 'undertow':return [primary,'叠霜潮后远程引爆可见标记']
+  case 'drift':return ['追射叠霜，转火邻敌冻住原敌',secondary]
+  default:return [primary,secondary]
+  }
+}
+
+export function fieldTechniques(item,hive,forkId){
+  const g=guns[item.gun]
+  // Trial rooms use the legacy Hive route. Never transfer it to another gun.
+  const trial=g.primary==='sting'&&(hive==='wire'||hive==='drill')
+  const fork=branch(g.id,trial?hive:forkId)
+  const [primary,secondary]=converted(g,fork)
+  const name=g.primary==='sting'&&fork?fork.name:g.alt.name
   // Alt cost belongs to the proposed replacement, never to the held gun.
   const cost=gearAltAmmo({loadout:[g.id],gear:[item]},0)
-  if(g.primary==='sting'&&(hive==='wire'||hive==='drill')){
-    const k=hiveTuning[hive]
-    return {name:k.name,cost,primary:hive==='wire'?
-      `给 ${k.minHosts} 名互相可见的敌人寄针 ${p.duration} 秒`:
-      `同一敌人寄满 ${k.minPins} 针，持续 ${p.duration} 秒`,
-    secondary:hive==='wire'?`连线 ${k.duration} 秒，切割穿过的敌人`:`暴露针簇，${k.duration} 秒内主射击破`}
-  }
-  return {primary,secondary,name:a.name,cost}
+  return {primary,secondary,name,cost,fork}
 }

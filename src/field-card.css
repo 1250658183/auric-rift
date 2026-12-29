@@ -126,3 +126,26 @@
   .touch .field-weapon .field-actions button+button{border-left:0;border-top:1px solid #bad3de38}
   .touch .field-weapon .field-range{left:auto;right:0}
 }
+
+/* A conversion follows its gun across slots. Keep its instructions visually
+   separate from the item affix and from both trigger labels. */
+.field-fork{
+  display:flex;align-items:baseline;gap:8px;padding:6px 9px;border-left:2px solid var(--fork);
+  background:linear-gradient(105deg,color-mix(in srgb,var(--fork) 14%,transparent),transparent);
+  font-weight:500;letter-spacing:0;color:#ecf4f2;
+}
+.field-fork b{color:var(--fork);white-space:nowrap}
+.field-fork b:before{content:"改造·"}
+.field-short{display:none}
+@media (max-width:660px) and (orientation:portrait),(max-height:515px) and (orientation:landscape){
+  .field-body:has(.field-fork) .field-type,.field-tip{display:none}
+  .field-short{display:inline}
+  .field-fork{
+    position:absolute;top:9px;left:50%;transform:translateX(-50%);padding:0 5px;
+    gap:6px;font-size:12px;white-space:nowrap;
+  }
+}
+@media (max-height:515px) and (orientation:landscape){
+  .field-body:has(.field-fork) .qm-silhouette,.field-fork b:before{display:none}
+  .field-fork{top:7px;font-size:10px;left:48%;gap:4px;padding:0 3px}
+}

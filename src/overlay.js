@@ -83,12 +83,9 @@ export class Overlay{
     this.numbers=[];this.side=1;this.pulse=0;this.hit=0;this.hitColor=null;this.impact=null
     this.hurt=0;this.dirs=[];this.dash=0;this.spotted=0;this.warning='';this.comboBroken=0;this.combo=null;this.vaultCue=false
   }
-  shoot(p,hit){
-    this.pulse=1
-    if(hit?.id&&this.hit<.08){
-      this.hit=.085;this.crit=hit.critical;this.kill=false;this.hitColor=null
-    }
-  }
+  // Show local recoil immediately. Only an accepted server hit can
+  // light the centre cross, even if a predicted ray touched a body.
+  shoot(){this.pulse=1}
   event(e,id){
     if(e.type==='hit'&&e.by===id){
       const reaction=Object.hasOwn(reactionStyle,e.reaction)?reactionStyle[e.reaction]:null,lucky=e.lucky===true
@@ -522,7 +519,20 @@ export class Overlay{
           }else if(style==='ring'){arc(c,0,0,spread);c.stroke()}
           arc(c,0,0,j?1.55:2.48);c.fillStyle=c.strokeStyle;c.fill()
         }
-        if(spreadShot&&style==='cross'){c.globalAlpha*=.49;arc(c,0,0,spread+2);c.stroke()}
+        if(style==='cross'&&!p.reload){
+          const fan=!p.ads&&(p.forks?.[g.id]==='broadside'||p.forks?.[g.id]==='rake')
+          if(fan){
+            const edge=spreadShot?spread*2.15:spread+20
+            c.globalAlpha*=.8;c.strokeStyle='#ffd689'
+            for(const side of [-1,1]){
+              c.beginPath();c.moveTo(side*(edge-4),-4);c.lineTo(side*edge,0);c.lineTo(side*(edge-4),4);c.stroke()
+            }
+          }else if(spreadShot){c.globalAlpha*=.49;arc(c,0,0,spread+2);c.stroke()}
+          if(p.charging&&p.forks?.[g.id]==='lance'){
+            c.strokeStyle=charge>=.5?aqua:white
+            c.beginPath();c.moveTo(0,24);c.lineTo(0,32);c.stroke()
+          }
+        }
       }
       if(this.hit>0){
         c.globalAlpha=clamp(this.hit*10,0,1)

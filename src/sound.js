@@ -462,6 +462,7 @@ export class Sound{
     return this.scope({priority,remote:!own&&!targeted,confirm,tag:'event'},()=>this.performEvent(e,p,own))
   }
   performEvent(e,p,own){
+    if(own&&this.feedback?.sound(this,e))return
     const origin=e.pos||e.from||e.mark||e
     const pan=Number.isFinite(origin.x)?.86*Math.sin(angle(p,origin)-p.yaw):0
     if(e.type==='mark'){

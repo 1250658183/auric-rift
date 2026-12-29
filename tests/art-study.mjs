@@ -54,7 +54,7 @@ assert.deepEqual(log.map(b=>b.hits.some(h=>h[1])),[false,false,true,true,false])
 assert.deepEqual(log.map(b=>b.hits.some(h=>h[2])),[false,false,false,true,false])
 assert.equal(log[4].bolts,2)
 const sampled=process.argv.includes('--preview')
-const code=(await build({stdin:{resolveDir:process.cwd(),contents:`
+const code=(await build({define:{__ART_STUDY__:'true'},stdin:{resolveDir:process.cwd(),contents:`
   import {Renderer,warm} from './src/renderer.js'
   import {guns} from './shared/rules.js'
   import {finishTextures} from './src/textures.js'

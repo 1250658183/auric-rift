@@ -1,5 +1,6 @@
 // Dune corsairs. A hammered sunwheel and stepped cloth hems tie the three
 // silhouettes together. All dimensions in metres, forward is local -Z.
+import {detailRigs} from '../detail-rigs.js'
 import {sides,TAU,black,bronze,bone,gold,pale,leather,sun,white,crimson,joint,ribbon} from './forge.js'
 import {ease,pulse} from './targets.js'
 import {enamel,pupil} from './cast-tools.js'
@@ -81,7 +82,7 @@ function kestrel(f){
       const end=p(j*.073,j*.396,-.192)
       f.path(gold,[[0,0,-.436,.043],[j*s*.047,j*.16,-.477,.042],[j*s*.069,j*.319,-.332,.024],[...end,.008]],.02,7)
       f.path(iris,[[0,0,-.385,.044],[j*s*.048,j*.195,-.394,.071],[...end,.011]],.05,7)
-      f.rod(boltLight,end,[0,0,.234],.009,.005,5)
+      if(!detailRigs)f.rod(boltLight,end,[0,0,.234],.009,.005,5)
     }
     f.bone('bolt'+s,'bow'+s)
     f.rod(pale,[0,0,-.59],[0,0,.31],.024,.013)

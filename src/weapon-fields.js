@@ -85,6 +85,7 @@ export class WeaponFields extends Ballistics{
     const o=this.origin.copy(q)
     const size=Math.min(1.52,Math.max(.91,cam.position.distanceTo(q)*.058))
     if(q.mode==='sting'){
+      if(this.detailPins)return
       const tint=player.hive==='wire'?0x43ffcf:player.hive==='drill'?0xff9b39:0xffcd3f
       for(let j=0;j<n;j++){
         const phase=j*tau/n+t*1.8

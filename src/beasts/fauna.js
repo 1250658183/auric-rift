@@ -1,5 +1,7 @@
 // The family names are simulation capsules only. Each animal has a separate
 // indexed skin and armature. The glowing eye sits on its own root-space bone.
+import {detailRigs} from '../detail-rigs.js'
+import {dressBanner,dressKestrel} from './detail.js'
 import {enamel,pupil} from './cast-tools.js'
 import {species as dunes} from './sand-cast.js'
 import {species as tide} from './tide-cast.js'
@@ -234,6 +236,8 @@ export function warmFauna(role){
   if(factories.has(role))return
   const spec=species[role],forge=new Forge()
   spec.build(forge)
+  if(detailRigs&&role==='banner')dressBanner(forge)
+  if(detailRigs&&role==='kestrel')dressKestrel(forge)
   factories.set(role,forge.finish(role,spec.radius,spec.height))
 }
 export function faunaForm(family,role){

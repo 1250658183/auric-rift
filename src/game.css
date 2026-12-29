@@ -285,8 +285,21 @@ input:focus{border-color:var(--sand)}
 [data-key=ultimate]{right:42%;bottom:34%;border-color:#ffcf70dc}
 [data-key=use]{left:29%;bottom:12%}
 [data-key=mark]{left:21%;bottom:42%}
-.touch #gun{bottom:1.8%;right:3%}
-.touch #gun strong{font-size:26px}
+/* Two lines of instructions next to the magazine leave the entire
+   thumb row free. Keep the weapon state below both reload and swap. */
+.touch #gun{bottom:min(1.8%,5px);right:3%;display:grid;grid-template-columns:auto auto;align-items:center;column-gap:8px;font-size:14px;line-height:1}
+.touch #gun>div{grid-column:2;grid-row:1/3;white-space:nowrap}
+.touch #gun small{grid-column:1;letter-spacing:0;font-size:11px;line-height:14px;margin:0}
+.touch #gun strong{font-size:25px}
+.touch #pad [data-key=swap],.touch #pad [data-key=skill]{min-height:44px}
+@media(max-height:380px){
+  .touch #pad [data-key=swap],.touch #pad [data-key=skill],.touch #pad [data-key=reload]{bottom:max(35px,10%)}
+}
+@media(max-width:420px){
+  .touch #gun{max-width:48vw;column-gap:4px;font-size:12px}
+  .touch #gun strong{font-size:20px}
+  .touch #gun small{font-size:10px;line-height:13px}
+}
 .touch #gun span{display:none}
 @media (max-width:800px){
   #launch{left:6vw}
