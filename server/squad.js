@@ -101,6 +101,10 @@ export function noteThreat(room,p,e,dealt,{source='gun'}={}){
   if(!tracked(e)||!e.hp||!(dealt>0))return
   const s=memory(e),a=s.pressure,t=room.time
   if(e.affix==='barrier'&&!s.restored)s.shieldAt=t+3
+  if(e.bracedUntil>t&&room.hunt?.leader===e.id&&!s.answered){
+    s.challenger=p.id
+    s.respondBy=t+1.75
+  }
   if(e.role==='stalker'){s.revealUntil=t+1.15;s.cloaked=false}
   if(source!=='gun')return
   const previous=a?.by===p.id?a.damage*Math.max(0,1-(t-a.at)/1.1):0
@@ -413,6 +417,18 @@ export function pursuitRate(room,e){
 export function eliteStep(room,e){
   if(!e.affix||!ordinary(e)||e.phase==='stun')return
   const s=memory(e),t=room.time
+  // A burst into the portal does not trigger an invisible attack. After
+  // arrival the hunter can lob ONE visible counter at the firer's feet.
+  // Respect cover, the arc's actual path, and the existing fire-patch cap.
+  if(!s.answered&&s.respondBy>t&&e.phase==='move'&&room.hunt?.leader===e.id){
+    const target=room.players.find(q=>q.id===s.challenger&&visible(q)&&!q.flight)
+    const from=weak(e)
+    if(target&&dist(target,e)<32&&line(from,point(target,1.1),room.map)&&
+      firePatch(room,e,target,{r:3.15,span:1.38,dmg:32,rise:1.7},from)){
+      s.answered=true
+      room.event('encounter',{beat:'counter',label:'猎钟反击 · 移出火圈或起跳',pos:point(target),mob:e.id})
+    }
+  }
   switch(e.affix){
     case 'barrier':
       if(!s.restored&&s.shieldAt<=t&&e.sh<e.shMax){

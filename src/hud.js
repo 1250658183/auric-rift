@@ -1,3 +1,4 @@
+import {starObjective} from './star-objective.js'
 import {branch} from '../shared/forks.js'
 import {sightData} from './field-sights.js'
 import {forkedHive,hiveCue} from './hive-cues.js'
@@ -46,6 +47,25 @@ function hiveButton(cue){
   button.setAttribute('aria-label',cue?'副射 · '+caption:'副射')
   button.classList.toggle('spent',!!cue&&!cue.ready)
 }
+function showStar(cue,button){
+  show('starGoal',!!cue?.show)
+  if(cue?.show){
+    txt('starLabel',cue.step+'/3 '+cue.label)
+    txt('starTask',cue.task)
+    txt('starClock',cue.timer)
+    $('starGoal').classList.toggle('urgent',cue.urgent)
+  }
+  if(!touch||button.dataset.star===cue?.button)return
+  if(cue?.button){
+    button.dataset.star=cue.button
+    button.textContent=cue.button
+    button.setAttribute('aria-label',cue.prompt)
+  }else{
+    delete button.dataset.star
+    button.innerHTML=icon(button.dataset.ico)
+    button.setAttribute('aria-label','交互 / 救援')
+  }
+}
 export function hud(g,p){
   const s=g.state,m=maps[s.zone],stats=g.opts.stats
   const boss=s.mobs.find(e=>e.kind==='titan'&&e.hp&&!e.post)
@@ -80,13 +100,14 @@ export function hud(g,p){
     const title=guardians[s.zone]
     $('boss').querySelector('b').textContent=title.name
     $('boss').classList.toggle('warded',!!boss.ward)
+    $('boss').classList.toggle('braced',!!boss.braced)
     $('boss').querySelector('i').style.transform='scaleX('+boss.hp/boss.max+')'
     $('boss').querySelector('span').textContent=sun?'蚀日裁决　射击胸核破招 '+Math.floor(100*(boss.disruption||0))+'%':
       forging(boss)&&boss.phase==='strike'?'焚轮　射击面甲破招 '+Math.floor(100*(boss.disruption||0))+'%':
       lenses.length?'追日镜 × '+lenses.length+'　击碎镜心或闪出红带':
       boss.phase==='wind'?(boss.steadfast||boss.ward?'霸体 · ':'')+moves[boss.action].name+'　'+
         (boss.landing?'落点已锁定':boss.action==='seek'&&boss.aspect===1?'优先击落金弹':callouts[boss.action]):
-      boss.ward?'优先击败灵链守卫 × '+boss.ward:boss.phase==='stun'?'防御瓦解':(boss.hp/boss.max<.34?'狂暴　':'')+'弱点 · '+title.spot
+      boss.ward?'优先击败灵链守卫 × '+boss.ward:boss.phase==='stun'?'防御瓦解 · 集火'+title.spot:boss.braced?'护心减伤 · 蓄力时打'+title.spot+'破招':(s.bossStage===3?'狂暴　':'')+'弱点 · '+title.spot
   }
   const team=s.players.filter(q=>q.id!==p.id)
   html('team',team.map(q=>'<div style="--c:'+heroes[q.hero].color+'"><i class="portrait h'+q.hero+'"></i><span>'+esc(q.name)+'<b>'+(!q.online?'离线':q.hp?'':s.revives&&q.down?'倒地 '+Math.ceil(q.down)+'s':'等待救援')+'</b><em><i style="width:'+(q.hp/lifeMax(q)*100)+'%"></i></em></span></div>').join(''))
@@ -127,12 +148,15 @@ export function hud(g,p){
     dist(q,p)<10&&Math.abs(q.y-p.y)<3&&line(point(p,EYE),point(q,1),m))
   const reading=reader&&expeditionMarkers[reader.id],nearInfo=near&&expeditionMarkers[near.id]
   const timer=q=>q.until===undefined?'':' · '+Math.max(0,q.until-s.time).toFixed(1)+' s'
-  const fieldCue=reading?(touch?'点按十字':'E')+' · '+expeditionPrompt(reader.id,p)+timer(reader):
+  const star=starObjective(s,p,{touch,ally,loot}),use=document.querySelector('[data-key=use]')
+  showStar(star,use)
+  const fieldCue=s.zone===3?'':reading?(touch?'点按十字':'E')+' · '+expeditionPrompt(reader.id,p)+timer(reader):
     nearInfo?(near.by&&near.by!==p.id?'队友正在解读 · '+nearInfo.label:near.state==='armed'?nearInfo.label+timer(near):
       near.state==='fog'?'等雾开'+timer(near):near.state==='closing'?'雾将合拢 · 下一次再同步':nearInfo.hint):''
   const prompt=!p.hp?(s.players.some(q=>q.online&&q.hp)?'等待救援　'+(p.revive?Math.round(p.revive*100)+'%':s.revives?Math.ceil(p.down)+' 秒后复起':'需要队友靠近救起'):'正在复起'):
     ally?'长按 '+(touch?'救援':'E')+' 救起 '+ally.name+'　'+Math.round(ally.revive*100)+'%':
     !touch&&!g.controls.locked&&!g.controls.failed?'点击画面捕获鼠标':
+    star?.button?(touch?'':star.prompt+(star.step===3?' · '+expeditionPrompt(reader.id,p):'')):
     loot?'':camp?(station?(touch?'点按十字':'E')+' · '+stationNames[station.kind]:touch?'点击上方营地入口':'H 圣匣　J 行商　K 工匠　B 背包'):
     wallContact(p,m)?(touch?'跳跃':'空格')+' · 蹬墙':
     pad?'风跃台　'+(touch?'点按跳跃':'按空格')+'飞往'+m.points[pad.to].name:
@@ -144,6 +168,7 @@ export function hud(g,p){
     bell?'射击钟心　挑战'+(bell.high?'远程精英':'近战精英')+'，夺取太阳核心':
     walking&&leader?'击败猎钟精英，拾取太阳核心':
     walking&&core?'靠近金色核心　全队基础伤害 +9.5%':
+    star?.timer&&!star.teammate?'':
     walking&&route?.high&&s.mobs.some(e=>e.post===route.site)?p.ads?'':'俯瞰'+m.points[route.site].name+'　命中哨兵可远程开战':
     walking&&s.travel.length===1&&m.pads.some(q=>q.to===s.travel[0]&&dist(p,q)<23)?'踏上青色风跃台，跳跃飞往对岸':
     walking?(touch?'沿光柱前进　按住小地图查看全图':'沿光柱前进　按住 Tab 查看全图　Shift 冲刺'):
@@ -186,7 +211,7 @@ export function hud(g,p){
       el.dataset.rendered=rendered
     }
   }
-  document.querySelector('[data-key=use]').hidden=!ally&&!reader&&!loot&&!station
+  use.hidden=!ally&&!(s.zone===3?star?.button:reader)&&!loot&&!station
   const cue=ringCue(s,p,g.ping,g.pending?.at(-1))
   const echo=s.hazards.some(a=>a.type==='echo')
   const brand=s.hazards.find(a=>a.type==='brand'&&a.owner!==p.id&&dist(p,a)<a.r&&Math.abs(p.y-a.y)<4.4)

@@ -25,7 +25,8 @@ import {validateLoadout} from '../shared/loot.js'
 import {sanitizeTuning,resetDisciplines} from '../shared/disciplines.js'
 import {disciplineStep} from './disciplines.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
-import {formationSpot,planWave,arriveWave,rewardBounty,entryFlank,expireCourier} from './director.js'
+import {nextThreshold} from './resolve.js'
+import {waveCount,formationSpot,planWave,arriveWave,rewardBounty,entryFlank,expireCourier} from './director.js'
 import {initEnemy,substituteWave,waveElite,roleSnapshot} from './squad.js'
 import {expeditionCollectibles,expeditionEnding,expeditionRegions} from '../shared/expedition.js'
 import {openExpedition,useExpedition,stepExpedition,expeditionEvent,expeditionState} from './expedition.js'
@@ -161,7 +162,7 @@ export class Run{
     storyWave(this)
     this.response=null
     const n=Math.max(1,this.online.length)
-    const count=6+2*this.group+this.act*2+Math.ceil((n-1)*(3+this.group*.69))
+    const count=waveCount(this.group,this.act,n)
     const here=this.map.points[site]
     const lookout=this.enemies.find(e=>e.post&&e.post===site&&e.hp)
     if(lookout)lookout.post=0
@@ -271,8 +272,9 @@ export class Run{
   }
   health(kind,elite){
     const n=Math.max(1,this.online.length),king=kind===boss,b=king?guardians[this.zone]:enemyRoles[kind]
-    const factor=king?[0,1,1.92,2.68,3.42][n]*(1+this.act*.093):(1+.19*this.act+.16*(n-1))
-    return Math.round(b.hp*factor*(elite?2.04:1)*(this.tier===2?1.48:this.hard?1.35:1))
+    const factor=king?[0,1,1.92,2.86,3.78][n]*(1+this.act*.16):
+      1+.225*this.act+(elite?.31:.16)*(n-1)
+    return Math.round(b.hp*factor*(elite?3:1)*(this.tier===2?1.48:this.hard?1.35:1))
   }
   spawn(key,elite,spot,wave=false){
     const king=key===boss,b=king?guardians[this.zone]:enemyRoles[key],kind=king?boss:b.family
@@ -663,9 +665,12 @@ export class Run{
         return
       }
       // Never add a ward or change the channel speed mid-countdown.
-      if(this.bossStage<3&&!channeling(king)&&!forging(king)&&king.hp/king.max<(this.bossStage===1?.7:.34)){
+      if(this.bossStage<3&&!channeling(king)&&!forging(king)&&king.hp<=nextThreshold(this.bossStage,king.max)){
         this.bossStage++
         if(this.bossStage===2||this.act>=2)this.protect(king)
+        // The other two guardians have a dedicated wheel and eclipse.
+        if(king.aspect===0)king.reprisal=this.bossStage===2?'leap':'nova'
+        if(king.aspect===1)king.reprisal=this.bossStage===2?'storm':'seek'
         const finale=king.aspect===3&&this.bossStage===3
         if(finale)mirrors(this,king)
         else if(this.bossStage===2||this.hard||this.act===3)separate(this)
@@ -735,7 +740,7 @@ export class Run{
         beam:e.phase==='wind'&&e.action==='lance'?e.beam:undefined,
         landing:e.phase==='wind'||!e.contact?e.landing:undefined,
         disruption:channeling(e)?(e.stress||0)/eclipseLimit(e):forging(e)?(e.stress||0)/wheelLimit(e):undefined,
-        duration:e.duration,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined,watch:e.watch,exposed:e.exposed})),
+        duration:e.duration,braced:e.bracedUntil>this.time||undefined,victim:e.victim,reach:e.lunge,link:e.link,ward:e.ward,steadfast:e.steadfast,post:e.post||undefined,watch:e.watch,exposed:e.exposed})),
       traces:weaponTraces(this),shots:this.projectiles,hazards:this.danger,drops:this.drops,signals:this.signals,events:this.events}
   }
 }

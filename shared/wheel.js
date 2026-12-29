@@ -4,7 +4,7 @@ import {angle,clamp,dist,moves,DT} from './rules.js'
 // from -Z toward +X. Only the physical leading edge can deal damage.
 const pi=Math.PI
 export const forging=e=>e?.hp>0&&e.action==='wheel'&&(e.phase==='wind'||e.phase==='strike')
-export const wheelLimit=e=>Math.ceil(e.max*.076)
+export const wheelLimit=e=>Math.ceil(e.max*.068)
 export const wheelClear=.79
 const half=a=>(a%pi+pi)%pi
 

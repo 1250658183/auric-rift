@@ -37,6 +37,8 @@ test('opening has regional pairs, tightly spaced scouts, a lull, pincer and surg
           if(r.director[j].start)assert.ok(gap>=45, 'recovery between bursts, ticks='+gap)
           else assert.ok(gap<=11,'within burst, ticks='+gap)
         }
+        // Isolate the arrival schedule from elite burst resistance.
+        if(e.elite)e.hp=1
         harm(r,r.players[0],e,1e7)
       }
       assert.equal(r.fallen+r.queue.length,budget)
@@ -163,7 +165,7 @@ test('escapes resolve before damage on the deadline tick and pause freezes the g
   assert.equal(r.players[0].coins,0)
 })
 
-test('every field camp fields the full local roster at the old budget, even with a courier or an outpost',()=>{
+test('every field camp fields the full local roster at the new budget, even with a courier or an outpost',()=>{
   const all=factions.flatMap(f=>f.roles)
   for(const [zone,{roles}] of factions.entries())for(const seats of [1,2,3,4]){
     const r=start(zone,seats)
@@ -176,7 +178,7 @@ test('every field camp fields the full local roster at the old budget, even with
       }
       const units=r.queue.filter(k=>all.includes(k))
       assert.deepEqual(new Set(units),new Set(roles))
-      assert.equal(r.total,6+2*group+zone*2+Math.ceil((seats-1)*(3+group*.69)))
+      assert.equal(r.total,6+2*group+zone*2+Math.ceil((seats-1)*(3+group*.69))+(group===1&&!zone?0:2+zone+Math.floor(seats/2)))
       const pairs=new Map()
       r.director.forEach(({pair,courier},i)=>{
         if(!pair)return

@@ -14,6 +14,12 @@ export const chaseTime=10
 
 // A private stream keeps timing and surprise rolls independent of shooting,
 // loot and world events. Queue indices are frozen before draining begins.
+export function waveCount(group,act,seats){
+  const base=6+2*group+act*2+Math.ceil((seats-1)*(3+group*.69))
+  // Keep the first lesson. Later garrisons bring a regional fire team.
+  return base+(group===1&&!act?0:2+act+Math.floor(seats/2))
+}
+
 export function planWave(room){
   if(room.site===4)return null
   const queue=room.queue,region=factions[room.zone],n=queue.length
@@ -128,7 +134,8 @@ export function arriveWave(room,e,pressure,relief){
   const down=room.alive.length<seats
   const engaged=room.enemies.filter(f=>f.hp&&!f.post).length
   const crowded=engaged>=3+seats
-  return (down?2.45:crowded?1.82:1.26)+relief*.42-pressure*.45
+  const cleared=engaged<=seats&&!down&&(room.act>0||room.group>1)
+  return Math.max(.8,(down?2.45:crowded?1.82:cleared?1.04:1.26)+relief*.42-pressure*.45)
 }
 
 export function rewardBounty(room,e){

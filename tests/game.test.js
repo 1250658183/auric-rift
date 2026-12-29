@@ -229,6 +229,7 @@ test('guardian loot retains the defeated position and gives a bounded final clai
   const p=r.players[0],king=r.enemies.find(e=>e.kind==='titan')
   const origin={x:king.x,y:king.y,z:king.z}
   p.inv=1000
+  r.bossStage=3;king.hp=1
   harm(r,p,king,1e9)
   assert.deepEqual(r.guardianDrop,origin)
   for(let i=0;i<150&&!r.guardianRewarded;i++)r.step(new Map())

@@ -138,7 +138,7 @@ test('new birds replace existing enemies without changing the opening map, elite
     room.start(hard);room.act=act;room.begin()
     room.group=group-1;room.wave(group-1)
     const birds=room.queue.filter(k=>k==='hawk').length
-    assert.equal(room.queue.length,6+2*group+act*2+Math.ceil((n-1)*(3+group*.69)))
+    assert.equal(room.queue.length,6+2*group+act*2+Math.ceil((n-1)*(3+group*.69))+(group===1&&!act?0:2+act+Math.floor(n/2)))
     assert.equal(room.queue.filter(k=>k==='ray').length,+(group>1||act>0)+ +((hard||n>=3)&&group>1))
     assert.notEqual(room.queue.at(-4),'hawk')
     if(!act||n===1&&act<3)assert.equal(birds,0)

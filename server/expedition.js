@@ -1,6 +1,6 @@
 import {HZ,dist,line,point,rescueTarget} from '../shared/rules.js'
 import {ground} from '../shared/terrain.js'
-import {expeditionRegions,expeditionTuning as tuning,nearbyExpedition} from '../shared/expedition.js'
+import {expeditionRegions,expeditionTuning as tuning,nearbyExpedition,cacheEligible} from '../shared/expedition.js'
 
 // No geometry, actors, enemy budget, or combat RNG is owned by this module.
 const scenes=new WeakMap()
@@ -26,7 +26,8 @@ function anchors(map,zone){
     return [floor(pier.x-Math.sign(pier.x)*(pier.w+1.55),pier.z)]
   }
   const site=map.points[tuning.cacheSite]
-  return [floor(site.x+4,site.z+4),floor(site.x+4,site.z-12)]
+  // A clear two-leg run around the eastern ruins, away from the boss gate.
+  return [floor(site.x+4,site.z+4),floor(site.x+18,site.z+4),floor(site.x+4,site.z-12)]
 }
 
 const clearTicks=tuning.clear*HZ,period=(tuning.clear+tuning.fog)*HZ
@@ -38,8 +39,9 @@ export function openExpedition(room){
     const random=room.worldRand?.()??((Math.imul(room.seed??0,1664525)+1013904223)>>>0)/2**32
     offset=Math.floor(Math.max(0,Math.min(.999999,random))*period)
   }
+  const points=anchors(map,zone).map((a,i)=>({id:region.markers[i],...a}))
   scenes.set(room,{zone,run:room.run,region,offset,opened:room.time,serial:0,
-    anchors:anchors(map,zone).map((a,i)=>({id:region.markers[i],...a})),cooldown:new WeakMap(),
+    first:points[0],last:points.at(-1),echo:points[1],cooldown:new WeakMap(),
     progress:0,until:0,by:undefined,done:false,routes:0,guardian:false,finale:false})
 }
 
@@ -50,6 +52,13 @@ function tide(s,time){
 }
 const hasFight=room=>room.site===tuning.cacheSite&&!room.travel.length&&
   (room.queue.length>0||room.enemies.some(e=>e.hp&&!e.post&&e.kind!=='titan'))
+// The room records 'visited' after the last death animation. Include the
+// short settlement window, but never the approach to the occupied summit.
+// Once the summit is cleared, a teammate starting the boss or a patrol
+// elsewhere cannot take this route away from the runner.
+const clearedSummit=room=>room.site===tuning.cacheSite&&!room.travel.length&&!hasFight(room)||
+  !!(room.visited&(1<<tuning.cacheSite))&&(room.travel.includes(4)||room.site===4)
+const ATTUNED=2,RELAY=3
 const ventOpen=(room,s)=>!s.guardian&&(room.travel.includes(4)||room.site===4)
 
 function marker(a,state='ready',until,by){
@@ -63,7 +72,7 @@ function marker(a,state='ready',until,by){
 export function expeditionState(room){
   const s=sceneFor(room)
   if(!s||s.done)return []
-  const [a,b]=s.anchors
+  const {first:a,last:b}=s
   switch(s.zone){
     case 0:return marker(s.progress?b:a)
     case 1:{
@@ -74,8 +83,12 @@ export function expeditionState(room){
     case 2:return s.progress?marker(a,'armed',s.until,s.by):marker(a,ventOpen(room,s)?'ready':'locked')
     case 3:
       if(s.progress&&elapsed(room,s.until))return []
-      if(s.progress===2)return marker(b,'ready',s.until,s.by)
-      return s.progress?marker(a,'armed',s.until,s.by):marker(a,hasFight(room)?'ready':'locked')
+      if(s.progress===ATTUNED)return marker(b,'ready',s.until,s.by)
+      if(s.progress===RELAY)return marker(s.echo,'ready',s.until,s.by)
+      if(s.progress)return marker(a,'armed',s.until,s.by)
+      if(s.guardian||!elapsed(room,s.retryAt??0))return []
+      if(clearedSummit(room))return marker({...a,relay:true})
+      return marker(a,hasFight(room)?'ready':'locked')
   }
   return []
 }
@@ -86,10 +99,23 @@ function emit(room,s,intent,body){
   return id
 }
 function arm(s,p,until){s.progress=1;s.by=p.id;s.until=until}
-function fail(room,s,pos,retry=false){
+function relay(room,s){
+  s.progress=RELAY
+  emit(room,s,'relay',{by:s.by,pos:s.echo,until:s.until})
+}
+function prime(room,s){
+  s.progress=ATTUNED
+  emit(room,s,'primed',{by:s.by,pos:s.last,until:s.until})
+}
+function fail(room,s,pos,retry=false,reason){
   const by=s.by
   s.done=!retry;s.progress=0;s.by=undefined;s.until=0
-  emit(room,s,'failed',{by,pos})
+  const body={by,pos}
+  if(reason){
+    body.reason=reason
+    if(retry)body.retryAt=s.retryAt=room.time+tuning.cacheRetry
+  }
+  emit(room,s,'failed',body)
 }
 function record(room,s,p,pos){
   s.done=true
@@ -106,7 +132,7 @@ export function useExpedition(room,p){
     !elapsed(room,s.cooldown.get(p)??0)||rescueTarget(p,room.players,room.map))return false
   const m=nearbyExpedition(room.map,expeditionState(room),p)
   if(!m)return false
-  const [a,b]=s.anchors
+  const {first:a,last:b}=s
   s.cooldown.set(p,room.time+tuning.cooldown)
   switch(s.zone){
     case 0:
@@ -120,10 +146,12 @@ export function useExpedition(room,p){
       break
     case 2:
     case 3:
-      if(s.progress===2)record(room,s,p,b)
+      if(s.progress===ATTUNED)record(room,s,p,b)
+      else if(s.progress===RELAY)prime(room,s)
       else{
         arm(s,p,room.time+(s.zone===2?tuning.fuse:tuning.cacheTime))
-        emit(room,s,'armed',{by:p.id,pos:a,until:s.until})
+        if(m.relay)relay(room,s)
+        else emit(room,s,'armed',{by:p.id,pos:a,until:s.until})
       }
       break
   }
@@ -138,7 +166,7 @@ function exposed(room,p,a){
 export function stepExpedition(room){
   const s=sceneFor(room)
   if(!s||s.done||!s.progress||s.zone===0||!playing(room))return
-  const [a,b]=s.anchors,p=keeper(room,s.by),late=elapsed(room,s.until)
+  const {first:a,last:b}=s,p=keeper(room,s.by),late=elapsed(room,s.until)
   if(s.zone===1){
     if(!p||late)fail(room,s,b,true)
   }else if(s.zone===2){
@@ -151,7 +179,15 @@ export function stepExpedition(room){
       room.hurt(p,tuning.damage,{...a,type:'expedition'})
       fail(room,s,a)
     }else record(room,s,p,a)
-  }else if(!p||late||s.progress===1&&!hasFight(room))fail(room,s,s.progress===2?b:a)
+  }else if(!p||late){
+    const pos=s.progress===ATTUNED?b:s.progress===RELAY?s.echo:a
+    const reason=late?'timeout':room.players.some(q=>q.id===s.by&&q.online)?'down':'offline'
+    fail(room,s,pos,!s.guardian,reason)
+  }else if(s.progress===1&&clearedSummit(room)){
+    // A teammate, a status tick or a distant kill can exhaust the wave.
+    // Never award a free kill or restart the clock on this transition.
+    relay(room,s)
+  }
 }
 
 // Call for trusted hit events synchronously, before a dead actor is pruned.
@@ -185,9 +221,6 @@ export function expeditionEvent(room,e){
     return
   }
   if(!cache)return
-  const p=keeper(room,e.by),[a,b]=s.anchors
-  if(!p||dist(p,a)>=tuning.cacheRange||dist(mob,a)>=tuning.cacheRange||
-    Math.abs(p.y-a.y)>8||Math.abs((mob.base??mob.y)-a.y)>8)return
-  s.progress=2
-  emit(room,s,'primed',{by:p.id,pos:b,until:s.until})
+  const p=keeper(room,e.by)
+  if(cacheEligible(p,s.first)&&cacheEligible(mob,s.first))prime(room,s)
 }

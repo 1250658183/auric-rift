@@ -80,7 +80,7 @@ test('each regional squad fields its own specialists without changing budget, co
         r.group=group-1;r.enemies=[]
         if(group>1)r.spawn('guard',false,r.map.points[group-1]).post=group-1
         r.wave(group-1)
-        const budget=6+2*group+zone*2+Math.ceil((size-1)*(3+group*.69))
+        const budget=6+2*group+zone*2+Math.ceil((size-1)*(3+group*.69))+(group===1&&!zone?0:2+zone+Math.floor(size/2))
         assert.equal(r.total,budget)
         const local=factions[zone].roles
         const slots=r.queue.map((k,i)=>local.includes(k)?i:-1).filter(i=>i>=0)

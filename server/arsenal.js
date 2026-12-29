@@ -1,3 +1,4 @@
+import {resolveDamage,breakResolve} from './resolve.js'
 import {maintainingAttack} from './formations.js'
 import {aim,point,tip,EYE,guns,cap,engraved,school,shieldMax,lifeMax,line,skillCD,angle} from '../shared/rules.js'
 import {weak,cast} from '../shared/target.js'
@@ -52,8 +53,7 @@ function splitDamage(e,raw,element,reaction,breaker,piercing=false){
     remaining*=1-armor/force
   }
   const flesh=Math.min(e.hp,diverted+Math.round(remaining*h))
-  e.hp-=flesh
-  return {layer,shield,armor,flesh,broken:!!(shield&&!e.sh||armor&&!e.ar),dealt:shield+armor+flesh}
+  return {layer,shield,armor,flesh,broken:!!(shield&&!e.sh||armor&&!e.ar)}
 }
 
 export function ailment(room,e){
@@ -123,9 +123,10 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   const relicBonus=gunBonus*(source==='burn'&&p.mods[build.pyre]?tuning.pyreBurn:1)*exposedPenalty
   const raw=(base*weakpoint*(lucky?1.55:1)*vulnerable*style*(response[reaction]?.[0]||1)+(mark?.bonus||0))*defense*relicBonus
   const split=splitDamage(e,raw,element,reaction,(1+tuning.sunderPerRank*p.mods[build.sunder])*(p.mods[build.breaker]?tuning.breakerLayer:1),weaponDirect&&hit.mechanism===9)
-  const opening=ambush?Math.min(e.hp,Math.round(e.max*.04*exposedPenalty)):0
-  e.hp-=opening
-  const dealt=split.dealt+opening
+  const opening=ambush?Math.round(e.max*.04*exposedPenalty):0
+  const health=resolveDamage(room,e,Math.min(e.hp,split.flesh+opening))
+  e.hp-=health
+  const dealt=split.shield+split.armor+health
   p.damage+=dealt;e.aggro=p.id;e.until=room.time+1
   if(element&&e.hp&&dealt){
     e.status=reaction?null:{element,by:p.id,until:room.time+2.8+tuning.markSecondsPerRank*p.mods[build.element],
@@ -137,12 +138,14 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   if(e.hp&&direct&&critical&&(e.phase==='wind'||forging(e)||maintainingAttack(room,e)||e.kind==='hawk'&&e.phase==='strike')&&!e.steadfast&&!e.ward){
     const team=e.kind==='titan'&&e.breakBy!==p.id&&e.breakUntil>room.time
     if(e.kind==='titan'){e.breakBy=p.id;e.breakUntil=room.time+1.45}
-    e.stress=(e.stress||0)+dealt*(team?1.55:1)
+    // Bracing reduces health loss, never the ability to interrupt a cast.
+    e.stress=(e.stress||0)+(split.shield+split.armor+split.flesh)*(team?1.55:1)
     const threshold=channeling(e)?eclipseLimit(e):forging(e)?wheelLimit(e):e.kind==='titan'?e.max*.049:e.max*(e.kind==='hawk'?.215:.27)
     if(e.stress>=threshold){
       if(channeling(e))room.event('eclipsed',{pos:weak(e)})
       if(forging(e))room.event('quenched',{pos:weak(e)})
       if(e.kind==='titan'){e.guardNext=true;teamBreak=team||undefined}
+      if(e.kind==='titan'||e.elite)breakResolve(e)
       e.stress=0;stun=true;change(e,'stun',e.kind==='titan'?(team?1.61:1.23):.7);p.breaks++
     }
   }
@@ -156,12 +159,15 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   const distance=Math.hypot(pos.x-origin.x,pos.y-origin.y,pos.z-origin.z)
   const direction=distance>.001?{x:(pos.x-origin.x)/distance,y:(pos.y-origin.y)/distance,z:(pos.z-origin.z)/distance}:undefined
   room.event('hit',{by:p.id,mob:e.id,d:dealt,crit:critical,kill,stun,pos,direction,source,lucky,element,reaction,
-    layer:split.layer,broken:split.broken||undefined,health:split.flesh+opening,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak,
+    layer:split.layer,broken:split.broken||undefined,health,shield:split.shield||undefined,armor:split.armor||undefined,teamBreak,
     weapon:hit.weapon,gun:hit.slot,kit:hit.kit,activation:hit.activation?.id,mechanism:hit.mechanism||undefined,target:hit.activation?.target})
   if(kill){
     if(e.link){
       const king=room.enemies.find(b=>b.kind==='titan'&&b.hp)
-      if(king&&king.ward&&!--king.ward)room.event('unbound',{pos:center(king)})
+      if(king&&king.ward&&!--king.ward){
+        breakResolve(king)
+        room.event('unbound',{pos:center(king)})
+      }
     }
     e.resonanceCD=undefined
     p.kills++;room.fallen++;room.rewardKill?.(p,e)

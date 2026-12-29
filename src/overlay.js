@@ -1,3 +1,4 @@
+import {starObjective} from './star-objective.js'
 import {drawHiveSight,forkedHive,hiveCue} from './hive-cues.js'
 import {formationRole,threat,breakTarget,formationMap} from './formation-cues.js'
 import {factions} from '../shared/factions.js'
@@ -16,7 +17,7 @@ import {openHunt,nearbyBell} from '../shared/bells.js'
 import {prismWidth,prismReach,prismCharge,inCut,cutLeft} from '../shared/prism.js'
 import {firstShotRange} from '../shared/pass.js'
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
-import {expeditionColors,expeditionMarkers,nearbyExpedition} from '../shared/expedition.js'
+import {expeditionColors,expeditionMarkers,expeditionTuning,nearbyExpedition} from '../shared/expedition.js'
 const PI=Math.PI,TAU=PI*2
 const coarse=globalThis.matchMedia?.('(pointer:coarse)')?.matches
 const v=new T.Vector3()
@@ -389,6 +390,7 @@ export class Overlay{
       const order=priority?(focus.interrupt?'射弱点':'集火')+' · '+(this.combo?'断合击':name):''
       const desc=courier||order||(e.link?'灵链守卫':letter&&!wind?'金标使者':
         wind?roleTelegraph[e.role]??moves[e.action]?.name??name:e.phase==='stun'?'破招':
+        e.elite&&e.braced?'护心 · '+name:
         e.elite||role&&d<21?(state.hunt?.leader===e.id?'猎钟 · ':affix?affix.name+' · ':e.elite?'精英 · ':'')+name:'')
       const half=Math.max(width*.5+4,desc?c.measureText(desc).width*.5+3:0)
       const overlap=([s,f,a=34,b=20])=>Math.abs(s-u)<a+half&&Math.abs(f-j)<b
@@ -408,12 +410,13 @@ export class Overlay{
       }
       if(wind){c.fillStyle='#ffe378';c.fillRect(u-width*.5,j+5,width*e.progress,1.7)}
     }
+    const star=starObjective(state,p)
     if(ads<.22&&!p.flight)for(const marker of state.expedition.markers){
       const d=dist(p,marker),pin=point(marker,marker.id.startsWith('wind-')?2.82:1.78)
-      if(d<2.6&&nearbyExpedition(map,[marker],p)||d>46||!line(point(p,EYE),pin,map))continue
+      if(d<2.6&&(star||nearbyExpedition(map,[marker],p))||d>46||!line(point(p,EYE),pin,map))continue
       const spec=expeditionMarkers[marker.id],pt=project(pin)
       if(!pt)continue
-      const label=spec.label+' · '+(marker.until===undefined?Math.round(d)+' m':Math.max(0,marker.until-state.time).toFixed(1)+' s')
+      const label=star?star.label+' · '+star.world:spec.label+' · '+(marker.until===undefined?Math.round(d)+' m':Math.max(0,marker.until-state.time).toFixed(1)+' s')
       const at=slot(label,pt[0],pt[1]-12)
       if(at)text(c,label,...at,hex(expeditionColors[spec.kind]))
     }
@@ -552,9 +555,9 @@ export class Overlay{
       this.full=full
       this.canvas.parentElement?.classList.toggle('chart',full)
     }
-    this.radar(state,p,small,full,danger,focus)
+    this.radar(state,p,small,full,danger,focus,star)
   }
-  radar(state,p,small,full,danger,focus){
+  radar(state,p,small,full,danger,focus,star){
     const {c,w,h}=this
     const r=full?Math.min(w,h)*.41:small?40:Math.min(69,h*.082)
     const x=full?w/2:w-r-(small?16:31),y=full?h/2:r+(small?13:27)
@@ -677,8 +680,16 @@ export class Overlay{
       c.restore()
     }
     for(const marker of state.expedition.markers){
-      if(!full&&dist(p,marker)>34)continue
-      const spec=expeditionMarkers[marker.id],u=marker.x*k,j=marker.z*k,color=hex(expeditionColors[spec.kind]),size=full?5.8:4.5
+      const far=!full&&dist(p,marker)*k>r-7
+      if(far&&!star?.show&&dist(p,marker)>34)continue
+      const spec=expeditionMarkers[marker.id],color=hex(expeditionColors[spec.kind]),size=full?5.8:4.5
+      const off=far&&star?.show
+      const u=off?p.x*k+(r-7)*Math.sin(angle(p,marker)):marker.x*k
+      const j=off?p.z*k-(r-7)*Math.cos(angle(p,marker)):marker.z*k
+      if(star?.armed&&!star.teammate){
+        arc(c,marker.x*k,marker.z*k,expeditionTuning.cacheRange*k)
+        c.fillStyle=color+'16';c.fill();c.strokeStyle=color;c.lineWidth=1.3;c.stroke()
+      }
       if(spec.kind==='pulse'&&marker.state==='armed'&&marker.by===p.id){
         arc(c,u,j,spec.radius*k);c.fillStyle='#f7783c40';c.fill();c.strokeStyle=color;c.lineWidth=1.2;c.stroke()
       }
@@ -688,7 +699,8 @@ export class Overlay{
       c.beginPath();c.moveTo(-size*.49,0);c.lineTo(0,-size*.59);c.lineTo(size*.49,0);c.lineTo(0,size*.59);c.closePath()
       if(marker.state==='ready'){c.fillStyle=color;c.fill()}else c.stroke()
       c.restore()
-      if(full){
+      if(full&&star)sheet.star(star,u,j,color)
+      else if(full){
         c.font='650 11px system-ui';c.textAlign='center';c.textBaseline='middle'
         text(c,spec.label,u,j+13,color)
       }

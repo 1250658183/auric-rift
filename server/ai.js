@@ -37,6 +37,13 @@ function chooseAttack(e,d,visible,room){
   if(!form)return enemyRoles[e.role||e.kind].action
   if(e.aspect===2&&room.bossStage>=2&&!e.ward&&!e.wheelUsed)return 'wheel'
   if(e.aspect===3&&room.bossStage>=2&&!e.ward&&!e.eclipseUsed)return 'eclipse'
+  // Queue the regional response behind the current attack. The telegraph
+  // and lock timing are identical to an ordinary cast and survive a stun.
+  if(e.reprisal){
+    const answer=e.reprisal
+    e.reprisal=undefined
+    return answer==='leap'&&(!visible||d>22)?'seek':answer
+  }
   const wanted=form.moves[e.pattern%form.moves.length]
   // The first volley fans out to every living player. Cover on the original
   // target still stops their orb, but cannot skip the volley for everyone.
@@ -244,7 +251,7 @@ export function stepEnemy(e,room){
       }
       if(e.progress>=1)change(e,'recover',m.recover)
     }else if(e.progress>=1){
-      e.cool=(boss?.67:e.kind==='wing'?.84:e.kind==='ray'?1.07:e.kind==='hawk'?1.26:.31)+room.rand()*(boss?.38:.31)
+      e.cool=(boss?(room.bossStage>=2?.30:.52):e.kind==='wing'?.84:e.kind==='ray'?1.07:e.kind==='hawk'?1.26:.31)+room.rand()*(boss?.24:.31)
       if(e.affix==='fury'&&e.hp<=e.max*.5)e.cool*=.45
       change(e,'move',1)
     }

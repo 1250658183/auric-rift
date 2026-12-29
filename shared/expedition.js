@@ -5,7 +5,14 @@ import {build,draftable} from './buildcraft.js'
 
 export const expeditionTuning={reach:2.6,rise:1.45,cooldown:.42,
   clear:8,fog:4,relayLead:3,fuse:2.4,blast:5.8,blastHeight:2.4,damage:24,
-  cacheSite:3,cacheTime:16,cacheRange:28}
+  cacheSite:3,cacheTime:16,cacheRange:28,cacheRise:8,cacheRetry:2}
+
+// The runner and the defeated enemy both have to be inside this cylinder.
+// Use the ground under hovering foes, matching the server's kill check.
+export function cacheEligible(subject,latch){
+  return !!(subject&&latch&&dist(subject,latch)<expeditionTuning.cacheRange&&
+    Math.abs((subject.base??subject.y)-latch.y)<=expeditionTuning.cacheRise)
+}
 
 export const expeditionMarkers={
   'wind-vane':{kind:'wind',label:'逆羽风标',hint:'读这面旗，再沿逐风栈桥往山脊找回声风标。',flowZ:1},
@@ -13,7 +20,8 @@ export const expeditionMarkers={
   'mist-gauge':{kind:'mist',label:'折潮读数台',hint:'雾开时同步；雾幕遮读数，不挡子弹。',radius:8},
   'mist-echo':{kind:'mist',label:'回光读数台',hint:'沿落英溪往下游，赶在雾回来前读数。',radius:8},
   'forge-vent':{kind:'pulse',label:'炉心回压阀',hint:'启动后 2.4 秒内退到 5.8 米外或躲到石柱后；反冲只追接线者。',radius:expeditionTuning.blast},
-  'star-latch':{kind:'cache',label:'星砂引信',hint:'长明之巅交战时接通，亲手击败附近一名普通敌人。'},
+  'star-latch':{kind:'cache',label:'星砂引信',hint:'长明之巅交战时接通后亲手击败附近敌人，清场后改追星火残影。'},
+  'star-echo':{kind:'cache',label:'星火残影',hint:'接通引信的人须靠近收回星火，再去开封匣。'},
   'star-cache':{kind:'cache',label:'星砂封匣',hint:'限时走到匣前开启。'}
 }
 
@@ -47,16 +55,18 @@ export const expeditionRegions=[
     reveal:'熔锋守着百炼王座。铁砧脊远射，冷灰道补给。',
     phases:['先拆灵链；光带亮起就横移，别顺着地裂跑。','火刃从脚下过，跳起来打发亮的面甲。'],
     barks:{armed:'回压将至！退到标圈外，或绕到石柱背后。',failed:'回压阀已碎，铸币没能回收。',recorded:'安全卸压。铸币与旧泄压条都回收了。'}},
-  {key:'altar',title:'星砂计时',speaker:'夜筹 · 守时人',markers:['star-latch','star-cache'],reward:relic(build.teamwork),
+  {key:'altar',title:'星砂计时',speaker:'夜筹 · 守时人',markers:['star-latch','star-echo','star-cache'],reward:relic(build.teamwork),
     lore:['长明星砂漏','旧守台人在夜袭时打落一颗星，才能赶在封匣合拢前留下姓名。'],
     routes:[['陨石落点图','星陨祭坛的坑正对长明之巅。旧图把连线画成了撤离方向。'],
       ['无影誓片','月影圣所的长誓被磨去，只剩下四个字：不要独守。']],
     finale:['蚀日后的第一刻','胸核熄灭以后，日晷才第一次投下自己的影子。'],
-    start:'长明之巅的星砂只在交战时计时。先找引信，再看匣子在哪。',
+    start:'长明之巅有星砂引信。交战时取敌人的星火，清场后还能追残影。',
     reveal:'赫曜立在天堑尽头。月冠岭可找胸核，星屑溪有补给。',
     phases:['护卫还连着胸核。先拆灵链，站开一点。','镜阵把人分开了。镜心可替同伴打碎，红线锁定后就横移。'],
-    barks:{armed:'星砂开始落了：亲手打倒附近一名敌人，再去封匣。',primed:'引信通过。现在去封匣旁开锁，计时还没停。',
-      failed:'封匣闭合了。主路不受影响，继续前进。',recorded:'封匣及时打开。星砂漏归档。'}}
+    barks:{armed:'引信已接通。留在引信周围 '+expeditionTuning.cacheRange+' 米内，亲手打倒圈内一名敌人。',
+      relay:'长明之巅已清。去收回星火残影，再开封匣。计时还在走。',
+      primed:'星火到手。趁星砂没落完，去封匣旁开锁。',
+      failed:'星火散了。主路不受影响。',recorded:'封匣及时打开。星砂漏归档。'}}
 ]
 
 // Only the final, explicitly activated marker delivers the named gift.
@@ -103,6 +113,12 @@ export function nearbyExpedition(map,markers=[],p){
   return which
 }
 
+const allyCacheLines={
+  armed:'队友接通了引信。留一名附近的敌人给接线人击败。',
+  relay:'队友正在追星火残影，只有接线人能收回它。',
+  primed:'队友拿到了星火，封匣要由接线人开启。'
+}
+
 function voice(s,id,fallback){
   const hero=id&&s?.players?.find(p=>p.id===id)?.hero
   return Number.isInteger(hero)?heroes[hero]?.name||fallback:fallback
@@ -125,6 +141,14 @@ export function storyLine(e,s,p){
     const id=suffix&&`${r.key}:${suffix}`
     if(id&&e.collect!==id)return
     const result={id:e.id,speaker:r.speaker,text:text||r.barks[e.intent]}
+    if(zone===3){
+      const ally=e.by!==undefined&&e.by!==p?.id
+      if(ally&&Object.hasOwn(allyCacheLines,e.intent))result.text=allyCacheLines[e.intent]
+      if(e.intent==='failed'&&Number.isFinite(e.retryAt)){
+        const why=e.reason==='timeout'?'星砂落尽':e.reason==='offline'?'接线人离队':'接线人倒下'
+        result.text=why+'。'+expeditionTuning.cacheRetry+' 秒后，任一队员都能重新接通引信。'
+      }
+    }
     if(id)result.collectible=expeditionCollectibles[id]
     return result
   }

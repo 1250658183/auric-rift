@@ -79,12 +79,20 @@ export function dispatch(game,s,old,rider){
   for(const e of s.events){
     if(e.type==='aid'&&aid[e.effect]&&(!e.by||e.by===rider.id)){
       enqueue({id:e.effect+s.group,speaker:'战地回电',text:aid[e.effect]},true)
+    }else if(e.type==='expedition'&&e.zone===3&&['armed','relay','primed','failed','recorded'].includes(e.intent)){
+      // A quick kill can advance the cache before the first line finishes.
+      // Never keep instructing the runner to shoot after the cache opens.
+      if(game.starSpeech&&!game.dispatchSeen.has(e.id))game.dispatchUntil=0
+      const line=storyLine(e,s,rider)
+      if(line)enqueue({...line,star:true,until:e.retryAt??e.until})
     }else enqueue(storyLine(e,s,rider))
   }
   if(s.time<game.dispatchUntil)return
+  while(game.lines[0]?.until<=s.time)game.lines.shift()
   const next=game.lines.shift()
+  game.starSpeech=!!next?.star
   if(!next){show('dispatch',false);return}
-  game.dispatchUntil=s.time+(next.main?4.4:3.6)
+  game.dispatchUntil=Math.min(next.until??Infinity,s.time+(next.main?4.4:3.6))
   txt('speaker',next.speaker);txt('dispatchLine',next.text);show('dispatch')
 }
 

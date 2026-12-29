@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
+import {ring} from '../server/hunt.js'
+import {factions} from '../shared/factions.js'
+import {enemyRoles} from '../shared/enemy-roles.js'
 import {shoot,harm} from '../server/arsenal.js'
 import {dist,angle,diff,free,line,point,EYE,IDLE} from '../shared/rules.js'
 import {ground,maps} from '../shared/maps.js'
@@ -23,8 +26,8 @@ function stage(zone,which,count=1,sign=1,range=16,hard=false){
 }
 for(const m of maps)for(const [which,route] of m.trails.entries()){
   test(route.name+' has a usable bell, one elite and a bounded ambush',()=>{
-    for(const count of [1,2,4])for(const dir of [-1,1])for(const range of [9,16,22,27]){
-      const {room,t,g,p}=stage(m.index,which,count,dir,range,true)
+    for(const hard of [false,true])for(const count of [1,2,3,4])for(const dir of [-1,1])for(const range of [9,16,22,27]){
+      const {room,t,g,p}=stage(m.index,which,count,dir,range,hard)
       assert.equal(nearbyBell(m,room,p),route)
       assert.equal(visibleBell(m,room,p),route)
       assert.ok(free(p.x,p.z,.37,m))
@@ -35,13 +38,29 @@ for(const m of maps)for(const [which,route] of m.trails.entries()){
       assert.ok(!openHunt(s))
       assert.equal(s.hunt.site,t.site)
       assert.equal(s.events.filter(e=>e.type==='hunt').length,1)
-      const ambush=s.mobs.slice(0,2+Math.ceil(count*.7))
-      assert.equal(ambush.length,2+Math.ceil(count*.7))
+      const squad=room.enemies.filter(e=>e.squad===-s.hunt.leader)
+      const ambush=s.mobs.filter(m=>squad.some(e=>e.id===m.id))
+      const n=3+count+Number(hard),[,captain,...flanks]=factions[m.index].roles
+      assert.equal(ambush.length,n)
+      assert.ok(s.mobs.filter(e=>e.hp&&!e.post).length<=6+2*count)
+      assert.equal(ambush.filter(e=>e.elite).length,1)
+      assert.equal(ambush[2].role,captain)
+      assert.ok(flanks.includes(ambush[1].role))
+      assert.equal(enemyRoles[ambush[1].role].range<18,!!t.high)
+      assert.ok(squad[1].pair<0&&squad[2].pair===squad[1].pair)
+      assert.ok(s.events.some(e=>e.type==='encounter'&&e.label.startsWith(n+' 敌')&&e.label.includes(enemyRoles[captain].name)))
       assert.equal(ambush[0].id,s.hunt.leader)
       assert.equal(ambush[0].kind,t.high?'ray':'guard')
       assert.ok(ambush[0].elite)
       for(const [i,e] of ambush.entries()){
+        const {roles,support}=factions[m.index]
+        const local=i>0&&(roles.includes(e.role)||support.includes(e.role??e.kind))
+        assert.equal(e.biome,local?m.index:undefined)
         assert.ok(free(e.x,e.z,1.2,m))
+        assert.ok(Math.abs(diff(p.yaw,angle(p,e)))<Math.PI/2)
+        assert.ok(dist(p,e)<=39)
+        assert.ok(squad[i].duration>=1.2)
+        if(i)assert.ok(squad[i].cool-squad[i-1].cool>=.6)
         assert.ok(room.alive.every(q=>dist(q,e)>=8.5))
         assert.ok(ambush.slice(i+1).every(q=>dist(q,e)>=3.5))
       }
@@ -113,7 +132,10 @@ test('a side hunt carries into a site, preserves the objective and rewards the w
   const total=room.enemies.length
   room.wave(2)
   assert.equal(room.total,room.queue.length+total)
-  harm(room,p,leader,1e8)
+  leader.hp=1;leader.sh=leader.ar=0
+  harm(room,p,leader,1)
+  for(const e of room.enemies)if(e!==leader)harm(room,p,e,1e8)
+  assert.equal(room.drops.filter(d=>d.kind==='core').length,1)
   const core=room.drops.find(d=>d.kind==='core')
   assert.ok(core)
   assert.equal(core.mob,room.hunt.leader)
@@ -143,4 +165,69 @@ test('an extra fight can interrupt the short delay before a non-boss site closes
   for(let i=0;i<4;i++)room.step(new Map())
   assert.equal(room.phase,'play')
   assert.equal(room.site,2)
+})
+
+test('a crowded site keeps the bell open for a retry and charges only available slots',()=>{
+  const {room,p,t}=stage(0,0)
+  room.wave(2)
+  const queue=room.queue.slice(),total=room.total
+  for(let i=0;i<7;i++)room.spawn('guard',false,{x:0,z:i*4})
+  for(let i=0;i<5;i++)assert.equal(ring(room,p,t),false)
+  assert.equal(room.events.filter(e=>e.type==='encounter').length,1)
+  assert.ok(openHunt(room))
+  assert.equal(room.total,total)
+  room.enemies[0].hp=room.enemies[1].hp=0
+  assert.equal(ring(room,p,t),true)
+  assert.equal(room.enemies.filter(e=>e.hp).length,8)
+  assert.equal(room.total,total+3)
+  assert.deepEqual(room.queue,queue)
+  assert.equal(ring(room,p,t),false)
+})
+
+test('fallen allies keep a clear revive radius and no extra hard escorts',()=>{
+  const {room,p,t}=stage(2,1,4,1,16,true)
+  for(const [i,q] of room.players.slice(1).entries()){
+    q.hp=0
+    q.x=t.x;q.z=t.bell.z+4+i*2
+  }
+  assert.ok(ring(room,p,t))
+  assert.equal(room.enemies.length,4)
+  for(const e of room.enemies)assert.ok(room.online.every(q=>dist(e,q)>=8.5))
+})
+
+test('hunters reserve seats for a roaming pass patrol and the guardian',()=>{
+  const {room,p,t}=stage(1,0,4,1,16,true)
+  room.group=4;room.depart()
+  assert.ok(ring(room,p,t))
+  assert.equal(room.enemies.filter(e=>e.squad===-room.hunt.leader).length,7)
+  assert.equal(room.enemies.filter(e=>e.post===4).length,1)
+})
+
+test('all eight ambushes telegraph their first attack and a weak hit cancels the linked follow-up',()=>{
+  for(const m of maps)for(const which of [0,1]){
+    const {room,p,t}=stage(m.index,which,1,1,16,true)
+    room.wave(2);room.queue=[];room.total=0
+    shoot(room,p,{n:1,at:0})
+    const full=p.hp+p.sh
+    let link
+    for(let tick=1;tick<=186&&!link;tick++){
+      room.step(new Map())
+      if(tick<72)assert.ok(room.enemies.every(e=>e.phase==='spawn'))
+      if(tick===72){
+        assert.ok(room.enemies.slice(0,3).every(e=>e.phase==='move'))
+        assert.ok(room.enemies.slice(3).every(e=>e.phase==='spawn'))
+      }
+      if(tick<=120)assert.equal(p.hp+p.sh,full,t.name)
+      link=room.events.find(e=>e.type==='formation'&&e.intent==='link')
+    }
+    assert.ok(link,t.name)
+    const captain=room.enemies.find(e=>e.id===link.owner)
+    assert.equal(captain.role,factions[m.index].roles[1])
+    assert.ok(room.enemies.some(e=>e.id===link.partner&&e.squad===captain.squad))
+    harm(room,p,captain,captain.max*.24,true,'gun')
+    assert.equal(captain.phase,'stun')
+    room.step(new Map())
+    assert.ok(room.events.some(e=>e.type==='formation'&&e.id===link.id&&e.intent==='cancel'))
+    assert.ok(p.hp>0)
+  }
 })

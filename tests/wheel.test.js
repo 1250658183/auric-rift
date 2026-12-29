@@ -115,7 +115,7 @@ test('forecast uses a copy and matches server rotation in either direction',()=>
   }
 })
 test('the stagger and defeat paths cancel the current sweep before damage',()=>{
-  const {r,b,p}=begin(2)
+  const {r,b,p}=begin(2,false,3)
   spin(r,b)
   b.hp=1
   harm(r,p,b,100)

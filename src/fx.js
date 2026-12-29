@@ -628,7 +628,7 @@ export class Effects{
       const pulse=.67+.23*Math.sin(t*(m.state==='armed'?10:3.4))
       const origin=point(m,.096)
       circle(origin,1.05,color,dim*1.3)
-      glow(point(m,.85),2.2,color,dim*pulse)
+      glow(point(m,.85),2.2,color,dim*pulse*(spec.kind==='cache'?.46:1))
       if(spec.kind==='wind'){
         const direction=spec.flowZ
         this.line(origin,point(m,2.77),.081,0xb99b62,.9)
@@ -653,10 +653,45 @@ export class Effects{
           warn(m.x,m.z,spec.radius,progress,pi,0,0,m.y,expeditionTuning.blastHeight,false,-1)
         }
       }else{
-        const head=point(m,m.id==='star-latch'?1.32:.77)
+        // Hollow silhouettes keep approaching enemies in sight. The
+        // hourglass, moving spark and sealed reliquary share one palette.
+        const echo=m.id==='star-echo',latch=m.id==='star-latch',d=dist(p,m)
+        // Once lit, keep the reticle clear for the credited kill.
+        const fighting=latch&&m.state==='armed'
+        const head=point(m,echo?1.13+.13*Math.sin(t*4):fighting?.49:latch?.95:.66)
+        const near=clamp((d-.48)*.85,0,1),lit=dim*near*(fighting?.39:1)
         rotation.setFromAxisAngle(spinAxis,t*1.42)
-        this.stars.put(head,.43,.33,.43,color,dim*1.63,rotation)
-        circle(point(m,.53),.61,color,dim*1.33)
+        if(near>0){
+          this.stars.put(head,.084*near,.14*near,.084*near,0xffe5ad,1,rotation)
+          if(echo){
+            for(let i=0;i<4;i++){
+              const phi=t*1.8+i*pi/2
+              const corner={x:m.x+.28*Math.cos(phi),y:head.y,z:m.z+.28*Math.sin(phi)}
+              this.line(point(head,.55),corner,.023,color,lit)
+              this.line(corner,point(head,-.55),.023,color,lit)
+            }
+          }else{
+            const high=point(head,latch?.38:.22),low=point(head,latch?-.38:-.32)
+            const r=latch?.27:.44
+            circle(high,r,0xffc678,lit);circle(low,r,color,lit)
+            for(let i=0;i<6;i++){
+              const phi=i*pi/3+(latch?t*.63:0)
+              const x=r*Math.cos(phi),z=r*Math.sin(phi)
+              const top={x:m.x+x,y:high.y,z:m.z+z}
+              const foot={x:m.x+(latch?-x:x),y:low.y,z:m.z+(latch?-z:z)}
+              this.line(top,foot,.025,color,lit)
+              if(!latch)this.line(top,point(head,.41),.023,0xffc678,lit)
+            }
+          }
+        }
+        // Only the rider who can use this step gets a tracking beacon.
+        // Keep the last few metres clear of rays through the camera.
+        if(m.state==='ready'&&(m.by===undefined||m.by===p.id)&&d>3){
+          const tip=point(m,3.46+.16*Math.cos(t*3))
+          this.line(head,tip,.037,color,.47)
+          this.stars.put(tip,.22,.41,.22,color,1.34,rotation)
+          this.rings.put(tip,.48,.48,1,color,1.13,cam.quaternion)
+        }
       }
     }
     if(openHunt(state))for(const trail of map.trails){

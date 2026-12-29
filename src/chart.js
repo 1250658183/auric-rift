@@ -128,6 +128,16 @@ export function chart(c,m,w,h,state,p){
     label(info,b,v+font*.76,next?gold:done?aqua:muted,font*.78,'center',gutter*.82)
     occupied.push([u,v,7])
   }
+  // The fuse sits beside a site diamond. Put its changing instruction in
+  // the opposite margin so neither caption obscures the player pin.
+  function star(cue,u,v,tint){
+    const right=x+gutter*.55,offset=compact?-font*.59:0
+    stroke(c,tint+'a8',1.15,u+5,v,x+4,v,x+gutter*.13,offset)
+    label(cue.step+'/3 '+cue.label,right,offset-font*.55,tint,font*.91,'center',gutter*.8)
+    label(cue.map+(compact&&cue.timer?' · '+cue.timer:''),right,offset+font*.63,paper,font*.76,'center',gutter*.82)
+    if(!compact&&cue.timer)label(cue.timer,right,font*1.68,cue.urgent?gold:tint,font*.85)
+    occupied.push([u,v,8])
+  }
   // Keep player labels in the terrain area. Resolve collisions with site
   // diamonds, player pins, and other names before falling back to the pin.
   const size=Math.max(9,font*.8)
@@ -146,5 +156,5 @@ export function chart(c,m,w,h,state,p){
       return
     }
   }
-  return {k,contours,site,ally,trail,pass}
+  return {k,contours,site,ally,trail,pass,star}
 }

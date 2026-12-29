@@ -31,7 +31,7 @@ test('first real kill creates one preview per wave without silently healing or c
   const {r,p,q,foe,tick}=arena(2)
   for(let group=1;group<=2;group++){
     r.group=group;r.fallen=0
-    for(let j=0;j<2;j++)harm(r,p,foe(j,-9,{elite:true}),2000)
+    for(let j=0;j<2;j++)harm(r,p,foe(j,-9,{elite:true,hp:1}),2000)
     const drops=r.drops.filter(d=>d.kind==='relic')
     assert.equal(drops.length,1)
     const [d]=drops,n=d.boon

@@ -32,6 +32,13 @@ function setup(zone=0,count=1){
 }
 function health(p){return p.hp+p.sh}
 
+// These tests start at the last hit and exercise the room's settlement.
+function finishGuardian(r,p,king){
+  r.bossStage=3
+  king.hp=1
+  harm(r,p,king,1e6,true)
+}
+
 test('either fork keeps the party in the same world through the first forge',()=>{
   for(const site of [1,2]){
     const r=new Run('JOURNEY',false,405)
@@ -115,7 +122,7 @@ test('finishing a guardian cancels pending threats before the next simulation ti
   const {r,p,king}=setup(3)
   r.revives=0
   r.danger=[{type:'storm',x:p.x,y:p.y,z:p.z,r:3,life:DT*.2,dmg:999}]
-  harm(r,p,king,1e6,true)
+  finishGuardian(r,p,king)
   for(let j=0;j<125;j++)r.step(new Map())
   assert.equal(r.phase,'play');assert.ok(r.snapshot().lootLeft>0)
   assert.ok(p.hp>0)
@@ -271,7 +278,7 @@ test('vent repays deliberate range or cover escapes, only burns the armer, and c
       assert.ok(free(p.x,p.z,.37,r.map,p.y)&&dist(a,p)<world.blast&&Math.abs(p.y-a.y)<world.blastHeight)
       assert.ok(!line(point(a,1),point(p,1),r.map))
     }else if(exit==='defeat'){
-      r.wave(4);harm(r,p,actors[0],1e8)
+      r.wave(4);finishGuardian(r,p,actors[0])
       assert.equal(actors[0].hp,0)
     }
     r.time=armed.until;stepExpedition(r);stepExpedition(r)
@@ -337,7 +344,7 @@ test('route and finale intents require the real stage outcomes, dedupe, and surv
     assert.equal(news('route').length,1)
     r.choose(p,p.options[0],1);r.step(new Map())
     r.wave(4);call('guardianClear');assert.equal(news('finale').length,0)
-    const king=r.enemies.find(e=>e.kind==='titan');harm(r,p,king,1e9)
+    const king=r.enemies.find(e=>e.kind==='titan');finishGuardian(r,p,king)
     call('guardianClear');assert.equal(news('finale').length,0)
     for(let i=0;i<100&&r.phase==='play';i++)r.step(new Map())
     assert.equal(r.enemies.length,0)
@@ -419,7 +426,7 @@ for(const [ending,fork,lore] of [
     }
     const ranks=r.players.map(p=>p.rank),revives=r.revives
     cleanWave(4)
-    harm(r,p,r.enemies.find(e=>e.kind==='titan'),1e8)
+    finishGuardian(r,p,r.enemies.find(e=>e.kind==='titan'))
     assert.ok(!r.journal.includes(key+':finale'),'a lethal hit alone is not a settled clear')
     waitFor(zone===3?'won':'forge')
     assert.equal(r.snapshot().journal.filter(id=>id===key+':finale').length,1)

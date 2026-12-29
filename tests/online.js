@@ -9,6 +9,21 @@ import {maps} from '../shared/maps.js'
 import {preferred,toward} from './pilot.js'
 import {withPass,withHunt,chooseTrail} from './trail-pilot.js'
 
+// STAR_CACHE=1 follows the actual post-clear objective, with no test endpoints.
+const starCache=process.env.STAR_CACHE==='1'
+if(starCache)assert.ok(process.env.FULL,'STAR_CACHE=1 requires FULL=1')
+function followCache(c,s,p){
+  if(s.zone!==3||!s.travel.includes(4)||s.journal.includes('altar:lore')||c.use)return
+  const marker=s.expedition.markers[0]
+  Object.assign(c,{fire:false,held:false,skill:false,dash:false,jump:false,f:0,r:0,ads:false})
+  if(!marker||p.id!==(marker.by??s.players.find(q=>q.online&&q.hp)?.id))return
+  const gap=dist(p,marker)
+  c.yaw=angle(p,toward(maps[3],p,marker,c.n))
+  c.pitch=0
+  c.f=gap>1.28?1:0
+  c.interact=gap<1.95&&c.n%12===0
+}
+
 // FORKS=1 exercises an optional, ordinary camp transaction every time.
 // Visit each slot before replacing an earlier branch on a later visit.
 const forks=['1','middle'].includes(process.env.FORKS)?await import('../shared/forks.js'):null
@@ -41,7 +56,7 @@ async function until(condition,ms=8500){
 }
 async function client(m){
   const ws=new WebSocket(url,{origin:base.origin})
-  const a={ws,n:0,flights:[],arrivals:[],inAir:new Map(),warnings:[],stars:new Set(),moves:[],hunts:[],wheel:[],send(msg){if(ws.readyState===1)ws.send(JSON.stringify(msg))}}
+  const a={ws,n:0,cache:[],gifts:[],flights:[],arrivals:[],inAir:new Map(),warnings:[],stars:new Set(),moves:[],hunts:[],wheel:[],send(msg){if(ws.readyState===1)ws.send(JSON.stringify(msg))}}
   a.hawks=new Set();a.volley=[];a.lenses=[];a.approach=[]
   all.push(a)
   ws.on('message',raw=>{
@@ -79,6 +94,11 @@ async function client(m){
         a.previous=tag
       }
       for(const event of p.events||[]){
+        if(starCache&&p.zone===3){
+          if(event.type==='expedition'&&['relay','primed','failed','recorded'].includes(event.intent))
+            a.cache.push([event.intent,event.by,p.t])
+          if(event.type==='expeditionGift')a.gifts.push(event)
+        }
         if(event.type==='discovered'||event.type==='loot'&&event.pass)
           a.approach.push([p.zone,p.t,event.type,event.to||event.id])
         if(event.type==='wave'&&event.site===4){
@@ -235,6 +255,12 @@ try{
             c.jump=d<1.23&&padAt(me,map)?.site===pad.site
           }
         }
+        if(starCache)followCache(c,state,me)
+        // Only aim at the bell on the approach, never fire at a lookout.
+        if(hunt&&!watch&&state.travel.length===2&&!state.hunt){
+          c.skill=false
+          if(c.yaw!==angle(me,chooseTrail(maps[state.zone],hunt).bell))c.fire=c.held=false
+        }
         if(c.jump)c.pad=padAt(me,maps[state.zone])?.site??0
         if(volley)volley.volleyInput(c,state,me)
         if(chronicles)campaign.fight(c,q)
@@ -283,9 +309,22 @@ try{
   if(process.env.FULL){
     assert.equal(epochs.size,4)
     assert.equal(b.state.zone,3)
+    if(starCache){
+      console.log('Summit relay',b.cache,b.gifts)
+      assert.deepEqual(b.cache.map(q=>q[0]),['relay','primed','recorded'])
+      assert.equal(new Set(b.cache.map(q=>q[1])).size,1)
+      assert.ok(b.cache[2][2]-b.cache[0][2]<16*60)
+      assert.equal(b.gifts.length,1)
+      assert.equal(b.gifts[0].by,b.cache[0][1])
+      for(const q of group){
+        assert.deepEqual(q.cache,b.cache)
+        assert.deepEqual(q.gifts,b.gifts)
+        assert.ok(q.state.journal.includes('altar:lore'))
+      }
+    }
     for(const q of group){
       assert.ok(q.me.shots>0&&q.me.casts>0&&q.me.damage>0)
-      assert.equal(q.me.mods.reduce((sum,x)=>sum+x,0),7)
+      assert.equal(q.me.mods.reduce((sum,x)=>sum+x,0),7+q.gifts.filter(g=>g.by===q.id&&g.boon!==undefined).length)
       assert.equal(q.me.runes.toString(2).split('1').length-1,3)
       assert.deepEqual(q.state.players.map(x=>x.damage),b.state.players.map(x=>x.damage))
     }
