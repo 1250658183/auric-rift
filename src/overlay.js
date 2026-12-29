@@ -296,7 +296,7 @@ export class Overlay{
       const risk=state.hazards.some(a=>a.type==='brand'&&a.owner===q.id&&dist(p,a)<a.r&&Math.abs(q.y-p.y)<4.4)
       const pt=project(point(q,q.hp?2.28:1.36))
       if(!pt){
-        if(!q.hp)ping(q,'✚ 救援 '+d+' m',amber)
+        if(!q.hp)ping(q,'✚ 救队友 '+d+' m',amber)
         else if(risk)bearing(angle(p,q),'#ff6649',.265*h,3.1)
         continue
       }
@@ -338,8 +338,8 @@ export class Overlay{
         if(!state.travel?.includes(e.post))continue
         const form=guardian(e)
         const label=isBoss?
-          (ads>.32&&d>=firstShotRange?'先射'+form.spot+' · 破招':form.name.split(' · ')[1]+' · '+Math.round(d)+' m'):
-          ads>.32?'哨兵 · 命中开战':'哨兵 · '+Math.round(d)+' m'
+          (ads>.32&&d>=firstShotRange?'先射'+form.spot+'可破招':form.name.split(' · ')[1]+' · '+Math.round(d)+' m'):
+          ads>.32?'击中哨兵即开战':'哨兵 · '+Math.round(d)+' m'
         const pin=project(point(e,height+.47))
         if(pin){
           const at=slot(label,pin[0],pin[1]-18)
@@ -437,7 +437,7 @@ export class Overlay{
       const pt=project(g)
       if(!pt)continue
       const near=nearbyBell(map,state,p)===trail
-      const name=(near?'':small?'靠近 · ':'靠近后射击 · ')+(trail.high?'高地':'谷地')+'猎钟 · '+Math.round(d)+' m'
+      const name=(near?'':small?'靠近 · ':'靠近再射击 · ')+(trail.high?'高地':'谷地')+'猎钟 · '+Math.round(d)+' m'
       const at=slot(name,pt[0],pt[1]-clamp(1.46*h/d,23,116))
       if(at)text(c,name,...at,trail.high?amber:aqua)
     }
@@ -452,7 +452,8 @@ export class Overlay{
     if(state.phase==='forge')for(const q of p.stations??[]){
       const pt=project(point(q,2.28))
       if(!pt||!line(point(p,EYE),point(q,1),map))continue
-      const label=stationNames[q.kind]+' · '+Math.round(dist(p,q))+' m',at=slot(label,...pt)
+      const name=q.kind==='blessing'&&p.choice!=null?'圣匣回顾':stationNames[q.kind]
+      const label=name+' · '+Math.ceil(Math.hypot(dist(p,q),p.y-q.y))+' 米',at=slot(label,...pt)
       if(at)text(c,label,...at,q.kind==='blessing'?amber:aqua)
     }
     for(const item of state.drops){

@@ -13,29 +13,29 @@ const frame=p=>dashStyle(p).cd
 // full progression and the conditions for the other two ranks.
 const awakenings={
   [build.rail]:[
-    ['贯穿雷束 · 最多 4 敌','F 不再直接填满弹匣'],
-    ['贯穿 4 → 5 敌','对 G 标定目标增伤 30%'],
-    ['贯穿 5 → 6 敌','命中返还 G 3 秒 · 补弹 30%']],
+    ['F 发射雷束，最多贯穿 4 人','射程 36 米，不再补满弹匣'],
+    ['贯穿人数 4 → 5','对 G 标记的敌人增伤 30%'],
+    ['贯穿人数 5 → 6','命中时 G 冷却减 3 秒，补弹 30%']],
   [build.relay]:[
-    ['补满自己和附近队友弹匣','受益者各自放出电弧'],
-    ['每人额外回盾 12','保留满弹与电弧'],
-    ['每人返还 G 冷却 3 秒','保留满弹、电弧与回盾']],
+    ['F 补满自己和队友的弹匣','自身和 14 米内可见队友放电'],
+    ['每人额外回复 12 护盾','仍会补满弹匣并放电'],
+    ['每人 G 冷却减少 3 秒','仍会补满弹匣、放电和回盾']],
   [build.bulwark]:[
-    ['团队回复 26 生命 · 66 盾','F 改为免伤 0.9 秒，不攻击'],
-    ['回复 36 生命 · 80 盾','免伤 0.9 → 1.2 秒'],
-    ['每人返还 G 冷却 4 秒','额外补弹 25%']],
+    ['每人回复 26 生命、66 护盾','F 不再攻击，改为免伤 0.9 秒'],
+    ['每人回复 36 生命、80 护盾','免伤 0.9 → 1.2 秒'],
+    ['每人 G 冷却减少 4 秒','当前枪额外补弹 25%']],
   [build.challenge]:[
-    ['扇形焰击 · 嘲讽 3 秒','命中回盾 · 最多 5 敌'],
-    ['焰击 166 → 186','嘲讽 4 秒 · 枪击可传火'],
-    ['命中返还 G 冷却 4 秒','保留嘲讽与传火']],
+    ['F 吸引前方最多 5 人攻击你','持续 3 秒，每命中一人回 18 盾'],
+    ['焰击伤害 166 → 186','引敌 4 秒，开枪可同时烧伤邻敌'],
+    ['命中时 G 冷却减少 4 秒','仍能引敌和传火']],
   [build.execute]:[
-    ['半血及以下斩击伤害 420','F 不再隐匿 · 击杀刷新冲刺'],
-    ['重斩阈值 50% → 60%','重斩 420 → 500'],
-    ['击杀立即重置 G','额外补弹 25%']],
+    ['敌人生命 ≤50% 时斩击伤害 420','F 不再隐匿，击杀后可再冲刺'],
+    ['敌人生命 ≤60% 时伤害 500','对其余敌人伤害 250 → 280'],
+    ['斩杀后 G 立即可用','当前枪额外补弹 25%']],
   [build.veil]:[
-    ['后撤 · 团队隐匿 2.8 秒','刷新冲刺 · 不再发射追踪刃'],
-    ['隐匿 2.8 → 3.4 秒','保留后撤与冲刺刷新'],
-    ['每人返还 G 冷却 4 秒','额外补弹 30%']]
+    ['F 后撤，和近处队友隐匿 2.8 秒','可再次冲刺，不再发射追踪刃'],
+    ['隐匿 2.8 → 3.4 秒','仍会后撤，冲刺立即可用'],
+    ['每人 G 冷却减少 4 秒','当前枪额外补弹 30%']]
 }
 
 function effects(n,p,q){
@@ -50,36 +50,36 @@ function effects(n,p,q){
   const skill=()=>change('F 冷却',skillCD,' 秒')
   const tactic=()=>change('G 冷却',tacticCD,' 秒')
   switch(n){
-    case 0:return [change('雷击基础伤害',x=>65*x.mods[0]),'每 5 次命中 · 弹射 3 敌']
-    case 1:return [change('爆炸基础伤害',x=>66*x.mods[1]),'击杀引爆 · 半径 5 米']
+    case 0:return [change('雷击基础伤害',x=>65*x.mods[0]),'每命中 5 次，电击最多 3 人']
+    case 1:return [change('爆炸基础伤害',x=>66*x.mods[1]),'击杀敌人后引爆，半径 5 米']
     case 2:return [gain('射速',.2),gain('换弹速度',.25)]
-    case 3:return [dash(),'冲刺补弹 30%']
+    case 3:return [dash(),'冲刺时当前枪补弹 30%']
     case 4:return [gain('弱点伤害',.5),'命中弱点回盾 '+next*3]
-    case 5:return [shield(),'立即回满 · 击杀回盾 '+next*6]
-    case 6:return [skill(),'施放时无敌 2 秒']
-    case 7:return [change('当前弹匣',cap,' 发'),'连续击杀补满弹匣']
-    case 8:return ['切枪后首发伤害 ×2','首发命中引发冲击波']
-    case 9:return [gain('合击伤害',.5),'跟进队友或另一把枪的命中']
-    case 10:return [gain('对精英及首领',.45),'命中非弱点也生效']
-    case 11:return [life(),'击杀回血 '+next*5]
-    case build.lucky:return ['直击幸运 '+pct(t.luckyBase+rank*t.luckyPerRank)+' → '+pct(t.luckyBase+next*t.luckyPerRank),'幸运一击 · 伤害 ×1.55']
+    case 5:return [shield(),'领取回满，击杀回盾 '+next*6]
+    case 6:return [skill(),'按 F 后无敌 2 秒']
+    case 7:return [change('弹匣容量',cap,' 发'),'2.5 秒内再击杀就补满弹匣']
+    case 8:return ['切枪后首发伤害 ×2','命中时击伤 4 米内的邻敌']
+    case 9:return [gain('合击伤害',.5),'队友或另一把枪命中后 1.8 秒内追击']
+    case 10:return [gain('对精英及首领',.45),'打中身体也能增伤']
+    case 11:return [life(),'领取回满，击杀回血 '+next*5]
+    case build.lucky:return ['幸运概率 '+pct(t.luckyBase+rank*t.luckyPerRank)+' → '+pct(t.luckyBase+next*t.luckyPerRank),'幸运一击 · 伤害 ×1.55']
     case build.element:return [gain('元素伤害',t.elementPerRank),'印记额外持续 '+seconds(next*t.markSecondsPerRank)+' 秒']
-    case build.teamwork:return [gain('印记增伤',t.teamworkPerRank),'限队友施加的元素印记']
-    case build.sunder:return [gain('破防伤害',t.sunderPerRank),'对护盾、护甲层生效']
-    case build.overdrive:return [boost('伤害',t.overdriveDamage),shield(),'失盾后直击反电']
-    case build.shockReload:return ['完整换弹释放冲击波',boost('换弹耗时',t.shockReloadTime)]
-    case build.lightframe:return [skill(),life(),'冲刺击碎最近飞弹']
-    case build.hawkeye:return [boost('弱点直击',t.hawkeyeWeak),life(),'弱点击杀刷新冲刺']
-    case build.chamber:return [boost('枪械直击',t.chamberDamage),change('当前弹匣',cap,' 发'),'空仓换弹留下残影']
-    case build.heavy:return [boost('枪械直击',t.heavyDamage),boost('射击间隔',t.heavyShot),'换弹击碎至多 3 枚飞弹']
-    case build.pyre:return [boost('燃烧伤害',t.pyreBurn),shield(),'灼烧击杀向邻敌传火']
-    case build.crystal:return ['碎晶易伤持续 '+t.crystalSeconds+' 秒',tactic(),'枪击碎晶放出追猎冰棱']
+    case build.teamwork:return [gain('对带印记的敌人增伤',t.teamworkPerRank),'只对队友的元素印记生效']
+    case build.sunder:return [gain('对护盾和护甲伤害',t.sunderPerRank),'打到生命时不再加成']
+    case build.overdrive:return [boost('伤害',t.overdriveDamage),shield(),'护盾耗尽后，射击命中可电击近敌']
+    case build.shockReload:return ['换完弹后震击 5 米内最多 4 人',boost('换弹耗时',t.shockReloadTime)]
+    case build.lightframe:return [skill(),life(),'冲刺击碎最近的飞弹']
+    case build.hawkeye:return [boost('射击弱点伤害',t.hawkeyeWeak),life(),'弱点击杀后可再次冲刺']
+    case build.chamber:return [boost('枪械直接伤害',t.chamberDamage),change('弹匣容量',cap,' 发'),'打空再换弹，残影自动开火']
+    case build.heavy:return [boost('枪械直接伤害',t.heavyDamage),boost('射击间隔',t.heavyShot),'换弹击碎至多 3 枚飞弹']
+    case build.pyre:return [boost('燃烧伤害',t.pyreBurn),shield(),'烧死敌人后向邻敌传火']
+    case build.crystal:return ['碎晶增伤 12%，持续 '+t.crystalSeconds+' 秒',tactic(),'开枪触发碎晶，冰棱追击邻敌']
     case build.blood:return ['击杀回血 '+t.bloodHeal,shield()]
-    case build.breaker:return ['对盾甲破防 ×'+t.breakerLayer,'裸露目标伤害 −'+pct(1-t.breakerBare),'枪击破层汲取 10 盾']
-    case build.recovery:return ['完成换弹回盾 '+t.recoveryShield,boost('换弹耗时',t.recoveryLoad)]
-    case build.momentum:return ['冲刺补弹 '+pct(t.momentumAmmo),dash(),'冲刺射出追风箭']
+    case build.breaker:return ['对护盾和护甲伤害 ×'+t.breakerLayer,'对无盾无甲的敌人伤害 −'+pct(1-t.breakerBare),'打破护盾或护甲时回 10 盾']
+    case build.recovery:return ['换完弹回复护盾 '+t.recoveryShield,boost('换弹耗时',t.recoveryLoad)]
+    case build.momentum:return ['冲刺时当前枪补弹 '+pct(t.momentumAmmo),dash(),'从冲刺起点射出追风箭']
     case build.tempo:return [tactic(),skill()]
-    case build.capacitor:return [boost('直击终极充能',t.capacitorCharge),tactic()]
+    case build.capacitor:return [boost('开枪命中时终极充能',t.capacitorCharge),tactic()]
     default:return [v.name,v.info]
   }
 }
@@ -92,7 +92,7 @@ function setPreview(p,n){
   const threshold=after>2?4:2,trigger=!owned&&after===threshold
   const progress=trigger?'激活 '+threshold+' 件':after>=threshold?threshold+' 件生效':after+' / '+threshold+' 件'
   const match=buildThemes[equippedGun(p)?.element]?.includes(n)
-  const tag=match?'武器契合':owned?'不增件':''
+  const tag=match?'武器契合':owned?'件数不变':''
   return '<small class="synergy" data-family="'+family+'" data-trigger="'+trigger+'"><strong>'+
     set.name+'套装</strong><em>'+progress+'</em>'+(tag?'<i>'+tag+'</i>':'')+'</small>'
 }

@@ -170,7 +170,7 @@ function receive(ws,m){
   if(m.type==='choice'||m.type==='reroll'){
     // Draft revisions are seat-local and independent of weapon kit changes.
     if(m.run!==r.run||m.epoch!==r.epoch||m.rev!==p.offerRev||r.phase!=='forge'||
-      !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null)return
+      !p.online||!Number.isFinite(p.hp)||p.hp<=0||r.paused||r.wait||p.choice!==null||!r.visitedCamp(p))return
     if(m.type==='reroll')r.reroll(p,m.paid===true)
     else r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive,m.fork,m.stay)
     return
@@ -190,6 +190,9 @@ function receive(ws,m){
   }
   if(m.type==='claim'||m.type==='smith'||m.type==='market'){
     if(m.type==='smith'&&m.action==='recast')return
+    // Inventory swaps, ground drops and sharing also work outside camp.
+    if((m.type==='smith'||m.type==='market'&&['buy','refresh','recast','accept','keep'].includes(m.action))&&
+      !r.visitedCamp(p))return
     if((m.run!==undefined&&m.run!==r.run)||r.paused||!p.online||!Number.isFinite(p.hp)||p.hp<=0)return
     const kit=p.kit,accepted=m.type==='market'?marketAction(r,p,m):m.type==='claim'?claimOffer(r,p,m.id,m.slot):smith(r,p,m.action,m.slot,m.other,m.mode)
     if(accepted){if(p.kit!==kit)flushCommands(s);r.dirty=true}

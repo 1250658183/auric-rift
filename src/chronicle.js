@@ -9,12 +9,12 @@ const title=s=>tales[s.story?.id]
 const count=bits=>[1,2,4,8].filter(bit=>bits&bit).length
 const decision=(s,index)=>title(s).decisions[index]
 const effect=[
-  [maps[1].name+' · 复起 +1',maps[2].name+' · 增伤 +9.5%'],
-  ['下一区每人首次破盾回满盾，免伤 1.2 秒','下一区每场前两名增援损失 40% 生命，首领战除外'],
-  ['赫曜开战时全队补满盾与终式','赫曜的灵链护卫生命减半']
+  ['先去'+maps[1].name+' · 全队多 1 次自动复起','先去'+maps[2].name+' · 全员伤害加成 +9.5%'],
+  ['下一区每人首次破盾时回满护盾，免伤 1.2 秒','下一区每场前两名增援少 40% 生命，首领战除外'],
+  ['迎战赫曜时，全队护盾和终式充能回满','赫曜的灵链护卫生命减半']
 ]
 const aid={
-  shield:'救援抵达 · 护盾已修复',ambush:'伏兵得手 · 先遣敌军负伤',
+  shield:'护盾已回满 · 免伤 1.2 秒',ambush:'伏击成功 · 前两名增援少 40% 生命',
   lastStand:'援军抵达 · 护盾与终式已满',sabotage:'灵链受损 · 护卫生命减半'
 }
 export function cleanArchive(opts){
@@ -39,12 +39,12 @@ export function objective(s,p){
   const t=title(s),l=s.story
   if(!t||s.phase!=='play'||s.site===4)return ''
   const goal=mission(l.id,s.zone),tag=t.name+' · '
-  if(l.done&1<<s.zone)return s.group===2?tag+(l.won&1<<s.zone?'线索取回　+'+reward+' 铸币':'线索遗失，继续推进'):''
+  if(l.done&1<<s.zone)return s.group===2?tag+(l.won&1<<s.zone?'已取回线索 · 每人 +'+reward+' 铸币':'错过线索，继续前进'):''
   const mob=l.mark&&s.mobs.find(e=>e.id===l.mark)
-  const range=mob?Math.floor(dist(p,mob))+'m / ':''
+  const range=mob?'（现距'+Math.floor(dist(p,mob))+'米）':''
   const seconds=l.until?Math.max(0,Math.ceil(l.until-s.time)):goal.seconds
-  const intent=goal.seconds?seconds+' 秒内击杀金标':goal.guards?'留金标，先杀旁敌 '+l.progress+'/'+goal.guards:
-    '远杀金标 '+range+goal.range+'m'
+  const intent=goal.seconds?seconds+' 秒内击杀金标使者':goal.guards?'别杀金标，先杀其他敌人 '+l.progress+'/'+goal.guards:
+    '距金标至少'+goal.range+'米再击杀'+range
   return tag+(mob?'':'下个据点　')+intent
 }
 export function dispatch(game,s,old,rider){
@@ -100,7 +100,7 @@ export function tally(s){
   if(!title(s)||!s.cleared||s.act>=3)return
   const names=decision(s,s.act).options
   const totals=names.map((name,i)=>name+' '+s.players.filter(p=>p.online&&p.vote===i+1).length+' 票')
-  txt('ballotCount',totals.join('　·　')+'　平票听从队长')
+  txt('ballotCount',totals.join('　·　')+'　票多者胜。平票按房主选择，房主未投则选左侧。')
 }
 export function ballot(s,vote){
   if(!s.cleared||s.act>=3||!title(s))return ''
@@ -126,10 +126,10 @@ export function storyArchive(bits){
         n++
         return '<article><b>'+e.name+'</b><p>'+e.text+'</p></article>'
       }
-      return '<div class="emptyLeaf">'+['更多选择左侧路线','更多选择右侧路线','四区线索齐全'][j]+' · 未记录</div>'
+      return '<div class="emptyLeaf">'+['至少两次选左侧，未集齐线索','至少两次选右侧，未集齐线索','集齐四区线索'][j]+' · 未记录</div>'
     })
     return '<details class="archiveLeaf"><summary>'+t.name+'　·　'+t.speaker+' <small>'+count((bits>>(i*3))&7)+' / 3</small></summary>'+
       '<p>'+t.open[0]+'</p>'+leaves.join('')+'</details>'
   })
-  return '<div class="archiveLead">众生来信　·　续行远征轮换故事 <b>'+n+' / 9</b></div>'+chapters.join('')
+  return '<div class="archiveLead">众生来信　·　通关解锁结局，在原房间再来一局可切换故事 <b>'+n+' / 9</b></div>'+chapters.join('')
 }

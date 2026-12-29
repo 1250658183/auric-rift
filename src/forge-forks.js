@@ -22,7 +22,7 @@ function draftFor(menu){
   if(d.next){
     const {gun,id}=d.next
     if(!p.loadout.includes(gun)){
-      d.note='已换下'+guns[gun].name+'，本次选择已取消'
+      d.note='已换下'+guns[gun].name+'，已取消这次改造'
       d.next=null
     }else if(equipped(p,gun).id===id)d.next=null
   }
@@ -49,13 +49,13 @@ export function mountForks(menu){
     '<button type="button" id="forkToggle" aria-controls="forkBody">'+mark+
       '<b>武器改造</b><span id="forkSummary" aria-live="polite"></span><strong></strong></button>'+
     '<div id="forkBody" hidden>'+
-      '<div class="forkGuns" role="group" aria-label="浏览武器">'+p.loadout.map((gun,i)=>
+      '<div class="forkGuns" role="group" aria-label="选择要改造的武器">'+p.loadout.map((gun,i)=>
         '<button type="button" data-fork-gun="'+gun+'">'+gunGlyph(gun)+'<span>'+(i+1)+' · '+guns[gun].name+'</span><small></small></button>'
       ).join('')+'</div>'+
       '<div class="forkPaths" role="group" aria-label="选择改造方向">'+
         '<button type="button"><b></b><em></em><span></span><small></small></button>'.repeat(2)+'</div>'+
-      '<div class="forkFoot"><span>每营改一把，出营生效。改造随枪型保留，本局重拾可用。</span>'+
-        '<button type="button" id="forkStock">还原原版</button><button type="button" id="forkKeep">保持不变</button></div>'+
+      '<div class="forkFoot"><span>每个营地可免费改造 1 把枪，确认后生效。本局再捡到同款枪，仍保留改造。</span>'+
+        '<button type="button" id="forkStock">恢复原版</button><button type="button" id="forkKeep">本次不改</button></div>'+
     '</div>'
   $('draftPage').before(root)
   const toggle=$('forkToggle'),body=$('forkBody'),summary=$('forkSummary')
@@ -67,11 +67,11 @@ export function mountForks(menu){
     root.toggleAttribute('data-pending',!!next)
     root.style.setProperty('--pending',chosen?.color??'var(--blue)')
     toggle.setAttribute('aria-expanded',String(!!d.open))
-    toggle.querySelector('strong').textContent=d.open?'收起':next?'更改':'选改造'
+    toggle.querySelector('strong').textContent=d.open?'收起':next?'重选':'选方案'
     body.hidden=!d.open
     summary.textContent=next?
-      guns[next.gun].name+' · '+equipped(p,next.gun).name+' → '+chosen.name+'　待生效':
-      d.note||'每营可选一把 · 本局保留'
+      guns[next.gun].name+' · '+equipped(p,next.gun).name+' → '+chosen.name+'　待确认':
+      d.note||'每个营地免费改 1 把 · 本局保留'
     tabs.forEach((tab,i)=>{
       const gun=p.loadout[i],current=equipped(p,gun),pending=next?.gun===gun
       tab.setAttribute('aria-pressed',String(d.gun===gun))
@@ -88,14 +88,14 @@ export function mountForks(menu){
       button.dataset.fork=b.id
       button.style.setProperty('--path',b.color)
       button.querySelector('b').textContent=b.name
-      button.querySelector('em').textContent=applied?'现用':picked?'已选':i?'Ⅱ':'Ⅰ'
+      button.querySelector('em').textContent=applied?'使用中':picked?'已选':i?'Ⅱ':'Ⅰ'
       button.querySelector('span').textContent=b.short
       button.querySelector('small').textContent=b.tip
       button.setAttribute('aria-pressed',String(picked))
       button.disabled=applied
     })
     restore.disabled=current===stock
-    restore.textContent='还原'+guns[d.gun].name
+    restore.textContent=guns[d.gun].name+'恢复原版'
     restore.setAttribute('aria-pressed',String(next?.gun===d.gun&&next.id==='stock'))
     keep.setAttribute('aria-pressed',String(!next))
   }

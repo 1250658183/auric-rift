@@ -50,6 +50,10 @@ const scope=(r,p,extra={})=>({run:r.run,epoch:r.epoch,rev:p.offerRev,...extra})
 // main's HTTP listener, timers, navigation warm-up or starting any service.
 const main=readFileSync(new URL('../server/main.js',import.meta.url),'utf8')
 const handler=main.slice(main.indexOf('function elect(r){'),main.indexOf('\nfunction readyRoom(r){'))
+function enterStalls(p){
+  const {x,y,z}=p.stations[0]
+  Object.assign(p,{x,y,z})
+}
 function wire(...rooms){
   const seats=new Map(),messages=[]
   const context={seats,rooms:new Map(rooms.map(r=>[r.code,r])),PROTOCOL,cancelTrigger,
@@ -60,6 +64,7 @@ function wire(...rooms){
   const api=runInNewContext(handler+'\n({receive,attach})',context)
   const socket=()=>({readyState:1,bufferedAmount:0,frames:[],close(){this.readyState=3}})
   return {messages,socket,receive:api.receive,connect(r,p){
+    if(r.phase==='forge')enterStalls(p)
     r.seats??=new Set()
     const ws=socket(),s={r,p,token:r.code+'-'+p.id,pending:[],expire:Infinity}
     seats.set(s.token,s);r.seats.add(s);api.attach(ws,s)
@@ -68,7 +73,7 @@ function wire(...rooms){
 }
 
 test('draft contract keeps legacy IDs, adds thirty commons and six three-rank routes',()=>{
-  assert.equal(PROTOCOL,33);assert.equal(RELOADED,16)
+  assert.equal(PROTOCOL,34);assert.equal(RELOADED,16)
   assert.deepEqual(Object.values(build).filter(n=>n<25),[12,13,14,15,16,17,18,19,20,21,22,23,24])
   assert.equal(newCommons.length,30)
   assert.ok(boons.slice(0,16).every(b=>b.kind==='boon'))
@@ -87,7 +92,7 @@ test('draft contract keeps legacy IDs, adds thirty commons and six three-rank ro
 
 test('refresh spends exactly two seat-local draws, changing only options and revision',()=>{
   const r=offered([0,1],true),[p,q]=r.players
-  p.vote=2;p.etch=p.blueprints[0];r.left=21.75
+  p.vote=2;p.etch=p.blueprints[0]
   const peer=structuredClone(q),privateState=lootState(p),ids=r.counter
   const events=structuredClone(r.events),blueprints=p.blueprints
   const stable=({options,offerRev,rerolls,...rest})=>rest
@@ -97,7 +102,7 @@ test('refresh spends exactly two seat-local draws, changing only options and rev
     r.dirty=false;assert.equal(r.reroll(p),true)
     assert.equal(p.offerRev,rev+1);assert.equal(p.rerolls,1-n)
     assert.deepEqual(stable(p),before);assert.equal(p.blueprints,blueprints)
-    assert.equal(r.left,21.75);assert.equal(r.counter,ids);assert.equal(r.dirty,true)
+    assert.equal(r.snapshot().left,0);assert.equal(r.counter,ids);assert.equal(r.dirty,true)
     assert.deepEqual(lootState(p),privateState);assert.deepEqual(q,peer);assert.deepEqual(r.events,events)
     checkOffer(r,p)
   }
@@ -110,10 +115,10 @@ test('refresh spends exactly two seat-local draws, changing only options and rev
 test('only a new offer initializes blueprint and choice state, without restoring refreshes',()=>{
   const r=offered([0],true),[p]=r.players
   r.reroll(p)
-  const rev=p.offerRev,remaining=p.rerolls,left=r.left
+  const rev=p.offerRev,remaining=p.rerolls
   p.choice=p.options[0];p.vote=2;p.etch=p.blueprints[0];p.blueprints=[]
   r.offer(p)
-  assert.equal(p.offerRev,rev+1);assert.equal(p.rerolls,remaining);assert.equal(r.left,left)
+  assert.equal(p.offerRev,rev+1);assert.equal(p.rerolls,remaining);assert.equal(r.snapshot().left,0)
   assert.equal(p.choice,null);assert.equal(p.vote,null);assert.equal(p.etch,null)
   assert.equal(p.blueprints.length,3);checkOffer(r,p)
 })
@@ -252,14 +257,14 @@ test('choose and advance recheck caps and exclusivity rather than trusting stale
     const r=offered(),[p]=r.players
     rejected(r,p,()=>r.choose(p,invalid))
   }
-  for(const mode of ['before choice','after choice','timeout']){
+  for(const mode of ['before choice','after choice','offline']){
     const r=offered(),[p]=r.players,path=routes(p)[0]
     // A stale rank-two option must not add a fourth layer.
     p.mods[path]=2
     if(mode==='after choice')r.choose(p,path)
     p.mods[path]=3
     if(mode==='before choice'){r.choose(p,path);assert.equal(p.choice,null)}
-    if(mode==='timeout')p.options=[path]
+    if(mode==='offline'){p.options=[path];p.online=false}
     r.advance();assert.equal(p.mods[path],3)
   }
   for(const selected of paths[0]){
@@ -285,8 +290,10 @@ test('empty solo drafts accept -1, preserve rune voting and never write a negati
     if(cleared){assert.equal(r.zone,2);assert.equal(p.runes,runes|1<<etch)}
   }
   const r=offered([0,1]),[p,q]=r.players
-  p.mods=boons.map(b=>b.max);p.options=[];p.choice=null;q.online=false;r.left=0
+  p.mods=boons.map(b=>b.max);p.options=[];p.choice=null;q.online=false
   const before=p.mods.slice();r.step(new Map())
+  assert.equal(r.phase,'forge')
+  r.choose(p,-1);r.step(new Map())
   assert.equal(r.phase,'play');assert.deepEqual(p.mods,before)
 })
 
@@ -315,7 +322,7 @@ test('wire choices reject old offers, epochs and runs, including same-revision r
   rejected(r,p,()=>c.send(current))
   for(const fields of [{run:undefined},{epoch:undefined},{rev:undefined},{rev:String(p.offerRev)}])
     rejected(r,p,()=>c.send({...scope(r,p,{type:'choice',n:p.options[0]}),...fields}))
-  r.start();r.group=2;r.forge(false)
+  r.start();r.group=2;r.forge(false);enterStalls(p)
   assert.equal(p.offerRev,old.rev)
   rejected(r,p,()=>c.send({...old,epoch:r.epoch}))
   current=scope(r,p,{type:'choice',n:p.options[0],kit:-1,route:2})

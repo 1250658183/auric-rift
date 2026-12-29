@@ -10,6 +10,7 @@ import {torsoHeight} from '../shared/guardians.js'
 import {hiveReady} from '../shared/hive.js'
 import {branches} from '../shared/forks.js'
 import {pilot,preferred} from './pilot.js'
+import {campPilot,atCamp} from './camp-pilot.js'
 
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
 const stream=new URL('stream',base)
@@ -77,9 +78,22 @@ async function ready(expected){
   await until(()=>party.every(q=>!q.state.wait))
 }
 
+const arrived=q=>q.state.phase==='forge'&&atCamp(q.state,q.me)
+
+// Every seat must see the committed drafts before anyone signals departure.
+async function depart(group){
+  await until(()=>group.every(q=>q.state.players.every(p=>p.choice!==null)))
+  for(const {state:s,me:p,send} of group){
+    assert.equal(s.phase,'forge')
+    assert.equal(s.left,0)
+    assert.equal(p.campReady,false)
+    send({type:'campReady',run:s.run,epoch:s.epoch,rev:p.offerRev,ready:true})
+  }
+}
+
 function choice(q,gun,id){
   const {me:p,state:s}=q
-  const m={type:'choice',run:s.run,epoch:s.epoch,rev:p.offerRev,n:preferred(p)??-1,route:1}
+  const m={type:'choice',stay:true,run:s.run,epoch:s.epoch,rev:p.offerRev,n:preferred(p)??-1,route:1}
   if(id){
     assert.ok(id==='stock'||branches(gun).some(b=>b.id===id),id+' absent from weapon catalog')
     m.fork={gun,id,kit:p.kit}
@@ -129,6 +143,7 @@ async function draft(){
   verify(restored.state,partial)
   assert.notEqual(restored.me.choice,null)
   d.send(choice(d,12,'drill'))
+  await depart(party)
   await until(()=>party.every(q=>q.state.phase==='play'))
   for(const q of party){
     verify(q.state,first)
@@ -181,7 +196,12 @@ async function fight(expected,guns,finished){
       assert.equal(q.ws.readyState,WebSocket.OPEN)
       assert.notEqual(s.phase,'lost')
       verify(s,expected)
-      if(!p.hp||s.phase!=='play'||s.wait)continue
+      if(s.wait||!p.hp)continue
+      if(s.phase==='forge'){
+        if(!atCamp(s,p))q.send({type:'commands',epoch:s.epoch,kit:p.kit,cmd:[campPilot(s,p,++q.n),campPilot(s,p,++q.n)]})
+        continue
+      }
+      if(s.phase!=='play')continue
       q.send({type:'commands',epoch:s.epoch,kit:p.kit,cmd:[command(q,guns[i]),command(q,guns[i])]})
     }
     next+=1000/30
@@ -214,12 +234,12 @@ try{
   for(const hero of [1,2,0])party.push(await connect({type:'join',code:host.code,hero,loadout,hiveTrial:true}))
   host.send({type:'start'})
   await ready(stock)
-  await fight(stock,[0,0,0,0],q=>q.state.phase==='forge')
+  await fight(stock,[0,0,0,0],arrived)
   assert.equal(host.state.cleared,false)
   console.log('First camp at',host.state.time)
   await draft()
   const guns=[0,12,13,12]
-  await fight(first,guns,q=>q.state.phase==='forge'&&q.state.cleared)
+  await fight(first,guns,q=>arrived(q)&&q.state.cleared)
   verifyCombat(guns)
   await rejectInvalid(first)
   const [a,b,c,d]=party
@@ -229,6 +249,7 @@ try{
   await until(()=>party.every(q=>q.state.players.slice(0,3).every(p=>p.choice!==null)))
   for(const q of party)verify(q.state,second)
   d.send(choice(d))
+  await depart(party)
   await ready(second)
   for(const q of party)q.log=[]
   await fight(second,[12,12,13,12],q=>q.log.some(([,e])=>e.type==='shot'&&e.by===q.id))

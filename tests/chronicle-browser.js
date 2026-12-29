@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 import {mkdirSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
-import {watchCamp} from './camp-transition.js'
+import {standAtChest,watchCamp} from './camp-transition.js'
 import {storySpawn} from '../server/chronicle.js'
 import {tales} from '../src/tales.js'
 import {resolution} from '../shared/chronicle.js'
@@ -35,8 +35,11 @@ if(process.argv[2]==='fixture'){
     this.story.mark=this.story.until=0
     this.story.done|=1<<this.zone;this.story.won|=1<<this.zone
     this.enemies=[]
-    if(this.act<3)this.forge(true)
-    else {this.ending='forge';this.phase='won'}
+    if(this.act<3){
+      this.group=4;this.site=4
+      this.forge(true)
+      standAtChest(this)
+    }else {this.ending='forge';this.phase='won'}
   }
   Object.assign(process.env,{PORT:'0',HOST:'127.0.0.1',PREFIX:'/rift/'})
   await import('../server/main.js')
@@ -79,9 +82,8 @@ if(process.argv[2]==='fixture'){
       }
       const votes=[2,1,2]
       for(let i=0;i<3;i++){
-        await page.waitForSelector('#campNav:not([hidden])')
-        if(touch)await page.tap('[data-camp=blessing]')
-        else await page.keyboard.press('h')
+        await camp.arrived()
+        await camp.visit('blessing')
         await page.waitForSelector('#skipDraft')
         await page.click('#skipDraft')
         await page.waitForSelector('#routePage:not([hidden])')

@@ -1,6 +1,7 @@
 // Opt-in exercise for four live WebSocket clients. All inventory writes go
 // through ordinary player messages. No fixture, clock skip or admin endpoint.
 import assert from 'node:assert/strict'
+import {setTimeout as delay} from 'node:timers/promises'
 import {angle,dist} from '../shared/rules.js'
 import {draftCost,skipCoins} from '../shared/buildcraft.js'
 import {maps} from '../shared/maps.js'
@@ -12,7 +13,7 @@ const issue=(q,type,fields)=>({type,run:q.state.run,kit:q.me.kit,epoch:q.state.e
 const market=(q,action,fields)=>issue(q,'market',{action,...fields})
 const twice=(q,m)=>{q.send(m);q.send(m)}
 
-export async function verifyCamp(group,client,until){
+export async function verifyCamp(group,client,until,approachCamp){
   await until(()=>group.every(q=>q.state.phase==='forge'&&q.inventory?.kit===q.me.kit))
   const {t,zone}=group[0].state
   const ids=new Set()
@@ -57,6 +58,15 @@ export async function verifyCamp(group,client,until){
   await until(()=>!present(seller,scrap.id))
   assert.equal(seller.inventory.coins,purse+salvagePrice(scrap))
   console.log('Private drop, public mark, single claim, displaced weapon and single salvage passed')
+
+  // Leave the loot only after checking its real pickup range. Drive every
+  // seat on each turn, including the one that will reconnect after shopping.
+  const deadline=Date.now()+60000
+  while(!group.map(approachCamp).every(Boolean)){
+    assert.ok(Date.now()<deadline,'Failed to reach the market stalls')
+    await delay(1000/30)
+  }
+  assert.equal(group[0].state.t,t,'walk to the market must not advance combat time')
 
   const richest=[...group].sort((a,b)=>b.inventory.coins-a.inventory.coins)[0]
   const shelf=richest.inventory.market,coins=richest.inventory.coins

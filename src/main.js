@@ -162,6 +162,11 @@ class Game{
     this.warm=warm
   }
   send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}
+  flushInputs(){
+    if(!this.unsent.length)return
+    this.send({type:'commands',cmd:this.unsent,epoch:this.state.epoch,kit:this.me.kit})
+    this.unsent=[]
+  }
   drop(ws){
     // A lost connection can spend another half minute in CLOSING.
     // Detach it now so its late frames cannot overwrite a resumed seat.
@@ -228,8 +233,8 @@ class Game{
     if(this.view){this.view.lootOffers=[];this.view.loot.clear()}
     $('status').classList.remove('online');txt('net','重新连接中');txt('latency','')
     this.menu.connection();this.menu.panels?.refreshQuartermaster(this.menu)
-    if(code===4000){this.leave();toast('当前席位已在其他页面恢复')}
-    else if(this.token)toast('连接中断，正在恢复席位…',60000)
+    if(code===4000){this.leave();toast('你已在另一个页面进入本局')}
+    else if(this.token)toast('连接中断，正在重新加入本局…',60000)
     else if(this.menu.mode==='loading')this.menu.hide()
     setTimeout(()=>{if(!this.graphicsLost)this.connect()},Math.min(4200,550*1.45**this.retries++))
   }
@@ -324,15 +329,22 @@ class Game{
     }
     show('home',false);show('play')
     const camp=s.phase==='forge'
-    show('campNav',camp)
+    if(!camp){show('campNav',false);$('campGuide')?.setAttribute('hidden','')}
     if(camp){
       if(old?.phase!=='forge'){
-        this.menu.hide();this.controls.release();this.pending=[];this.unsent=[];this.predicted.clear()
+        // Crossing into a safe area is still a first-person movement frame.
+        // Keep the live camera, pointer lock and movement instead of rewinding
+        // aim to the last acknowledged shot or opening a cursor on the HUD.
+        const walking=old?.phase==='play'&&s.epoch===old.epoch&&old.run===s.run&&previous?.hp
+        this.menu.hide();show('toast',false)
+        if(walking)this.controls.enterCamp()
+        else{this.controls.reset();this.yaw=incoming.yaw;this.pitch=incoming.pitch}
+        this.pending=[];this.unsent=[];this.predicted.clear()
         this.stride.x=this.stride.y=this.stride.z=0
-        this.clock=DT/2;this.yaw=incoming.yaw;this.pitch=incoming.pitch;this.gun=incoming.gun
+        this.clock=DT/2;this.gun=incoming.gun
         if(!old||old.zone!==s.zone||view.zone!==s.zone)view.reset(s.zone)
         this.audio.sync(true)
-        if(incoming.choice===null)announce(s.cleared?'首领击破':'据点肃清','营地已展开 · 靠近圣匣选择祝福',1700)
+        if(incoming.choice===null)announce(s.cleared?'首领击破':'据点肃清','跟随指引走到营地，再选卡或买枪',1700)
       }
       this.menu.camp(old?.phase==='forge'?previous:null)
     }else if(s.phase!=='play'){
@@ -347,7 +359,7 @@ class Game{
     }
     const fresh=s.epoch!==old?.epoch
     const entering=!camp&&(fresh||old?.phase!=='play'||s.wait!==old?.wait)
-    if(!entering&&incoming.kit!==previous?.kit){
+    if(!entering&&(!camp||old?.phase==='forge')&&incoming.kit!==previous?.kit){
       this.pending=[];this.unsent=[];this.predicted.clear();this.controls.reset();this.gun=incoming.gun
       this.stride.x=this.stride.y=this.stride.z=0
     }
@@ -364,7 +376,7 @@ class Game{
         if(s.paused&&s.solo)this.menu.pause()
         if(fresh||old?.wait){
           const omen=omens[s.omen]
-          announce(this.map.name,omen?'异兆 · '+omen.name+'　'+omen.info:'清剿前哨，沿光柱前进 · 命中发光弱点破招',omen?2900:1800)
+          announce(this.map.name,omen?'异兆 · '+omen.name+'　'+omen.info:'沿光柱前进，射击发光弱点打断攻击',omen?2900:1800)
         }
         else announce('继续深入',summaryLast(incoming,previous),1300)
       }
@@ -410,7 +422,7 @@ class Game{
       }
       if(e.type==='lootMark')toast((own?'已向队友分享':'队友标记')+' · '+(guns[e.gun]?.name??'秘卷'),1800)
       if(e.type==='salvage'&&own){
-        this.audio.action('vault');toast('拆解完成　+'+e.coins+' 铸币',1450)
+        this.audio.action('vault');toast('分解完成　+'+e.coins+' 铸币',1450)
         $('campClock').animate([{color:'#fff',transform:'scale(1.25)'},{color:'#ffda92',transform:'scale(1)'}],450)
       }
       if(e.type==='confluence'&&own)toast(e.label,1450)
@@ -418,14 +430,14 @@ class Game{
         const title=guardians[s.zone]
         if(e.site===4)announce(title.name,e.opening==='ambush'?'先手破招 · 首领额外损失 4% 生命':
           e.opening?'追踪弹齐射 · 击落或侧闪':title.lesson,e.opening?1500:2300)
-        else announce(this.map.points[e.site].name,e.answer?'敌方狙击手出现，注意红色狙线':e.by?'哨兵示警，守卫正在赶来':e.index%2===0?'击败精英，夺取增伤核心':'清剿巡逻守卫',1250)
+        else announce(this.map.points[e.site].name,e.answer?'狙击手出现，横移躲开红线':e.by?'哨兵示警，守卫正在赶来':e.index%2===0?'击败精英，夺取增伤核心':'清剿巡逻守卫',1250)
       }
       if(e.type==='reinforce')toast('另一侧哨兵加入战斗',1600)
       if(e.type==='travel'){
         if(e.goals[0]===4)announce(this.map.pass.name,'金旗远射　青旗补给　中路直达',1900)
-        else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选先后，击中哨兵可远程开战':'前往'+this.map.points[e.goals[0]].name,1800)
+        else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选一路，射击哨兵就能开战':'前往'+this.map.points[e.goals[0]].name,1800)
       }
-      if(e.type==='guardianLoot'&&e.final)announce('首领肃清','战利品整理 · 对准掉落按 E 拾取，8 秒后结算',2400)
+      if(e.type==='guardianLoot'&&e.final)announce('首领击败',touch?'点拾取拿战利品，8 秒后结算':'瞄准掉落按 E 拾取，8 秒后结算',2400)
       if(e.type==='loot'&&e.kind==='core')toast('太阳核心 · 全队伤害提高',1600)
       if(e.type==='loot'&&e.kind==='spring')toast('风泉 · 全队弹匣已满，技能与冲刺就绪',2100)
       if(e.type==='hunt'){
@@ -436,7 +448,7 @@ class Game{
       if(e.type==='enrage'){
         if(e.phase===3&&s.zone===3&&s.hazards.some(h=>h.type==='prism'))
           announce('追日镜阵',s.solo?'瞄准镜心　转红后横移':'分散站位　可替队友击碎镜心',1190)
-        else if(s.mobs.some(e=>e.link&&e.hp))toast('灵链协攻 · 避开紫纹，或射守卫弱点打断',1500)
+        else if(s.mobs.some(e=>e.link&&e.hp))toast('避开地面紫纹，射守卫弱点打断合击',1500)
         else if(s.mobs.some(e=>e.kind==='titan'&&e.hp))announce('狂暴阶段','攻击加速，小心连续招式',1450)
       }
       if(e.type==='relic'&&own&&boons[e.boon])toast(boons[e.boon].name+' · 触发',1600)
@@ -522,8 +534,7 @@ class Game{
         const edge=c.gun!==this.lastGun||c.use!==this.lastUse||c.ads!==this.lastAim
         this.lastGun=c.gun;this.lastUse=c.use;this.lastAim=c.ads
         if(this.unsent.length>=2||edge||c.interact||c.fire||c.jump||c.dash||c.skill||c.reload||c.alt||c.release||c.tactic||c.ultimate){
-          this.send({type:'commands',cmd:this.unsent,epoch:this.state.epoch,kit:p.kit})
-          this.unsent=[]
+          this.flushInputs()
         }
         if(this.pending.length>42)this.pending.shift()
       }

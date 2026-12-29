@@ -97,29 +97,33 @@
   .field-weapon .field-name .qm-silhouette{height:30px}
   .field-weapon .field-stat{font-size:11px}
   .field-weapon .field-stat b{font-size:15px}
-  .field-weapon .field-techniques{margin:5px 0;gap:3px 6px}
+  .field-weapon .field-techniques{margin:5px 0;gap:3px 4px;line-height:1.35}
+  .field-weapon .field-techniques kbd{padding-inline:2px;margin-right:2px}
   .field-weapon .field-detail{padding-top:4px;font-size:12px;line-height:1.35}
   .field-weapon .field-actions{margin-top:4px}
+}
+@media (max-height:830px) and (orientation:portrait){
+  .touch .field-weapon .field-techniques{font-size:12px}
 }
 /* Landscape touch leaves a strip above the stick, between the menu and
    reticle. Move actions into a vertical rail with separate 44px targets. */
 @media (max-height:515px) and (orientation:landscape){
   .touch .field-weapon{width:min(344px,calc(50vw - 92px));letter-spacing:0}
   .touch .field-weapon .field-body{
-    display:grid;grid-template-columns:1fr 60px;grid-template-rows:auto auto auto 1fr;
+    display:grid;grid-template-columns:1fr var(--rail,60px);grid-template-rows:auto auto auto 1fr;
     padding:4px 0 0 7px;column-gap:6px;
   }
   .touch .field-weapon .field-heading{grid-column:1;grid-row:1;padding-left:46px;align-self:center;font-size:10px}
   .touch .field-weapon .field-name{grid-column:1;grid-row:1;min-height:20px}
   .touch .field-weapon .field-name .qm-silhouette{position:absolute;right:39px;width:51px;height:19px}
   .touch .field-weapon .field-name:after{display:none}
-  .touch .field-weapon .field-stat{grid-column:1;grid-row:2;padding:1px}
+  .touch .field-weapon .field-stat{grid-column:1/-2;grid-row:2;padding:1px}
   .touch .field-weapon .field-stat small{font-size:10px}
   .touch .field-weapon .field-stat i{font-size:10px}
-  .touch .field-weapon .field-techniques{grid-column:1;grid-row:3;margin:4px 0 0;gap:2px 5px;line-height:1.3}
-  .touch .field-weapon .field-detail{grid-column:1;grid-row:4;margin:3px 0;padding-top:3px;line-height:1.25}
+  .touch .field-weapon .field-techniques{grid-column:1/-2;grid-row:3;margin:4px 0 0;gap:2px 5px;line-height:1.3}
+  .touch .field-weapon .field-detail{grid-column:1/-2;grid-row:4;margin:3px 0;padding-top:3px;line-height:1.25}
   .touch .field-weapon .field-actions{
-    grid-column:2;grid-row:1/-1;flex-direction:column;gap:0;margin:-4px 0 0;min-height:136px;
+    grid-column:-2;grid-row:1/-1;flex-direction:column;gap:0;margin:-4px 0 0;min-height:136px;
     border-top:0;border-left:1px solid #bad3de42;text-align:center;
   }
   .touch .field-weapon .field-actions button{width:100%;font-size:11px}
@@ -148,4 +152,23 @@
 @media (max-height:515px) and (orientation:landscape){
   .field-body:has(.field-fork) .qm-silhouette,.field-fork b:before{display:none}
   .field-fork{top:7px;font-size:10px;left:48%;gap:4px;padding:0 3px}
+  /* Let rarity and element size the gap for the conversion. A longer hint
+     can wrap inside that gap without crossing either label or the controls. */
+  .touch .field-weapon .field-body:has(.field-fork){
+    grid-template-columns:max-content max-content minmax(0,1fr) max-content var(--rail,60px);
+    column-gap:var(--gap,4px);
+  }
+  .touch .field-weapon:has(.field-fork) .field-heading{display:contents}
+  .touch .field-weapon .field-heading>span:first-child{grid-area:1/2}
+  .touch .field-weapon .field-heading>span:last-child{grid-area:1/4}
+  .touch .field-weapon .field-fork{
+    position:static;transform:none;grid-area:1/3;align-self:center;
+    justify-content:center;white-space:normal;padding-inline:1px;
+  }
+}
+@media (max-height:386px) and (orientation:landscape){
+  .touch .field-weapon .field-body{--rail:50px;--gap:3px;padding-left:4px;column-gap:var(--gap)}
+  .touch .field-weapon .field-techniques{line-height:1.23}
+  .touch .field-weapon .field-techniques kbd{padding-inline:2px;margin-right:2px}
+  .touch .field-weapon .field-detail{margin:2px 0;padding-top:2px;line-height:1.2}
 }

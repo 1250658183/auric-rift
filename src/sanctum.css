@@ -21,7 +21,25 @@
 #campClock{color:var(--sand);display:flex;align-items:center}
 #campNav kbd{opacity:.7;font-size:12px}
 #pack{display:none}
-#play:has(#campNav:not([hidden])) :is(#abilities,#boss,[data-key=skill],[data-key=tactic],[data-key=ultimate],[data-key=alt],[data-key=fire],[data-key=dash],[data-key=ads],[data-key=reload],[data-key=swap]){display:none}
+#play:is(.camping,:has(#campNav:not([hidden]))) :is(#abilities,#boss,[data-key=skill],[data-key=tactic],[data-key=ultimate],[data-key=alt],[data-key=fire],[data-key=dash],[data-key=ads],[data-key=reload],[data-key=swap]){display:none}
+#campGuide{
+  display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;
+  padding:5px 15px 5px 10px;white-space:nowrap;pointer-events:none;line-height:1.2;
+  font-size:14px;letter-spacing:.04em;color:var(--paper)
+}
+#hud>#campGuide{
+  top:max(16px,3.2vh);left:50%;transform:translateX(-50%);border:1px solid #e5b96b88;
+  background:linear-gradient(105deg,#153540f5,#091c26ef);border-radius:5px;box-shadow:0 4px 18px #06142166
+}
+#campGuide i{
+  grid-row:1/3;width:37px;aspect-ratio:1;border-radius:50%;border:1px solid #e8bf7bb3;
+  display:grid;place-items:center;background:radial-gradient(#26685d,#11212a);box-shadow:inset 0 0 0 3px #091825
+}
+#campGuide svg{width:92%;height:92%;transform:rotate(var(--turn))}
+#campBearing{color:#a4fce6;font-size:.88em}
+#campNav>#campGuide{order:-1;border-right:1px solid #f5dbb423}
+.touch #pad [data-key=use][data-station]{border-color:#ffe2a7;background:#492c10df;color:#ffedc7;font-size:14px;font-weight:750}
+.touch #play.camping #hint{bottom:15%;max-width:46vw;white-space:normal}
 .touch #campNav kbd{display:none}
 .touch #campNav[hidden]~#pack{display:flex;position:absolute;left:2.35vw;top:calc(3.6vh + 50px);border:1px solid #deb47688;background:#071521bb;color:var(--paper);pointer-events:auto;padding:9px;font-size:12px}
 #curtain[data-mode=forge]{background:radial-gradient(ellipse,#14354d40,#030b18c9)}
@@ -72,11 +90,9 @@
   #play:has(#campNav:not([hidden])) #menu{display:none}
 }
 
-/* After claiming, the camp is still a playable scene. Keep departure
-   separate from the stations and the countdown visible above the wallet. */
+/* Departure stays available after claiming, even outside the camp. */
 #campClock{flex-direction:column;justify-content:center;gap:2px;line-height:1.2;min-width:82px}
 #campTime{color:var(--paper);font-variant-numeric:tabular-nums}
-#campClock.urgent #campTime{color:#ff9b83}
 #campWallet{font:650 12px system-ui}
 #campNav #campReady{
   border-left:1px solid #ffe1a8;letter-spacing:.06em;font-weight:750;
@@ -86,7 +102,7 @@
 #campNav #campReady:hover{filter:brightness(1.12)}
 #campNav button:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
 #campNav:has(#campReady[hidden]) [data-camp=blessing]{color:var(--sand);background:#eaaa5224}
-#play:has(#campNav:not([hidden])) #storyGoal{display:none}
+#play.camping #storyGoal{display:none}
 @media(max-width:1050px){
   #campNav button{padding:0 10px;font-size:13px;gap:5px}
   #campClock{min-width:68px}
@@ -94,10 +110,23 @@
 }
 @media(max-width:680px){
   #campNav{max-width:calc(100vw - 8px)}
+  #hud>#campGuide{top:8px}
+  #campGuide{column-gap:6px;padding:5px 9px;font-size:12px}
+  #campGuide i{width:32px}
+  #play.camping #campNav[hidden]~#mission{top:65px}
+  #play.camping #campNav[hidden]~#team{top:120px}
   #campNav button{padding:0 clamp(5px,2vw,12px);min-width:42px;font-size:12px;letter-spacing:0}
   #campClock{min-width:52px;padding:0 5px}
   #campWallet{font-size:11px}
   #campNav #campReady{letter-spacing:0}
+}
+@media(max-width:420px){
+  #campNav button{padding-inline:4px}
+  #campNav #campClock{font-size:10px;min-width:48px}
+  #campNav #campGuide{font-size:10px;padding-inline:5px}
+  #hud>#campGuide{left:44%}
+  #play.camping #campNav[hidden]~#mission{left:calc(2.35vw + 54px)}
+  #play.camping #campNav[hidden]~#team{top:142px}
 }
 @media(max-height:520px){
   #play:has(#campNav:not([hidden])) #team{top:128px;gap:3px}

@@ -106,3 +106,24 @@ test('set progress marks the second and fourth unique piece without counting ran
   assert.doesNotMatch(card(0,p),/武器契合/)
   assert.match(card(1,p),/武器契合/)
 })
+
+test('cards pair the visible action with its cost, timing and upgrade',()=>{
+  for(const [n,v] of boons.entries()){
+    assert.doesNotMatch(v.info,/脚本|模拟步|合法|裸露|真实击杀|；|：/)
+    if(v.kind==='relic'){
+      assert.match(v.info,/。代价是.+[0-9].*。$/)
+      assert.match(plain(card(n)),/代价 · [^ ]+/)
+    }
+    if(v.kind==='awakening'){
+      assert.match(v.info,/^按 F .+一阶.+二阶.+三阶/)
+      assert.doesNotMatch(plain(card(n)),/返还 G|阈值/)
+    }
+  }
+  for(const [n,time] of [[7,'2.5 秒'],[9,'1.8 秒']]){
+    assert.ok(plain(card(n)).includes(time))
+    assert.ok(boons[n].info.includes(time))
+  }
+  assert.match(plain(card(build.breaker)),/无盾无甲.*10%/)
+  assert.match(boons[build.recovery].info,/同时换完只回一次/)
+  assert.match(boons[build.momentum].info,/技能位移不触发/)
+})

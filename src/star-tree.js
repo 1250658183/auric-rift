@@ -40,7 +40,7 @@ function legacy(menu,profile){
     refresh()
   }
   const choices=profile.presets.map(item=>{
-    const b=button(item.name+(item.unlocked?'':' · '+item.runs+' 局'))
+    const b=button(item.name+(item.unlocked?'':' · 完成 '+item.runs+' 局解锁'))
     b.title=item.info
     b.disabled=!item.unlocked
     b.onclick=()=>choose(item.id)
@@ -50,11 +50,11 @@ function legacy(menu,profile){
   function refresh(){
     const selected=profile.presets[g.opts.tuning]??profile.presets[0]
     toggle.textContent=`行者技能与调校　${heroes[hero].name} · ${selected.name}`
-    description.textContent=selected.info+'　调校独立生效，不占用星点。'
+    description.textContent=selected.info+'　调校不消耗星点。'
     choices.forEach((b,i)=>pressed(b,i===selected.id))
   }
-  for(const skill of [kit.dash,kit.tactic,kit.ultimate])stats.append(block('qm-card',
-    el('b','qm-heading',skill.name),el('p','qm-quiet',skill.info)))
+  for(const [type,skill] of [['冲刺',kit.dash],['战术技',kit.tactic],['终极技',kit.ultimate]])stats.append(block('qm-card',
+    el('b','qm-heading',type+' · '+skill.name),el('p','qm-quiet',skill.info)))
   clear.onclick=()=>choose(0)
   refresh()
   details.append(toggle,block('qm-legacy-body',block('qm-bar',options,clear),description,stats))
@@ -74,8 +74,8 @@ export function starTree(menu){
   const summary=el('p','qm-quiet'),token=el('i','qm-star-symbol')
   const peek=block('qm-star-peek',block('qm-peek-top',token,block('',rank,title)),info,action,link)
   action.setAttribute('role','status')
-  const resetHint=el('p','qm-quiet','依次点亮各路星辰，点击末端可退点。每个方案最多一枚核心，自动保存，下次开局生效。')
-  const more=budget===7?'星点已满':`再完成 ${treeSteps[budget-2]-profile.runs} 局获得下一点`
+  const resetHint=el('p','qm-quiet','每行从左到右点亮，点该行最后一颗亮星可退点。每个方案最多选 1 个核心。自动保存，下次开局生效。')
+  const more=budget===7?'已解锁全部星点':`再完成 ${treeSteps[budget-2]-profile.runs} 局可再得 1 星点`
   const meta=el('p','qm-quiet',`完成 ${profile.runs} 局 · ${more}`)
   const root=block('qm qm-modal qm-workbench qm-constellation',
     block('qm-bar qm-top',pages,counter,clear),
@@ -104,10 +104,10 @@ export function starTree(menu){
   }
   function problem(i,j){
     if(levels[i]===j+1)return ''
-    if(levels[i]>j+1)return '先退回末端的「'+treePaths[i].nodes[levels[i]-1].name+'」'
-    if(levels[i]<j)return '前置 · '+treePaths[i].nodes[j-1].name
-    if(j===3&&levels.includes(4))return '已有核心，请先退回原核心'
-    return sum(levels)>=budget?'星点已用尽，退点后可重新分配':''
+    if(levels[i]>j+1)return '要退点，先点击本行最右边的亮星「'+treePaths[i].nodes[levels[i]-1].name+'」'
+    if(levels[i]<j)return '请先点亮「'+treePaths[i].nodes[levels[i]].name+'」'
+    if(j===3&&levels.includes(4))return '每个方案只能选 1 个核心。请先点击已点亮的核心退点。'
+    return sum(levels)>=budget?'星点已用完。点击任意一行最后一颗亮星，可取回 1 星点。':''
   }
   function inspect(i,j){
     highlight=[i,j]
@@ -117,8 +117,8 @@ export function starTree(menu){
     title.textContent=node.name
     token.innerHTML=icon(node.icon)
     info.textContent=node.info
-    link.textContent=`集齐两种${path.name}秘卷 · ${path.link}。`
-    action.textContent=reason||(j<levels[i]?'已点亮 · 点击可退还 1 星点':'点击点亮 · 消耗 1 星点')
+    link.textContent=`本局集齐 2 种「${path.name}」祝福即可共鸣，${path.link}。`
+    action.textContent=reason||(j<levels[i]?'已点亮 · 再点一次退回 1 星点':'点亮需 1 星点')
   }
   const paths=treePaths.map((path,i)=>{
     const row=block('qm-track'),number=el('small')
@@ -160,7 +160,7 @@ export function starTree(menu){
         b.setAttribute('aria-label',[treePaths[i].name,name,on?'已点亮':'未点亮',reason].filter(Boolean).join(' · '))
       })
     }
-    summary.textContent=active.length?'出征携带　'+active.join(' · '):'尚未分配星点。首列任意一颗都可点亮。'
+    summary.textContent=active.length?'开局效果　'+active.join(' · '):'从任意一行的第一颗星开始，点击即可点亮。'
     inspect(...highlight)
   }
   render()

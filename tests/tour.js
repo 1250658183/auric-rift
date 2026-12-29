@@ -9,6 +9,7 @@ import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {PROTOCOL} from '../shared/rules.js'
 import {preferred} from './pilot.js'
+import {campPilot,atCamp} from './camp-pilot.js'
 import {withPass,withHunt} from './trail-pilot.js'
 const hunt=process.env.HUNT||'',pilot=withPass(process.env.PASS,withHunt(hunt))
 
@@ -21,6 +22,7 @@ const launchControl=process.env.FLIGHT_CONTROL,mobile=launchControl==='touch'||!
 const source=readFileSync('src/main.js','utf8')
 const entry=source.replace(/new Game\(\)\s*$/, `
 import {preferred} from '../tests/pilot.js'
+import {campPilot,atCamp} from '../tests/camp-pilot.js'
 import {withPass,withHunt,chooseTrail} from '../tests/trail-pilot.js'
 import {warmNavigation} from '../server/nav.js'
 import {maps} from '../shared/maps.js'
@@ -101,8 +103,9 @@ if(window.jitter){
 }
 const physical=app.controls.command.bind(app.controls)
 app.controls.command=n=>{
-  const c=pilot(app.state,app.me,n,false)
-  if(window.jumpTest&&app.state.group===2&&app.state.travel.length===1&&
+  const camp=app.state.phase==='forge'
+  const c=camp?campPilot(app.state,app.me,n):pilot(app.state,app.me,n,false)
+  if(!camp&&window.jumpTest&&app.state.group===2&&app.state.travel.length===1&&
     (c.jump||window.onDisc)&&!app.me.flight&&padAt(app.me,maps[app.state.zone])){
     window.onDisc=true
     const press=physical(n)
@@ -262,15 +265,19 @@ app.frame=now=>{
 window.inspectParty=()=>{
   const s=app.state
   if(!s)return {}
-  if(s.phase==='forge'&&app.me.choice===null&&!app.menu.choosing){
-    if(!app.menu.mode)app.menu.station?.('blessing')
-    if(!app.menu.nextStep)app.menu.highlight(app.me.options.indexOf(preferred(app.me)))
-    document.querySelector('[data-route="1"]')?.click()
-    document.querySelector('#pick')?.click()
-  }else if(s.phase==='forge'&&app.me.choice!==null&&!app.me.campReady&&app.active()){
-    document.querySelector('#campNav:not([hidden]) #campReady:not([hidden]):enabled')?.click()
+  let camp
+  if(s.phase==='forge'){
+    const p=s.players.find(q=>q.id===app.id),menu=app.menu
+    const reached=atCamp(s,p)&&atCamp(s,app.me)
+    camp={site:s.site,reached,x:p.x,z:p.z,party:s.players.map(q=>[q.slot,atCamp(s,q),q.choice,q.campReady])}
+    if(reached&&app.active()&&!p.campReady)camp.action=p.choice===null?'open':'ready'
+    if(reached&&menu.mode==='forge'&&!menu.choosing&&p.choice===null){
+      camp.action='pick'
+      if(menu.nextStep)camp.route=!!document.querySelector('[data-route="1"]')
+      else if(!menu.risk)camp.index=p.options.indexOf(preferred(p))
+    }
   }
-  return {state:s.phase,ready:s.wait,peers:s.players.length,zone:s.zone,time:s.time,group:s.group,
+  return {state:s.phase,ready:s.wait,peers:s.players.length,zone:s.zone,time:s.time,group:s.group,camp,
     fps:app.view?.post.fps??0,revives:s.revives,sky:s.mobs.some(e=>e.phase==='wind'&&e.action==='eclipse'),
     damage:s.players.map(q=>q.damage),weapons:app.me.runes,kills:app.me.kills,
     trip:huntRoute?{record:hunts.at(-1),x:Math.round(app.me.x),z:Math.round(app.me.z),hint:document.querySelector('#hint').textContent,rank:app.me.rank}:undefined}
@@ -298,7 +305,7 @@ function connect(code,i){
     const me=q.me=s.players.find(p=>p.id===q.id)
     q.s=s
     if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
-    if(s.phase==='forge'&&!s.wait&&!s.paused){
+    if(s.phase==='forge'&&!s.wait&&!s.paused&&atCamp(s,me)){
       const draft={run:s.run,epoch:s.epoch,rev:me.offerRev}
       if(me.choice===null)send({type:'choice',...draft,stay:true,route:1,n:preferred(me)??-1})
       else if(!me.campReady)send({type:'campReady',...draft,ready:true})
@@ -308,7 +315,12 @@ function connect(code,i){
 function drive(){
   for(const q of peers){
     const {s,me,send}=q
-    if(s?.phase!=='play'||!me?.hp||s.wait||s.paused)continue
+    if(!me?.hp||s.wait||s.paused)continue
+    if(s.phase==='forge'){
+      if(!atCamp(s,me))send({type:'commands',epoch:s.epoch,kit:me.kit,cmd:[campPilot(s,me,++q.n),campPilot(s,me,++q.n)]})
+      continue
+    }
+    if(s.phase!=='play')continue
     // Allow the browser to reach the first pad before the other clients
     // enter the next outpost. This only affects the explicit input test.
     if(launchControl&&s.zone===0&&s.group===2&&s.travel?.length===1&&!s.players[0].flight)continue
@@ -347,6 +359,8 @@ try{
   await p.click('#start')
   timer=setInterval(drive,1000/30)
   let last='',when=0,got=false,result,pressed=false
+  let campStart=0,readySent=false
+  const press=selector=>mobile?p.tap(selector):p.click(selector)
   let previous=''
   const images=new Set()
   const end=Date.now()+13*60000
@@ -354,6 +368,26 @@ try{
     const r=await p.evaluate(()=>inspectParty())
     assert.deepEqual(errors,[])
     if(!r.state){await wait(200);continue}
+    if(r.camp){
+      // Combat time is frozen in camp. Report navigation failures promptly
+      // rather than silently waiting out the overall expedition test.
+      campStart||=Date.now()
+      assert.ok(Date.now()-campStart<60000,'Camp stalled '+JSON.stringify(r.camp))
+      if(r.camp.action==='open'){
+        if(mobile)await press('#campNav [data-camp="blessing"]')
+        else await p.keyboard.press('KeyH')
+      }else if(r.camp.action==='pick'){
+        if(r.camp.index>=0)await press('[data-choice="'+r.camp.index+'"]')
+        if(r.camp.route)await press('[data-route="1"]')
+        await press('#pick')
+      }else if(r.camp.action==='ready'&&!readySent){
+        if(mobile)await press('#campReady')
+        else await p.keyboard.press('KeyP')
+        readySent=true
+      }
+    }else{
+      campStart=0;readySent=false
+    }
     if(r.trip?.record){
       const {record:q,hint}=r.trip
       const stage=hunt==='watch'?(q.rang?'pull':q.ready?'scope':hint.includes('哨兵')?'outlook':'trail'):
@@ -456,8 +490,8 @@ try{
   }else{
     if(result)await p.screenshot({path:out+'/end.jpg',quality:92})
     assert.equal(result?.state,'won')
-    // Four field camps and three guardian camps. Never pass by waiting for
-    // the shared countdown or by falling back to the old auto-ready packet.
+    // Four field camps and three guardian camps. Every claim must have its
+    // own readiness confirmation after the server acknowledges the reward.
     assert.equal(camps.length,14)
     for(let i=0;i<camps.length;i+=2){
       const {type,run,epoch,rev,stay}=camps[i]

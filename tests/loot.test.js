@@ -617,7 +617,7 @@ test('reconnect preserves current scope while expiry uses only unfrozen simulati
   // main's readiness branch does not dispatch Run.step while loading.
   assert.equal(expireOffers(r,p),0);assert.equal(r.time,time)
   assert.equal(canClaimGround(r,p,offer),false)
-  r.wait=false;r.phase='forge';r.left=100
+  r.wait=false;r.phase='forge'
   r.step(new Map());assert.equal(r.time,time)
   r.phase='play';p.online=false
   r.step(new Map());assert.equal(r.time,time)

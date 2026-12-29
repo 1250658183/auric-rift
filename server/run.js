@@ -1,5 +1,5 @@
 import {applyTree,sanitizeTree} from '../shared/constellation-tree.js'
-import {campMove,campSites} from '../shared/camp.js'
+import {campMove,campSites,nearCamp} from '../shared/camp.js'
 import {maps,ground} from '../shared/maps.js'
 import {deck} from '../shared/terrain.js'
 import {guardians} from '../shared/guardians.js'
@@ -107,7 +107,7 @@ export class Run{
         this.arrive(p,guide)
       }
       beginLootZone(this,p)
-      if(this.phase==='forge'){p.stations=campSites(p,this.map);this.offer(p)}
+      if(this.phase==='forge'){p.stations=campSites(p,this.map,this.site);this.offer(p)}
     }
     return p
   }
@@ -532,12 +532,12 @@ export class Run{
     return true
   }
   forge(cleared){
-    this.phase='forge';this.cleared=cleared;this.left=60
+    this.phase='forge';this.cleared=cleared
     for(const p of this.players){
       if(this.hiveTrial)delete p.hive
       if(!p.hp)this.revive(p)
       cancelTrigger(p);p.reload=0;p.ads=false
-      p.stations=campSites(p,this.map)
+      p.stations=campSites(p,this.map,this.site)
       this.offer(p)
     }
     if(cleared){
@@ -546,6 +546,12 @@ export class Run{
     }
     for(const p of this.players)p.ultTarget=p.ultWind=0
     this.projectiles=[];this.weaponEffects=[];this.danger=[];this.signals=[]
+  }
+  // A visit belongs to one player and this set of stations. A modal can
+  // safely finish a purchase even if the player's last step carries on.
+  visitedCamp(p){
+    const build=campBuilds.get(p)
+    return !!(this.phase==='forge'&&build&&(build.visited||nearCamp(p,p.stations,this.map)))
   }
   canUseCamp(p){
     return this.phase==='forge'&&!this.paused&&!this.wait&&this.players.includes(p)&&
@@ -598,7 +604,7 @@ export class Run{
     for(const p of this.players){
       delete p.stations
       campBuilds.delete(p)
-      // Only unclaimed drafts get a safe fallback. No pact on timeout.
+      // Disconnected seats may miss departure. Keep their fallback free of pacts.
       if(p.choice===null){
         const n=p.options.find(i=>boons[i]?.kind==='boon'&&canDraft(p,i))
         if(n!==undefined)acceptBoon(p,n)
@@ -627,9 +633,14 @@ export class Run{
   step(inputs){
     if(!this.online.length||this.paused)return
     if(this.phase==='forge'){
-      for(const p of this.online)campMove(p,inputs.get(p.id),this.map)
-      if(!this.solo)this.left-=DT
-      if(this.left<=0||this.online.every(p=>p.choice!==null&&p.campReady))this.advance()
+      for(const p of this.online){
+        campMove(p,inputs.get(p.id),this.map)
+        const build=campBuilds.get(p)
+        if(build&&!build.visited&&nearCamp(p,p.stations,this.map))build.visited=true
+      }
+      // Only live seats vote to leave. Rejoining before the last ready
+      // restores the existing draft and puts that seat back in the quorum.
+      if(this.online.every(p=>p.choice!==null&&p.campReady))this.advance()
       return
     }
     if(this.phase!=='play')return
@@ -760,7 +771,7 @@ export class Run{
       tempo:tempoSnapshot(this),site:this.site,travel:this.travel,visited:this.visited,bossStage:this.bossStage,hunt:this.hunt,
       story:!compact&&this.story?{...this.story,choices:[...this.story.choices]}:undefined,
       expedition:{markers,anomaly},journal:[...this.journal],fork:this.fork,ending:this.ending,
-      left:Math.ceil(this.left),lootLeft:Math.ceil(Math.max(0,this.finalLootUntil-this.time)),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,
+      left:this.left,lootLeft:Math.ceil(Math.max(0,this.finalLootUntil-this.time)),cleared:this.cleared,revives:this.revives,hard:this.hard,tier:this.tier,omen:this.omen,paused:this.paused,
       players:this.players.map(p=>publicPlayer(p,compact)),
       mobs:this.enemies.map(e=>({...pose(e),...roleSnapshot(e),kind:e.kind,max:e.max,hp:e.hp,seed:e.seed,elite:e.elite,
         sh:e.shMax?e.sh:undefined,shMax:e.shMax||undefined,ar:e.arMax?e.ar:undefined,arMax:e.arMax||undefined,

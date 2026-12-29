@@ -17,8 +17,8 @@ function room(id=0,n=2){
 const step=r=>r.step(new Map())
 function vote(r,...choices){
   r.forge(true)
-  for(const [i,p] of r.online.entries())if(choices[i])r.choose(p,p.options[0],choices[i])
-  if(choices.length<r.online.length)r.left=0
+  assert.equal(choices.length,r.online.length)
+  for(const [i,p] of r.online.entries())r.choose(p,p.options[0],choices[i])
   step(r)
 }
 function target(r){
@@ -90,7 +90,7 @@ test('ranged finish uses the credited player, including the exact distance bound
     assert.equal(r.story.won,Number(range>=12))
   }
 })
-test('majority, host tie, offline and timeout abstentions settle three distinct chapter choices',()=>{
+test('majority, host tie and offline abstentions settle three distinct chapter choices',()=>{
   const r=room(1,4),[p,q,,away]=r.players
   vote(r,2,1,1,2)
   assert.deepEqual(r.zones,[0,2,1,3])
@@ -107,7 +107,7 @@ test('majority, host tie, offline and timeout abstentions settle three distinct 
     r.hurt(x,2,x)
     assert.equal(x.sh,0)
   }
-  vote(r,2)
+  vote(r,2,1,2)
   assert.deepEqual(r.story.choices,[2,1,2])
   r.enemies=[];r.wave(4)
   r.protect(r.enemies.find(e=>e.kind==='titan'))

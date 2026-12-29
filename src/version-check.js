@@ -12,9 +12,9 @@ export function watchVersion(game){
   let pending=false,state
   function paint(next,active){
     state=next
-    const tip=next==='current'?'点击重新核对版本':
-      next==='update'?(active?'线上版本 '+buildLabel(active):'页面与游戏版本不一致')+'，点击刷新':
-      next==='error'?'无法获取线上版本，点击重试':labels[next]
+    const tip=next==='current'?'点击再次检查游戏版本':
+      next==='update'?(active?'服务器版本 '+buildLabel(active):'页面与游戏版本不一致')+'，点击刷新':
+      next==='error'?'无法检查游戏版本，点击重试':labels[next]
     for(const el of [button,document.getElementById('join-version-action')]){
       if(!el)continue
       el.dataset.state=next

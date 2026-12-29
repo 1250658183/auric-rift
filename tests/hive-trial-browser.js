@@ -10,7 +10,7 @@ import {join} from 'node:path'
 import {chromium} from 'playwright-core'
 import {buildSite} from '../build.mjs'
 import {Run} from '../server/run.js'
-import {watchCamp} from './camp-transition.js'
+import {standAtChest,watchCamp} from './camp-transition.js'
 import {giveOffers,claimOffer} from '../server/loot.js'
 
 if(process.argv[2]==='fixture'){
@@ -26,6 +26,7 @@ if(process.argv[2]==='fixture'){
         assert.ok(claimOffer(this,p,other.id,0))
       }
       this.forge(false)
+      standAtChest(this)
       return
     }
     return step.call(this,inputs)
@@ -80,7 +81,7 @@ if(process.argv[2]==='fixture'){
     const press=selector=>touch?page.tap(selector):page.click(selector)
     const trial=!!branch,name=branch||'standard'
     let state,initial
-    const {choices,claimed,depart}=watchCamp(page,touch,m=>{
+    const {choices,arrived,visit,claimed,depart}=watchCamp(page,touch,m=>{
       if(m.type==='state'){state=m;if(m.phase==='play')initial??=m.players[0]}
     })
     try{
@@ -100,13 +101,13 @@ if(process.argv[2]==='fixture'){
         await shot(page,name+'-rules')
       }
       await press(trial?'#hiveSolo':'#solo')
-      await page.waitForSelector('#campNav:not([hidden])')
+      await arrived()
       assert.equal(state.phase,'forge')
       assert.equal(!!state.hiveTrial,trial)
       assert.deepEqual(initial.loadout,trial?[12,1,2]:personal)
       if(trial)assert.equal(initial.gun,0)
       if(touch)assert.ok(!state.players[0].loadout.includes(12))
-      const blessing=()=>press('[data-camp="blessing"]')
+      const blessing=()=>visit('blessing')
       await blessing()
       await page.waitForSelector('#draftPage')
       if(trial){
@@ -125,7 +126,7 @@ if(process.argv[2]==='fixture'){
         assert.equal(await selected(),branch)
         await shot(page,name+'-choice')
         await press('#close')
-        await press('[data-camp=smithy]')
+        await visit('smithy')
         await page.waitForSelector('.qm-workbench')
         await press('#close')
         await blessing()

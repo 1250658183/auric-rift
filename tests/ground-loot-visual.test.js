@@ -229,7 +229,7 @@ test('explicit inspect focuses the requested comparison, leaves selection empty 
     const focused=s.doc.activeElement,root=s.doc.panel.querySelector('.qm')
     refreshQuartermaster(s.menu);spoils(s.menu)
     assert.equal(s.doc.panel.querySelector('.qm'),root);assert.equal(s.doc.activeElement,focused)
-    assert.match(root.textContent,/传说机制 · 霜刃归途/)
+    assert.match(root.textContent,/传说属性 · 霜刃归途/)
     assert.ok(root.textContent.includes(affixes[8].info));assert.ok(root.textContent.includes(rarities[3].info))
   }finally{s.restore()}
 })
@@ -241,9 +241,9 @@ test('comparison values use shared gear helpers in slot context; click rechecks 
     const claim=findButton(s.doc.panel,'领取并替换')
     const preview={...s.p,loadout:[4,1,2],gear:[s.inventory.offers[0],...s.inventory.gear.slice(1)]}
     const content=s.doc.panel.textContent,fmt=n=>String(Math.round(n*100)/100)
-    assert.ok(content.includes(`原始单次命中 ${fmt(gearDamage(preview,0))}`))
+    assert.ok(content.includes(`单次基础伤害 ${fmt(gearDamage(preview,0))}`))
     assert.ok(content.includes(`弹匣上限 ${gearCap(preview,0)} 发`))
-    assert.ok(content.includes(`原始换弹 ${fmt(gearReload(preview,0))} 秒`))
+    assert.ok(content.includes(`基础换弹 ${fmt(gearReload(preview,0))} 秒`))
     assert.ok(content.includes(`副射 · ${guns[4].alt.name}（耗弹 ${gearAltAmmo(preview,0)} 发）`))
     assert.equal(claim.getAttribute('aria-disabled'),'false')
     s.p.x+=20;claim.onclick();assert.equal(s.sent.length,0);assert.match(s.doc.panel.textContent,/距离太远/)
@@ -318,7 +318,7 @@ test('paid risk stays forge-only and scope transitions reset review without unso
     const risk=offer(3,4);delete risk.ground;delete risk.expires;s.inventory.offers=[risk]
     inspectLoot(s.menu,3);selectReplacement(s.doc)
     findButton(s.doc.panel,'领取并替换').onclick()
-    assert.equal(s.sent.length,0);assert.match(s.doc.panel.textContent,/血契候选只能在锻造/)
+    assert.equal(s.sent.length,0);assert.match(s.doc.panel.textContent,/用生命换的枪只能在营地/)
     s.state.phase='forge';refreshQuartermaster(s.menu)
     assert.equal(s.menu.mode,'spoils');assert.equal(s.doc.panel.querySelector('select').value,'-1')
     inspectLoot(s.menu,3);selectReplacement(s.doc);findButton(s.doc.panel,'领取并替换').onclick()

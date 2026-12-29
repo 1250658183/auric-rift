@@ -24,30 +24,30 @@ export const buildTuning=Object.freeze({
 })
 const t=buildTuning,pct=n=>Math.round(n*100)
 export const extraBoons=[
-  {name:'吉兆',category:'幸运',kind:'boon',info:`直击的基础幸运概率为 ${pct(t.luckyBase)}%，每层再提高 ${pct(t.luckyPerRank)} 个百分点。`,max:3},
-  {name:'元素导体',category:'元素',kind:'boon',info:`每层提高 ${pct(t.elementPerRank)}% 元素伤害，并延长元素印记 ${t.markSecondsPerRank} 秒。`,max:3},
-  {name:'同调',category:'合击',kind:'boon',info:`目标已有队友施加的元素印记时，每层增伤 ${pct(t.teamworkPerRank)}%。`,max:3},
-  {name:'崩甲',category:'破防',kind:'boon',info:`每层使对护盾或护甲层的伤害提高 ${pct(t.sunderPerRank)}%。`,max:3},
-  {name:'碎镜过载',category:'双刃遗物',kind:'relic',info:`护盾上限降至原来的 ${pct(t.overdriveShield)}%，伤害提高 ${pct(t.overdriveDamage-1)}%。失盾后直击引发近身反电，冷却 2 秒。`,max:1},
-  {name:'震膛',category:'双刃遗物',kind:'relic',info:`换弹耗时增加 ${pct(t.shockReloadTime-1)}%；手动或空仓自动换弹未被打断并完成时释放冲击波。`,max:1},
-  {name:'轻骨',category:'双刃遗物',kind:'relic',info:`生命上限降至原来的 ${pct(t.lightframeLife)}%，F 职业技能冷却缩短 ${pct(1-t.lightframeSkill)}%。冲刺时击碎最近的飞弹。`,max:1},
-  {name:'贯天雷',category:'岚隼觉醒',kind:'awakening',info:'F 贯穿雷束：一阶最多命中 4 名敌人，不再直接填满弹匣；二阶最多 5 名，对 G 标定目标增伤 30%；三阶最多 6 名，命中后自身 G 冷却减少 3 秒并补充当前弹匣 30%。三阶保留二阶增伤。',max:3,hero:0},
-  {name:'联弧供弹',category:'岚隼觉醒',kind:'awakening',info:'F 一阶填满自己与近处可见队友的所有弹匣，并从每位受益者位置放出电弧，每个敌人至多中一次；二阶每位受益者额外回复 12 护盾；三阶再使每位受益者 G 冷却减少 3 秒。',max:3,hero:0},
-  {name:'守誓壁垒',category:'赤垒觉醒',kind:'awakening',info:'F 不再攻击，保护自己与近处可见队友：一阶每位受益者回复 26 生命、66 护盾并免伤 0.9 秒；二阶改为回复 36 生命、80 护盾并免伤 1.2 秒；三阶再使受益者 G 冷却减少 4 秒并补充当前弹匣 25%。',max:3,hero:1},
-  {name:'炉心挑战',category:'赤垒觉醒',kind:'awakening',info:'F 焰击前方扇形，按命中数为自己回盾：一阶半径 13 米、最多 5 名、伤害 166，吸引幸存者仇恨 3 秒；二阶半径 15 米、最多 6 名、伤害 186、仇恨 4 秒，期间射击幸存者可向 7 米内另两名受挑战者传火，每 0.56 秒一次；三阶保留二阶效果，命中后自身 G 冷却减少 4 秒。',max:3,hero:1},
-  {name:'断命',category:'夜翳觉醒',kind:'awakening',info:'F 斩击准星附近一名敌人，不再隐匿，击杀才刷新冲刺：一阶生命不高于 50% 时伤害 420，否则 250；二阶阈值提高至 60%，伤害改为 500 / 280；三阶保留二阶斩击，击杀后自身 G 立即就绪并补充当前弹匣 25%。',max:3,hero:2},
-  {name:'暗渡',category:'夜翳觉醒',kind:'awakening',info:'F 向后闪步，不再发射追踪刃，使自己与近处可见队友隐匿并刷新冲刺：一阶隐匿 2.8 秒；二阶隐匿 3.4 秒；三阶保留二阶隐匿，再为每位受益者补充当前弹匣 30% 并使 G 冷却减少 4 秒。',max:3,hero:2},
-  {name:'鹰眼契约',category:'双刃遗物',kind:'relic',info:`直接弱点伤害提高 ${pct(t.hawkeyeWeak-1)}%；生命上限降至原来的 ${pct(t.hawkeyeLife)}%。弱点直击击杀时刷新冲刺。`,max:1},
-  {name:'紧膛契约',category:'双刃遗物',kind:'relic',info:`主射与副射的直接伤害提高 ${pct(t.chamberDamage-1)}%；最终弹匣容量降至原来的 ${pct(t.chamberMag)}%（至少 1 发）。从空仓完整换弹时留下射击残影。`,max:1},
-  {name:'重铸契约',category:'双刃遗物',kind:'relic',info:`直接伤害提高 ${pct(t.heavyDamage-1)}%；主射与副射的射击周期增加 ${pct(t.heavyShot-1)}%。完成手中换弹时击碎近处至多 3 枚飞弹。`,max:1},
-  {name:'焚心契约',category:'双刃遗物',kind:'relic',info:`燃烧持续伤害提高 ${pct(t.pyreBurn-1)}%；护盾上限降至原来的 ${pct(t.pyreShield)}%。灼烧击杀向邻敌传火。`,max:1},
-  {name:'碎晶契约',category:'双刃遗物',kind:'relic',info:`碎晶反应的易伤持续 ${t.crystalSeconds} 秒；G 战术技冷却增加 ${pct(t.crystalTactic-1)}%。枪击碎晶时冰棱追猎另一敌人。`,max:1},
-  {name:'血饮契约',category:'双刃遗物',kind:'relic',info:`真实击杀回复 ${t.bloodHeal} 生命；护盾上限降至原来的 ${pct(t.bloodShield)}%。`,max:1},
-  {name:'破幕契约',category:'双刃遗物',kind:'relic',info:`对护盾或护甲层的破防倍率再乘 ${t.breakerLayer}；对完全裸露敌人的伤害降至原来的 ${pct(t.breakerBare)}%。枪击破层时汲取 10 护盾。`,max:1},
-  {name:'复膛契约',category:'双刃遗物',kind:'relic',info:`手动或后台换弹真实完成时回复 ${t.recoveryShield} 护盾，每个模拟步至多一次；换弹耗时增加 ${pct(t.recoveryLoad-1)}%。外部补满、切枪取消与技能取消不触发。`,max:1},
-  {name:'动量契约',category:'双刃遗物',kind:'relic',info:`合法 Shift 冲刺时补充当前弹匣 ${pct(t.momentumAmmo)}%，F 或脚本位移不触发；冲刺冷却增加 ${pct(t.momentumDash-1)}%。冲刺时从起点射出一枚追风箭。`,max:1},
-  {name:'节拍契约',category:'双刃遗物',kind:'relic',info:`G 战术技冷却缩短 ${pct(1-t.tempoTactic)}%；F 职业技能冷却增加 ${pct(t.tempoSkill-1)}%。`,max:1},
-  {name:'蓄能契约',category:'双刃遗物',kind:'relic',info:`真实直接伤害获得的终极充能提高 ${pct(t.capacitorCharge-1)}%；G 战术技冷却增加 ${pct(t.capacitorTactic-1)}%。`,max:1}
+  {name:'吉兆',category:'幸运',kind:'boon',info:`开枪命中有 ${pct(t.luckyBase)}% 的基础概率打出幸运一击，造成 1.55 倍伤害。每级增加 ${pct(t.luckyPerRank)} 个百分点。`,max:3},
+  {name:'元素导体',category:'元素',kind:'boon',info:`每级提高 ${pct(t.elementPerRank)}% 元素伤害。你留下的元素印记每级多持续 ${t.markSecondsPerRank} 秒。`,max:3},
+  {name:'同调',category:'合击',kind:'boon',info:`攻击带有队友元素印记的敌人，每级多造成 ${pct(t.teamworkPerRank)}% 伤害。`,max:3},
+  {name:'崩甲',category:'破防',kind:'boon',info:`每级提高 ${pct(t.sunderPerRank)}% 对敌方护盾和护甲的伤害。`,max:3},
+  {name:'碎镜过载',category:'双刃遗物',kind:'relic',info:`造成的伤害提高 ${pct(t.overdriveDamage-1)}%。护盾耗尽后，开枪命中可电击身边 6 米内最多 3 名敌人，冷却 2 秒。代价是护盾上限降至原来的 ${pct(t.overdriveShield)}%。`,max:1},
+  {name:'震膛',category:'双刃遗物',kind:'relic',info:`手持枪换弹完成时释放冲击波，最多击中 5 米内 4 名敌人。手动换弹、打空后自动换弹都生效。代价是换弹耗时增加 ${pct(t.shockReloadTime-1)}%。`,max:1},
+  {name:'轻骨',category:'双刃遗物',kind:'relic',info:`F 职业技能冷却缩短 ${pct(1-t.lightframeSkill)}%。冲刺时击碎 5 米内最近的飞弹。代价是生命上限降至原来的 ${pct(t.lightframeLife)}%。`,max:1},
+  {name:'贯天雷',category:'岚隼觉醒',kind:'awakening',info:'按 F 沿准星发射 36 米穿透雷束，不再补满弹匣。一阶最多击中 4 名敌人。二阶最多 5 名，对 G 标定目标增伤 30%。三阶最多 6 名，保留标定增伤。命中后自身 G 冷却减少 3 秒，当前枪补弹 30%。',max:3,hero:0},
+  {name:'联弧供弹',category:'岚隼觉醒',kind:'awakening',info:'按 F 支援自己和 14 米内看得见的队友。一阶补满所有弹匣，每人放电击中最多 2 名敌人。同一个敌人只受击一次。二阶每位受益者额外回复 12 护盾。三阶再让每位受益者 G 冷却减少 3 秒。',max:3,hero:0},
+  {name:'守誓壁垒',category:'赤垒觉醒',kind:'awakening',info:'按 F 保护自己和 11 米内看得见的队友，不再攻击。一阶每人回复 26 生命、66 护盾，免伤 0.9 秒。二阶改为回复 36 生命、80 护盾，免伤 1.2 秒。三阶保留二阶效果，每人 G 冷却减少 4 秒，当前枪补弹 25%。',max:3,hero:1},
+  {name:'炉心挑战',category:'赤垒觉醒',kind:'awakening',info:'按 F 攻击前方扇形区域。每命中一人回 18 护盾，存活敌人会优先攻击你。一阶半径 13 米、最多 5 名、伤害 166、仇恨 3 秒。二阶半径 15 米、最多 6 名、伤害 186、仇恨 4 秒。期间开枪命中可烧到 7 米内另两名被挑衅的敌人，每 0.56 秒一次。三阶保留二阶效果，命中后自身 G 冷却减少 4 秒。',max:3,hero:1},
+  {name:'断命',category:'夜翳觉醒',kind:'awakening',info:'按 F 斩击准星附近 17 米内的一名敌人。不再隐匿，击杀才可立即冲刺。一阶对生命不超过 50% 的敌人造成 420 伤害，否则为 250。二阶改为 60%，对应伤害为 500 / 280。三阶保留二阶伤害，击杀后自身 G 立即就绪，当前枪补弹 25%。',max:3,hero:2},
+  {name:'暗渡',category:'夜翳觉醒',kind:'awakening',info:'按 F 后撤，不再发射追踪刃。自己和 12 米内看得见的队友进入隐匿，冲刺立即可用。一阶隐匿 2.8 秒。二阶隐匿 3.4 秒。三阶保留二阶时长，每位受益者的当前枪补弹 30%，G 冷却减少 4 秒。',max:3,hero:2},
+  {name:'鹰眼契约',category:'双刃遗物',kind:'relic',info:`开枪打中弱点时伤害提高 ${pct(t.hawkeyeWeak-1)}%。射中弱点击杀后，冲刺立即可用。代价是生命上限降至原来的 ${pct(t.hawkeyeLife)}%。`,max:1},
+  {name:'紧膛契约',category:'双刃遗物',kind:'relic',info:`主射和副射直接命中时，伤害提高 ${pct(t.chamberDamage-1)}%。打空弹匣再换完弹，留下自动射击的残影。代价是弹匣容量降至原来的 ${pct(t.chamberMag)}%，最少保留 1 发。`,max:1},
+  {name:'重铸契约',category:'双刃遗物',kind:'relic',info:`主射和副射直接命中时，伤害提高 ${pct(t.heavyDamage-1)}%。手持枪换弹完成时，击碎 5 米内最多 3 枚飞弹。代价是主射和副射间隔增加 ${pct(t.heavyShot-1)}%。`,max:1},
+  {name:'焚心契约',category:'双刃遗物',kind:'relic',info:`燃烧造成的持续伤害提高 ${pct(t.pyreBurn-1)}%。烧死敌人时，火焰会传给 7 米内另一名敌人。代价是护盾上限降至原来的 ${pct(t.pyreShield)}%。`,max:1},
+  {name:'碎晶契约',category:'双刃遗物',kind:'relic',info:`雷和冰触发碎晶后，敌人受到的伤害提高 12%，持续 ${t.crystalSeconds} 秒。开枪触发碎晶还会射出冰棱，追击另一名敌人。代价是 G 战术技冷却增加 ${pct(t.crystalTactic-1)}%。`,max:1},
+  {name:'血饮契约',category:'双刃遗物',kind:'relic',info:`每击杀一名敌人，回复 ${t.bloodHeal} 点生命。代价是护盾上限降至原来的 ${pct(t.bloodShield)}%。`,max:1},
+  {name:'破幕契约',category:'双刃遗物',kind:'relic',info:`攻击敌方护盾或护甲时，伤害再乘 ${t.breakerLayer}。开枪打破护盾或护甲，自己回 10 点护盾。代价是攻击无护盾且无护甲的敌人时，伤害降至原来的 ${pct(t.breakerBare)}%。`,max:1},
+  {name:'复膛契约',category:'双刃遗物',kind:'relic',info:`手持枪或收起的枪完成换弹时，回复 ${t.recoveryShield} 点护盾。多把枪同时换完只回一次。直接补弹或中断换弹不生效。代价是换弹耗时增加 ${pct(t.recoveryLoad-1)}%。`,max:1},
+  {name:'动量契约',category:'双刃遗物',kind:'relic',info:`按 Shift 冲刺，给当前枪补弹 ${pct(t.momentumAmmo)}%，从起点射出一枚追风箭。技能位移不触发。代价是冲刺冷却增加 ${pct(t.momentumDash-1)}%。`,max:1},
+  {name:'节拍契约',category:'双刃遗物',kind:'relic',info:`G 战术技冷却缩短 ${pct(1-t.tempoTactic)}%。代价是 F 职业技能冷却增加 ${pct(t.tempoSkill-1)}%。`,max:1},
+  {name:'蓄能契约',category:'双刃遗物',kind:'relic',info:`开枪直接命中时，伤害带来的终极技能充能提高 ${pct(t.capacitorCharge-1)}%。代价是 G 战术技冷却增加 ${pct(t.capacitorTactic-1)}%。`,max:1}
 ]
 
 export const tiers=[{name:'普通',info:'标准远征'},{name:'炽日',info:'敌人更强，共享复起减少'},{name:'蚀刻',info:'战局随机异兆，开局获异兆对应祝福'}]
@@ -86,10 +86,10 @@ export function draftable(p,i){
 // A second rank improves the card but never counts as a second set piece.
 export const draftCost=5,skipCoins=6
 export const constellations=Object.freeze({
-  storm:{name:'雷织',pieces:[0,9,12,13,14,16,19,20,35],two:'元素反应连锁电击两敌',four:'回雷再击主目标，并连锁四敌'},
-  prism:{name:'猎镜',pieces:[4,8,10,15,23,25,27,29,31],two:'弱点射出两枚霜棱',four:'霜棱反折回击主目标'},
-  hearth:{name:'炉心',pieces:[1,5,11,17,21,22,28,30,32],two:'直击击杀为附近全队回盾',four:'直击击杀再引燃四名邻敌'},
-  mirage:{name:'风影',pieces:[2,3,6,7,18,24,26,33,34],two:'冲刺留影，原地自动射击',four:'残影再连射两次'}
+  storm:{name:'雷织',pieces:[0,9,12,13,14,16,19,20,35],two:'触发元素反应，电击最多 2 名邻敌',four:'电击最多 4 名邻敌，再击中原目标'},
+  prism:{name:'猎镜',pieces:[4,8,10,15,23,25,27,29,31],two:'射中弱点，霜棱追击最多 2 人',four:'霜棱折返，再击中原目标'},
+  hearth:{name:'炉心',pieces:[1,5,11,17,21,22,28,30,32],two:'开枪击杀，附近每人回 12 护盾',four:'开枪击杀，额外引燃最多 4 名邻敌'},
+  mirage:{name:'风影',pieces:[2,3,6,7,18,24,26,33,34],two:'冲刺时残影从起点开火 1 次',four:'冲刺残影改为连射 3 次'}
 })
 const byPiece=new Map(Object.values(constellations).flatMap(set=>set.pieces.map(i=>[i,set])))
 export const buildTag=i=>byPiece.get(i)?.name??''

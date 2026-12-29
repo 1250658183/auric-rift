@@ -10,7 +10,7 @@ import {join} from 'node:path'
 import {chromium} from 'playwright-core'
 import {buildSite} from '../build.mjs'
 import {Run} from '../server/run.js'
-import {watchCamp} from './camp-transition.js'
+import {standAtChest,watchCamp} from './camp-transition.js'
 import {grantCoins} from '../server/loot.js'
 import {branches} from '../shared/forks.js'
 
@@ -31,6 +31,7 @@ if(process.argv[2]==='fixture'){
     this.group=boss?4:2;this.site=boss?4:1
     grantCoins(this.players[0],150)
     this.forge(boss)
+    standAtChest(this)
   }
   Object.assign(process.env,{PORT:'0',HOST:'127.0.0.1',PREFIX:'/rift/',NODE_ENV:'test'})
   await import('../server/main.js')
@@ -45,12 +46,11 @@ if(process.argv[2]==='fixture'){
     page.on('pageerror',err=>errors.push(err.message))
     await page.addInitScript(()=>localStorage.setItem('auric-profile-1',JSON.stringify({hero:0,loadout:[0,12,2],mute:true,quality:'low'})))
     let s
-    const {choices,depart}=watchCamp(page,touch,m=>{
+    const {choices,arrived,visit,depart}=watchCamp(page,touch,m=>{
       if(m.type==='state')s=m
     })
     const me=()=>s.players[0]
     const press=selector=>touch?page.tap(selector):page.click(selector)
-    const visit=kind=>press('#campNav [data-camp="'+kind+'"]')
     const option=id=>'[data-fork="'+id+'"]'
     const gunButton=id=>'[data-fork-gun="'+id+'"]'
     const shot=async id=>{
@@ -70,7 +70,7 @@ if(process.argv[2]==='fixture'){
       assert.deepEqual(errors,[])
     }
     const next=async(index,boss)=>{
-      await page.waitForSelector('#campNav:not([hidden])')
+      await arrived()
       assert.equal(s.phase,'forge')
       assert.equal(s.act,index)
       assert.equal(s.cleared,boss)

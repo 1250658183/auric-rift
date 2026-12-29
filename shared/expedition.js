@@ -15,14 +15,14 @@ export function cacheEligible(subject,latch){
 }
 
 export const expeditionMarkers={
-  'wind-vane':{kind:'wind',label:'逆羽风标',hint:'读这面旗，再沿逐风栈桥往山脊找回声风标。',flowZ:1},
-  'wind-echo':{kind:'wind',label:'回声风标',hint:'记录第二个风向，拼全栈桥风记。',flowZ:-1},
-  'mist-gauge':{kind:'mist',label:'折潮读数台',hint:'雾开时同步；雾幕遮读数，不挡子弹。',radius:8},
-  'mist-echo':{kind:'mist',label:'回光读数台',hint:'沿落英溪往下游，赶在雾回来前读数。',radius:8},
-  'forge-vent':{kind:'pulse',label:'炉心回压阀',hint:'启动后 2.4 秒内退到 5.8 米外或躲到石柱后；反冲只追接线者。',radius:expeditionTuning.blast},
-  'star-latch':{kind:'cache',label:'星砂引信',hint:'长明之巅交战时接通后亲手击败附近敌人，清场后改追星火残影。'},
-  'star-echo':{kind:'cache',label:'星火残影',hint:'接通引信的人须靠近收回星火，再去开封匣。'},
-  'star-cache':{kind:'cache',label:'星砂封匣',hint:'限时走到匣前开启。'}
+  'wind-vane':{kind:'wind',label:'逆羽风标',hint:'先读这面旗，再沿逐风栈桥去山脊找回声风标。',flowZ:1},
+  'wind-echo':{kind:'wind',label:'回声风标',hint:'读第二面旗，领取奖励。',flowZ:-1},
+  'mist-gauge':{kind:'mist',label:'折潮读数台',hint:'雾散后，同一人依次读取两台。雾挡不住子弹。',radius:8},
+  'mist-echo':{kind:'mist',label:'回光读数台',hint:'沿落英溪去下游，起雾前读第二台领奖。',radius:8},
+  'forge-vent':{kind:'pulse',label:'炉心回压阀',hint:'开阀者须在 2.4 秒内退到 5.8 米外或躲到柱后。',radius:expeditionTuning.blast},
+  'star-latch':{kind:'cache',label:'星砂引信',hint:'接通后留在圈内，亲手击杀圈内敌人。清场后改追星火残影。'},
+  'star-echo':{kind:'cache',label:'星火残影',hint:'接通引信的人收回残影后，去开星砂封匣。'},
+  'star-cache':{kind:'cache',label:'星砂封匣',hint:'接通引信的人须在倒计时结束前开匣。'}
 }
 
 export const expeditionColors={wind:0xf5d07f,mist:0x8bf5d6,pulse:0xff9459,cache:0xb7a5ff}
@@ -70,13 +70,25 @@ export const expeditionRegions=[
 ]
 
 // Only the final, explicitly activated marker delivers the named gift.
-export function expeditionPrompt(id,p){
+const shortGift={
+  'wind-echo':'冲刺冷却缩短，冲刺时补弹',
+  'mist-echo':'护盾上限提高，击杀回盾',
+  'star-cache':'攻击队友用元素标记的敌人时增伤'
+}
+export function expeditionPrompt(id,p,compact=false){
   const region=expeditionRegions.find(r=>r.markers.at(-1)===id)
-  if(!region)return expeditionMarkers[id]?.label
+  if(!region){
+    const label=expeditionMarkers[id]?.label
+    if(id==='wind-vane')return '读取'+label+' · 再找回声风标'
+    if(id==='mist-gauge')return '读取'+label+' · 起雾前亲自读完两台'
+    if(id==='star-latch')return '接通'+label
+    if(id==='star-echo')return '收回'+label
+    return label
+  }
   const {boon,label}=region.reward
-  if(boon===undefined)return expeditionMarkers[id].label+' · '+label
-  if(!draftable(p,boon))return label+'已满阶 · 换取 5 铸币'
-  return '领取'+label+' · '+boons[boon].info
+  if(boon===undefined)return '打开'+expeditionMarkers[id].label+'，躲开冲击得'+label
+  if(!draftable(p,boon))return label+'已满级 · 改领 5 铸币'
+  return '领取'+label+' · '+(compact&&shortGift[id]||boons[boon].info)
 }
 function entry(region,suffix,[title,text]){
   const id=`${region.key}:${suffix}`
@@ -114,9 +126,9 @@ export function nearbyExpedition(map,markers=[],p){
 }
 
 const allyCacheLines={
-  armed:'队友接通了引信。留一名附近的敌人给接线人击败。',
-  relay:'队友正在追星火残影，只有接线人能收回它。',
-  primed:'队友拿到了星火，封匣要由接线人开启。'
+  armed:'队友接通了引信。留一个圈内敌人让这名队友击杀。',
+  relay:'只有接通引信的队友能收回星火残影。',
+  primed:'队友拿到了星火，只有这名队友能开匣。'
 }
 
 function voice(s,id,fallback){
@@ -162,7 +174,7 @@ export function storyLine(e,s,p){
   }
   if(e.type==='revive'&&(!p||e.id===p.id||e.by===p.id))
     return bark(`${e.id}:${e.by??0}`,e.by?'站稳，我来照看这侧。':'归队了。趁护盾起来，先找掩体。',voice(s,e.by||e.id,r.speaker))
-  if(e.type==='hit'&&e.teamBreak)return bark(`${e.mob}:${e.by}`,'合击破势，趁现在打弱点。',voice(s,e.by,r.speaker))
+  if(e.type==='hit'&&e.teamBreak)return bark(`${e.mob}:${e.by}`,'合力击晕了首领，快打弱点。',voice(s,e.by,r.speaker))
   if((e.type==='shatter'||e.type==='assist')&&e.by&&e.to!==e.by&&(!p||e.by===p.id||e.to===p.id))
     return bark(`${e.id??e.to}:${e.by}`,e.type==='shatter'?'你的镜心碎了。往没有红线的一侧退。':'这边有我，向掩体靠。',voice(s,e.by,r.speaker))
 }

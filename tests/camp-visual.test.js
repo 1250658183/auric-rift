@@ -70,6 +70,24 @@ test('lantern descends, merchant turns, and the smith emits one impact cue per s
   camp.dispose()
 })
 
+test('the two stalls materialize once at their feet, then reset for the next clearing',()=>{
+  const scene=new T.Scene(),camp=new Camp(scene)
+  camp.update(sites,1)
+  const stalls=scene.children.slice(1)
+  for(const [t,scale] of [[1,.01],[1.24,.505],[1.5,1],[3,1]]){
+    camp.update(sites,t)
+    for(const [i,root] of stalls.entries()){
+      assert.ok(root.scale.toArray().every(n=>Math.abs(n-scale)<1e-5))
+      assert.equal(root.position.y,sites[i+1].y)
+    }
+    assert.equal(scene.children[0].scale.y,1)
+  }
+  camp.update(null,4)
+  camp.update(sites,5)
+  assert.ok(stalls.every(o=>o.scale.y<.02))
+  camp.dispose()
+})
+
 test('walking through a hologram cannot blind the player or replay the arrival',()=>{
   const scene=new T.Scene(),camp=new Camp(scene)
   camp.update(sites,1)

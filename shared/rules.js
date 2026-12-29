@@ -5,7 +5,7 @@ import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,is
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=33
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=34
 // Keep the original six saved bits. Every element has two inscriptions.
 // The starter weapons retain their original effects.
 export const runes=[
@@ -41,18 +41,18 @@ export const beasts={
   titan:{name:'赫曜 · 蚀日神像',hp:10500,speed:3.05,r:1.37,h:5.36}
 }
 export const boons=[
-  {name:'雷池',category:'电弧',info:'每 5 次命中，闪电弹射至 3 名敌人。',max:2},
-  {name:'炽心',category:'燃爆',info:'击杀引爆目标，对周围 5 米造成伤害。',max:2},
-  {name:'烈风',category:'速射',info:'射速提升 20%，换弹快 25%。',max:3},
-  {name:'飞羽',category:'迅捷',info:'冲刺冷却缩短 30%，冲刺时补充 30% 弹药。',max:2},
-  {name:'星火',category:'弱点',info:'弱点伤害提高 50%，命中弱点回复 3 护盾。',max:2},
-  {name:'护心镜',category:'屏障',info:'护盾上限增加 42，立即回满，击杀回复 6 点。',max:3},
-  {name:'日冕',category:'武技',info:'技能冷却缩短 28%，释放时获得 2 秒无敌。',max:2},
-  {name:'逆流',category:'供弹',info:'弹匣增容 40%，连续击杀补满弹匣。',max:2},
-  {name:'拔刃',category:'强袭',info:'切枪后首发伤害翻倍，额外引发冲击波。',max:1},
-  {name:'共振',category:'合击',info:'对同伴或其他武器近期命中的目标额外造成 50% 伤害。',max:2},
-  {name:'破甲',category:'重击',info:'强化对精英和首领的伤害，额外提高 45%。',max:2},
-  {name:'丰饶',category:'再生',info:'生命上限增加 45，每次击杀额外回复 5 生命。',max:2},
+  {name:'雷池',category:'电弧',info:'每命中 5 次，闪电最多再击中 3 名敌人。每级对每个目标造成 65 点基础伤害。',max:2},
+  {name:'炽心',category:'燃爆',info:'击杀敌人后引爆，伤及周围 5 米内的敌人。每级造成 66 点基础伤害，爆炸击杀不会再次引爆。',max:2},
+  {name:'烈风',category:'速射',info:'每级提高 20% 射速和 25% 换弹速度。',max:3},
+  {name:'飞羽',category:'迅捷',info:'每升一级，冲刺冷却比上一级缩短 30%。每次冲刺给当前枪补充 30% 弹匣容量的子弹。',max:2},
+  {name:'星火',category:'弱点',info:'每级提高 50% 弱点伤害。每次打中弱点，每级回复 3 点护盾。',max:2},
+  {name:'护心镜',category:'屏障',info:'每级增加 42 点基础护盾上限，每次击杀多回 6 点护盾。领取时立即回满护盾，队友转赠时除外。',max:3},
+  {name:'日冕',category:'武技',info:'每升一级，F 职业技能的冷却比上一级缩短 28%。施放 F 时无敌 2 秒。',max:2},
+  {name:'逆流',category:'供弹',info:'每级增加 40% 弹匣容量。击杀后 2.5 秒内再击杀，立刻补满当前弹匣。',max:2},
+  {name:'拔刃',category:'强袭',info:'切枪后第一发伤害翻倍。命中时释放冲击波，对目标周围 4 米内的其他敌人造成 71 点基础伤害。',max:1},
+  {name:'共振',category:'合击',info:'队友或你的另一种枪命中敌人后，1.8 秒内再开枪命中同一敌人，每级多造成 50% 伤害。',max:2},
+  {name:'破甲',category:'重击',info:'攻击精英或首领时，每级多造成 45% 伤害。打中身体也生效。',max:2},
+  {name:'丰饶',category:'再生',info:'每级增加 45 点基础生命上限，每次击杀多回 5 点生命。领取时立即回满生命，队友转赠时除外。',max:2},
   ...extraBoons
 ].map(b=>({kind:'boon',...b}))
 export const moves={

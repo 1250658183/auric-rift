@@ -8,21 +8,21 @@ export const lootTuning=Object.freeze({
 const t=lootTuning,pct=n=>Math.round(n*100)
 const rarityDamage=[0,.15,.30,.45]
 export const rarities=Object.freeze(['普通','精良','稀有','传说'].map((name,i)=>Object.freeze({
-  name,damage:rarityDamage[i],info:i?`增加 ${pct(rarityDamage[i])}% 武器基础伤害，与淬炼等级线性相加。`:'不增加基础伤害。'
+  name,damage:rarityDamage[i],info:i?`武器基础伤害 +${pct(rarityDamage[i])}%，可叠加升级加成。`:'基础伤害无加成。'
 })))
 export const affixes=Object.freeze([
-  {name:'无词缀',info:'无额外效果。'},
-  {name:'锐锋',info:'武器伤害额外提高 8%。',damage:1.08},
-  {name:'扩膛',info:'增加原始弹匣容量的 20%（向上取整）。',mag:.20},
-  {name:'轻机',info:'换弹耗时降低 18%。',reload:.82},
-  {name:'日耀弹仓',info:'增加原始弹匣容量的 30%（向上取整）；副射耗弹减少 1 发（至少 1 发）。',mag:.30,altSave:1},
-  {name:'裂隙疾铸',info:'武器伤害额外提高 10%；换弹耗时降低 25%。',damage:1.10,reload:.75},
-  {name:'逐雷连锁',info:'一次射击从首个命中点连至最多两名可见邻敌；追加伤害合计不超过本次基础伤害的 30%。'},
-  {name:'裂核分爆',info:'一次射击从首个命中点波及三米内最多两名可见邻敌；追加伤害合计不超过本次基础伤害的 30%。'},
-  {name:'霜刃归途',info:'回霜的返程伤害从 80% 提至 100%，每程对同一敌人最多命中一次。'},
-  {name:'破幕穿透',info:'武器命中护盾时，将至多 20% 的护盾伤害转入生命；不复制伤害，不穿过实体掩体。'},
-  {name:'空仓续航',info:'实际射击耗尽弹匣时补回 30% 弹药；三秒冷却。干扣扳机、切枪和主动换弹不会触发。'},
-  {name:'钩弧续束',info:'维持同一条钩弧电束时，四跳伤害依次为 100% / 108% / 116% / 124%；断线即重置。'}
+  {name:'无额外属性',info:'这把枪暂时没有额外加成。'},
+  {name:'锐锋',info:'武器伤害 +8%。',damage:1.08},
+  {name:'扩膛',info:'基础弹匣容量 +20%，不足 1 发按 1 发算。',mag:.20},
+  {name:'轻机',info:'换弹时间 −18%。',reload:.82},
+  {name:'日耀弹仓',info:'基础弹匣容量 +30%，向上取整。副射少用 1 发，至少用 1 发。',mag:.30,altSave:1},
+  {name:'裂隙疾铸',info:'武器伤害 +10%，换弹时间 −25%。',damage:1.10,reload:.75},
+  {name:'逐雷连锁',info:'每枪首次命中后，电弧最多连击附近 2 个敌人，总计追加至多 30% 基础伤害。'},
+  {name:'裂核分爆',info:'每枪首次命中后，爆炸波及 3 米内最多 2 个敌人，总计追加至多 30% 基础伤害。'},
+  {name:'霜刃归途',info:'回霜飞回时伤害从 80% 提至 100%。飞出和飞回各能命中同一敌人 1 次。'},
+  {name:'破幕穿透',info:'击中护盾时，最多将 20% 的护盾伤害改为直接扣生命。'},
+  {name:'空仓续航',info:'打完最后一发，自动补回 30% 弹药。每 3 秒最多触发 1 次。'},
+  {name:'钩弧续束',info:'持续命中时，电束的 4 次伤害依次为 100%、108%、116%、124%。中断后重算。'}
 ].map(Object.freeze))
 export const affixPools=Object.freeze([[0],[1,2,3],[1,2,3,4,5],[6,7,8,9,10,11]].map(Object.freeze))
 const legendaryPools=Object.freeze([
@@ -35,11 +35,11 @@ export function affixPool(gun,rarity){
 }
 
 export const smithActions=Object.freeze({
-  upgrade:{name:'淬炼 · 熟练烙印',info:`等级提高 1；每级增加 ${pct(t.levelDamage)}% 武器基础伤害。本局再装备同款武器时保留淬炼达到的等级下限。`},
-  recast:{name:'重铸词缀',info:'付费查看同品质新词缀，保留原词缀也会消耗铸币。'},
-  risk:{name:'血契换铸',info:`每区域一次，消耗 ${t.riskHP} 点生命（不扣护盾），至少保留 ${t.minRiskHP} 点生命。获得一张当前淬炼上限的装备候选：首区稀有，之后传说。候选不会跨区。`},
-  element:{name:'异相共鸣',info:`连接两槽不同元素的稀有或传说装备。命中时借用搭档元素印记触发反应，同一目标与武器对每 1.2 秒一次；命中搭档印记额外增伤 ${pct(t.elementDamage)}%。`},
-  reload:{name:'供弹共鸣',info:'连接两把稀有或传说武器。任一把缺弹时切到其他枪，就按原换弹时间后台装填。两把可同时装填，提前切回继续剩余进度。第三把枪不享受此效果。'}
+  upgrade:{name:'升级武器',info:`每升 1 级，增加 ${pct(t.levelDamage)}% 基础伤害。本局再拿到同款枪时，至少保留升级后的等级。`},
+  recast:{name:'刷新属性',info:'随机抽 1 条新属性，保留原属性也不退款。'},
+  risk:{name:'换随机枪',info:`每区限 1 次。花铸币和 ${t.riskHP} 点生命换一把枪，至少保留 ${t.minRiskHP} 点生命。在本区营地打开背包领取。`},
+  element:{name:'开火增伤',info:`两把不同元素的稀有或传说枪配对。直接命中可触发元素反应，每个敌人每 1.2 秒可借一次印记。命中搭档印记，伤害 +${pct(t.elementDamage)}%。`},
+  reload:{name:'切枪补弹',info:'两把稀有或传说枪配对。收起缺弹的配对枪就会自动装弹，提前切回保留进度。'}
 })
 
 const int=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi

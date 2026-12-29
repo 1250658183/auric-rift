@@ -341,6 +341,9 @@ export class Camp{
       if(part.since===null||time<part.since)part.since=time
       root.position.set(x,y,z)
       root.rotation.y=yaw
+      // The lantern already descends. Bring the two full-sized projections
+      // in from their footings alongside it, even if the player faces them.
+      if(kind!=='blessing')root.scale.setScalar(.01+.99*T.MathUtils.smoothstep(time-part.since,0,.48))
       part.active=true
       // Projections have no collision. Walking through one must not put the
       // camera inside a mask or canopy. Keep animation phase across the pass.

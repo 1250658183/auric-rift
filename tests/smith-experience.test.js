@@ -20,6 +20,8 @@ class Element{
   setAttribute(key,value){this.attrs[key]=String(value)}
   getAttribute(key){return this.attrs[key]??null}
   addEventListener(){}
+  focus(){}
+  scrollIntoView(){}
   find(predicate){
     if(predicate(this))return this
     for(const n of this.children){const hit=n.find(predicate);if(hit)return hit}
@@ -71,7 +73,7 @@ test('selected slot quotes actual raw damage and estimated DPS on every weapon, 
       assert.ok(values.includes(format(gearDamage(p,2))+' → '+format(gearDamage(next,2))))
       assert.ok(values.includes(Math.round(loadoutSheet(p,2).dps)+' → '+Math.round(loadoutSheet(next,2).dps)))
       assert.equal(action('upgrade'),upgrade)
-      assert.match(upgrade.textContent,/淬炼至 \+1/)
+      assert.match(upgrade.textContent,/升级至 \+1/)
       assert.equal(p.gear[2].level,0)
     }
   }
@@ -90,9 +92,9 @@ test('after the blessing, upgrades wait for matching private kits, then the same
   assert.ok(smith(room,p,sent.shift().action,1))
   refresh();upgrade.onclick()
   assert.equal(sent.length,0)
-  assert.doesNotMatch(query('qm-status').textContent,/已淬炼/)
+  assert.doesNotMatch(query('qm-status').textContent,/已升级/)
   sync()
-  assert.match(query('qm-status').textContent,/熔脉 已淬炼至 \+1/)
+  assert.match(query('qm-status').textContent,/熔脉 已升级至 \+1/)
   assert.equal(upgrade,action('upgrade'))
   assert.match(query('qm-level').textContent,/\+1 → \+2/)
   assert.match(query('qm-balance').textContent,/20 → 0/)
@@ -198,7 +200,7 @@ test('only one shortfall, no deduction during recast, disconnection or a stale q
   action('recast').onclick();apply('recast')
   action('element').onclick()
   assert.equal(sent.length,0)
-  query('qm-recast').children[0].onclick();apply('keep')
+  action('keep').onclick();apply('keep')
   menu.g.online=false;refresh();action('reload').onclick()
   menu.g.online=true;refresh()
   menu.g.inventory.kit++;action('element').onclick()
@@ -239,8 +241,12 @@ test('after choosing a blessing paid recast still requires an explicit decision 
     action('recast').onclick();apply('recast')
     const quote=query('qm-recast')
     assert.equal(quote.hidden,false)
+    assert.match(quote.textContent,/已付 16 铸币 · 选择不再扣费/)
+    assert.match(action('keep').textContent,/保留原属性/)
+    assert.match(action('accept').textContent,/使用新属性/)
+    assert.match(query('qm-roll-diff').textContent,/基础伤害 [0-9.]+ → [0-9.]+/)
     action('upgrade').onclick();assert.equal(sent.length,0)
-    quote.children[i].onclick();apply(decision)
+    action(decision).onclick();apply(decision)
     assert.equal(p.coins,coins-fee);assert.equal(quote.hidden,true)
     assert.equal(p.gear[0].affix===1,!i)
   }
@@ -251,9 +257,11 @@ test('after choosing a blessing paid recast still requires an explicit decision 
 })
 
 test('blood pact needs two deliberate presses, rechecks HP and locks for the area',t=>{
-  const {p,menu,action,sent,apply,sync}=forge(t)
+  const {p,menu,action,sent,apply,sync,query}=forge(t)
   p.hp=81;sync();smithy(menu)
   const risk=action('risk')
+  assert.match(query('qm-risk').textContent,/35 生命（81 → 46）和 18 铸币/)
+  assert.equal(query('qm-collect').hidden,true)
   risk.onclick();assert.equal(sent.length,0);assert.match(risk.textContent,/确认/)
   p.hp=55;sync();risk.onclick();assert.equal(sent.length,0)
   p.hp=81;sync();action('risk').onclick()
@@ -261,6 +269,10 @@ test('blood pact needs two deliberate presses, rechecks HP and locks for the are
   apply('risk')
   assert.equal(p.hp,46);assert.equal(risk.getAttribute('aria-disabled'),'true')
   risk.onclick();assert.equal(sent.length,0)
+  assert.equal(query('qm-collect').hidden,false)
+  query('qm-collect').onclick()
+  assert.equal(menu.mode,'spoils')
+  assert.equal(sent.length,0)
 })
 
 
@@ -284,6 +296,6 @@ test('a different kit revision cannot produce an upgrade receipt',t=>{
   action('upgrade').onclick()
   p.gear[1].level++;p.kit++
   sync()
-  assert.doesNotMatch(query('qm-status').textContent,/已淬炼/)
+  assert.doesNotMatch(query('qm-status').textContent,/已升级/)
   assert.match(query('qm-level').textContent,/\+0 → \+1/)
 })

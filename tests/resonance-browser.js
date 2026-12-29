@@ -1,5 +1,6 @@
 // Two real Chromium clients on an ephemeral loopback port. Use an existing
-// build. OUT optionally captures each step, including the live reload cue.
+// build. RECAST=1 adds two paid attribute rolls before linking each pair.
+// OUT optionally captures each step, including the live reload cue.
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {mkdir} from 'node:fs/promises'
@@ -9,7 +10,9 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
 import {grantCoins} from '../server/loot.js'
-import {lootTuning,smithPrice} from '../shared/loot.js'
+import {affixes,affixPool,gearAltAmmo,gearCap,gearDamage,lootTuning,smithPrice} from '../shared/loot.js'
+import {EYE,free,line,loadTime,point} from '../shared/rules.js'
+import {deck} from '../shared/terrain.js'
 import {guns} from '../shared/weapons.js'
 
 const host='127.0.0.1'
@@ -25,6 +28,13 @@ if(process.argv[2]==='fixture'){
         grantCoins(p,80)
       }
       this.forge(false)
+      // This suite starts at the real camp. Walking into range has its own test.
+      for(const p of this.players){
+        const chest=p.stations.find(s=>s.kind==='blessing')
+        const x=chest.x+(p.slot?-1.25:1.25),z=chest.z+1.5,y=deck(this.map,x,z,chest.y)
+        assert.ok(free(x,z,.44,this.map,y)&&line({x,y:y+EYE,z},point(chest,1),this.map))
+        Object.assign(p,{x,y,z})
+      }
       return
     }
     const camp=this.phase==='forge'
@@ -33,7 +43,8 @@ if(process.argv[2]==='fixture'){
       // A stationary guard at the guest's ordinary crosshair. The touch
       // trigger, shot, reaction, hit event and feedback are all unmodified.
       const p=this.players[1]
-      const target=this.spawn('guard',false,{x:p.x+6*Math.sin(p.yaw),z:p.z-6*Math.cos(p.yaw)})
+      const target=this.spawn('guard',false,{x:p.x+2.4*Math.sin(p.yaw),z:p.z-2.4*Math.cos(p.yaw)})
+      assert.ok(free(target.x,target.z,.53,this.map,target.y)&&line(point(p,EYE),point(target,EYE),this.map))
       Object.assign(target,{phase:'stun',duration:15})
     }
   }
@@ -41,7 +52,7 @@ if(process.argv[2]==='fixture'){
   await import('../server/main.js')
 }else{
   const server=spawn(process.execPath,[fileURLToPath(import.meta.url),'fixture'],{stdio:['ignore','pipe','inherit']})
-  const team=[],errors=[],out=process.env.OUT
+  const team=[],errors=[],out=process.env.OUT,recast=process.env.RECAST==='1'
   let browser
   async function shot(q,tag){
     if(out)await q.page.screenshot({path:join(out,q.name+'-'+tag+'.png'),animations:'disabled'})
@@ -57,7 +68,7 @@ if(process.argv[2]==='fixture'){
     const page=await browser.newPage({hasTouch:touch,isMobile:touch,
       viewport:touch?{width:844,height:390}:{width:1280,height:800}})
     page.setDefaultTimeout(18000)
-    const q={page,touch,name:touch?'touch':'desktop',orders:[],hits:[],timers:[[],[],[]],
+    const q={page,touch,name:touch?'touch':'desktop',orders:[],market:[],resumes:0,hits:[],timers:[[],[],[]],
       get me(){return q.state?.players.find(p=>p.id===q.id)},
       press:selector=>touch?page.tap(selector):page.click(selector),
       station:(key,id)=>touch?page.tap('#campNav [data-camp='+id+']'):page.keyboard.press(key)}
@@ -83,10 +94,85 @@ if(process.argv[2]==='fixture'){
       ws.on('framesent',({payload})=>{
         const m=JSON.parse(payload)
         if(m.type==='smith')q.orders.push(m)
+        if(m.type==='market')q.market.push(m)
+        if(m.type==='resume')q.resumes++
       })
     })
     await page.goto(url)
     return q
+  }
+
+  async function attributes(q,apply){
+    const {page,id,inv,me}=q,gear=inv.gear[0],choice=apply?'accept':'keep'
+    const price=smithPrice({...me,gear:inv.gear},'recast',0,q.state.act)
+    assert.equal(price,16)
+    assert.equal(inv.coins,apply?64:80)
+    const button=page.locator('[data-action=recast]')
+    const job=page.locator('.qm-job').filter({has:button})
+    const drawer=page.locator('.qm-recast'),cards=drawer.locator('.qm-choice')
+    await job.scrollIntoViewIfNeeded()
+    assert.match(await job.innerText(),/不退款/)
+    assert.match(await button.innerText(),/刷新属性[\s\S]*16/)
+    if(!apply)await shot(q,'refresh')
+    await q.press('[data-action=recast]')
+    await until(q.name+' paid roll',()=>q.inv.market.recast)
+    const paid=q.inv,offer=paid.market.recast
+    assert.equal(offer.slot,0)
+    assert.notEqual(offer.affix,gear.affix)
+    assert.ok(affixPool(gear.gun,gear.rarity).includes(offer.affix))
+    assert.equal(paid.coins,inv.coins-price)
+    assert.equal(paid.kit,inv.kit)
+    assert.deepEqual(paid.gear,inv.gear)
+    assert.equal(q.market.at(-1).slot,0)
+    assert.equal(q.market.at(-1).action,'recast')
+    await drawer.waitFor()
+    if(q.touch&&apply){
+      // Reopen the same paid quote after a real page reload and seat resume.
+      await shot(q,'pending')
+      await page.reload()
+      await page.locator('#campNav').waitFor()
+      await page.locator('#curtain').waitFor({state:'hidden'})
+      assert.equal(q.resumes,1)
+      assert.equal(q.id,id)
+      assert.notEqual(q.inv,paid)
+      assert.deepEqual(q.inv.market.recast,offer)
+      assert.equal(q.inv.coins,paid.coins)
+      assert.equal(q.me.choice,me.choice)
+      await q.station('k','smithy')
+      await drawer.waitFor()
+    }
+    assert.match(await drawer.innerText(),/风隼\s*·\s*选择属性/)
+    assert.match(await drawer.innerText(),/已付\s*16\s*铸币[\s\S]*不再扣费/)
+    assert.equal(await cards.count(),2)
+    const [left,right]=await cards.allInnerTexts()
+    assert.ok(left.includes('保留原属性')&&left.includes(affixes[gear.affix].name),left)
+    assert.ok(right.includes('使用新属性')&&right.includes(affixes[offer.affix].name),right)
+    assert.ok((await cards.first().boundingBox()).x<(await cards.last().boundingBox()).x)
+    const values=item=>{
+      const p={...me,gear:[item,...inv.gear.slice(1)]}
+      return [gearDamage(p),gearCap(p),loadTime(p,true),gearAltAmmo(p)].map(n=>Math.round(n*100)/100)
+    }
+    const old=values(gear),next=values({...gear,affix:offer.affix})
+    const labels=['基础伤害','弹匣容量','空仓换弹','副射耗弹']
+    const diff=labels.flatMap((label,i)=>old[i]===next[i]?[]:[label+' '+old[i]+' → '+next[i]+['',' 发',' 秒',' 发'][i]])
+    assert.ok(diff.length)
+    assert.deepEqual(await drawer.locator('.qm-roll-diff span').allInnerTexts(),diff)
+    await shot(q,'choose-'+choice)
+    const card=cards.nth(Number(apply))
+    if(q.touch)await card.tap()
+    else await card.click()
+    await until(q.name+' '+choice,()=>!q.inv.market.recast&&q.inv.kit===q.me.kit)
+    await drawer.waitFor({state:'hidden'})
+    assert.deepEqual(q.market.map(m=>m.action),apply?['recast','keep','recast','accept']:['recast','keep'])
+    assert.equal(q.market.at(-1).id,offer.id)
+    assert.equal(q.inv.coins,paid.coins)
+    assert.equal(q.me.kit,inv.kit+Number(apply))
+    const affix=apply?offer.affix:gear.affix
+    assert.deepEqual(q.inv.gear,[{...gear,affix},...inv.gear.slice(1)])
+    assert.deepEqual(values(q.inv.gear[0]),apply?next:old)
+    await job.scrollIntoViewIfNeeded()
+    assert.ok((await job.innerText()).includes(affixes[affix].name))
+    await shot(q,choice)
   }
 
   const action=kind=>'.qm-twins [data-action='+kind+']'
@@ -135,8 +221,13 @@ if(process.argv[2]==='fixture'){
     assert.equal(q.me.campReady,false)
     assert.deepEqual(q.inv.gear.map(w=>w.rarity),[2,2,0])
     assert.equal(q.inv.resonance,null)
-    q.initial=q.inv.coins
     await q.station('k','smithy')
+    if(recast){
+      await attributes(q,false)
+      await attributes(q,true)
+      assert.equal(q.inv.coins,48)
+    }
+    q.initial=q.inv.coins
     // Use the suggested pairing as-is. No preliminary click on a partner.
     const offered=page.locator('.qm-twins .qm-pair-gun')
     await offered.first().waitFor()
@@ -219,7 +310,7 @@ if(process.argv[2]==='fixture'){
 
   try{
     const url=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(Error('loopback server timeout')),15000)
+      const timer=setTimeout(()=>reject(Error('loopback server timeout')),45000)
       server.once('exit',code=>{clearTimeout(timer);reject(Error('fixture exit '+code))})
       server.stdout.on('data',chunk=>{
         const port=chunk.toString().match(/port: (\d+)/)?.[1]
@@ -250,6 +341,10 @@ if(process.argv[2]==='fixture'){
       await q.page.locator('#campNav').waitFor({state:'hidden'})
       assert.equal(q.orders.length,2)
       assert.equal(q.inv.coins,q.initial-36)
+      if(recast){
+        assert.equal(q.inv.coins,12)
+        assert.equal(q.me.ammo[0],gearCap({...q.me,gear:q.inv.gear},0))
+      }
       assert.equal(q.inv.resonance.mode,q.active)
       assert.ok(q.state.players.every(p=>!('resonance' in p||'coins' in p)))
     }
@@ -260,6 +355,7 @@ if(process.argv[2]==='fixture'){
     assert.equal(a.timers[2].length,0)
     assert.ok(b.timers.every(t=>!t.length))
     assert.deepEqual(errors,[])
+    if(recast)console.log('Paid rolls OK on both seats: 80 → 64 (keep) → 48 (accept) → 12 (links), touch quote resumed.')
     console.log('Two private pairs OK: 18 + 18 coins per player, preview free, packs and HUD agree, offhand magazine refilled.')
   }catch(error){
     for(const q of team){

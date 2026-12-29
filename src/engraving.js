@@ -6,19 +6,19 @@ import {equippedGun,guns} from '../shared/weapons.js'
 // Flat numbers are pre-mitigation damage, not a promise about the hit marker.
 const starter=[
   ['主射每命中 4 发','弹射至多 2 敌，各 65 点'],
-  ['主射连中同一敌人，间隔小于 0.84 秒','第 2 发起每发 +12%，最高 +48%'],
-  ['主射首次命中 10 米内敌人','4 米内其他敌人各受 98 点'],
-  ['开镜主射','伤害 +15%，弹片收束，满伤距离从 12 米增至 24 米'],
-  ['主射击中弱点','向另一名敌人折射 148 点'],
-  ['开镜蓄力再主射','0.8 秒蓄满，伤害最高 +90%']
+  ['主射连续命中同一敌人，间隔小于 0.84 秒','第 2 发起每发增伤 12%，最高 +48%'],
+  ['主射击中 10 米内的首个敌人','4 米内其他敌人各受 98 点'],
+  ['开镜主射','伤害 +15%，弹片更集中，满伤距离从 12 米增至 24 米'],
+  ['主射击中弱点','额外击中另一名敌人，造成 148 点伤害'],
+  ['开镜蓄力后主射','0.8 秒蓄满，伤害最高 +90%']
 ]
 const inherited=[
-  ['累计 4 次射击命中','弹射至多 2 敌，各 45 点'],
-  ['命中仍有护盾的敌人','直击伤害 +20%'],
-  ['每次开火首次命中 10 米内敌人','4 米内至多 4 名邻敌各受 55 点'],
+  ['每射中 4 次','弹射至多 2 敌，各 45 点'],
+  ['击中还有护盾的敌人','直击伤害 +20%'],
+  ['每枪击中 10 米内的首个敌人','4 米内最多 4 名其他敌人各受 55 点伤害'],
   ['开镜时开火','直击伤害 +15%'],
   ['副射首次命中','弹射至 8 米内另一名敌人，造成 65 点'],
-  ['目标距发射点超过 15 米','直击伤害 +22%']
+  ['射击距离超过 15 米','直击伤害 +22%']
 ]
 
 export function equippedEngravings(p,slot){
@@ -60,7 +60,7 @@ export function engraving(p,etch,touch=false){
     const direct=owned.filter(o=>o.gun.id===i),other=owned.filter(o=>o.gun.id!==i)
     const title=full?'铭刻已满':runes[n].name
     let body=''
-    if(!owned.length)body='<span class="etch-later">未携带 · 换上'+name+'武器后生效</span>'
+    if(!owned.length)body='<span class="etch-later">未携带，换上'+name+'武器后生效</span>'
     if(full){
       body+='<span class="etch-line"><b>'+label(owned)+'</b> 已集齐'+runes[i*2].name+'、'+runes[i*2+1].name+'</span>'
     }else if(!owned.length){
@@ -77,6 +77,6 @@ export function engraving(p,etch,touch=false){
       '<strong>'+title+'</strong><span>'+name+'</span>'+hint+'<i aria-hidden="true"></i></span>'+body+'</button>'
   }
   return '<section class="engraving" aria-label="武器铭刻"><div class="etch-intro"><b>武器铭刻'+
-    (available.length?' · 选 1 项':' · 已集齐')+'</b><span>确认后本局同系武器共享，效果随枪变化。点数为基础伤害。</span></div>'+
+    (available.length?' · 免费选 1 项':' · 已集齐')+'</b><span>本局同元素的枪共享铭刻。按枪名查看效果，点数为基础伤害。</span></div>'+
     '<div class="etch-grid">'+cards.map(render).join('')+'</div></section>'
 }

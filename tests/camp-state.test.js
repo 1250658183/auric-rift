@@ -7,17 +7,22 @@ import {claimOffer,giveOffers,grantCoins,lootRevision,lootState,marketAction,smi
 import {enqueue} from '../server/inputs.js'
 import {skipCoins} from '../shared/buildcraft.js'
 import {isSlot} from '../shared/loot.js'
-import {boons,cancelTrigger,clamp,dist,DT,PROTOCOL} from '../shared/rules.js'
+import {boons,cancelTrigger,clamp,dist,HZ,PROTOCOL} from '../shared/rules.js'
 
 // Run the gateway's real message and attachment paths offline. No listeners,
 // time acceleration, altered simulation rules or special server messages.
 const main=readFileSync(new URL('../server/main.js',import.meta.url),'utf8')
 const handler=main.slice(main.indexOf('function elect(r){'),main.indexOf('\nfunction readyRoom(r){'))
+function enterStalls(p){
+  const {x,y,z}=p.stations[0]
+  Object.assign(p,{x,y,z})
+}
 function camp(count=2,cleared=false){
   const r=new Run('CAMP',count===1,439)
   for(let i=0;i<count;i++)r.join('p'+i,0)
   r.start();r.epoch=4;r.group=2;r.forge(cleared)
   const [p,q]=r.players,seats=new Map()
+  enterStalls(p)
   r.seats=new Set()
   const {attach,receive}=runInNewContext(handler+'\n({attach,receive})',{
     cancelTrigger,PROTOCOL,seats,marketAction,claimOffer,smith,isSlot,enqueue,
@@ -57,9 +62,9 @@ test('a solo awakening is immediate, keeps movement enabled and is not granted a
   r.step(new Map([[p.id,seat.pending.shift()]]))
   assert.equal(p.ack,1)
   assert.ok(dist(start,p)>.01)
-  for(let i=0;i<3700;i++)r.step(new Map())
+  for(let i=0;i<65*HZ;i++)r.step(new Map())
   assert.equal(r.phase,'forge')
-  assert.equal(r.left,60)
+  assert.equal(r.snapshot().left,0)
   send(choice);send(draft({n:-2,skip:true}));send({...choice,type:'reroll'})
   assert.equal(p.mods[n],1)
   assert.equal(p.rerolls,2)
@@ -102,7 +107,7 @@ test('readiness belongs to one claimed draft, is reversible and survives reconne
   assert.equal(p.coins,skipCoins)
   send(toggle);r.step(new Map())
   assert.equal(r.phase,'play')
-  r.forge(true);send(draft())
+  r.forge(true);enterStalls(p);send(draft())
   assert.equal(toggle.epoch,r.epoch)
   assert.notEqual(toggle.rev,p.offerRev)
   send(toggle)
@@ -113,8 +118,30 @@ test('readiness belongs to one claimed draft, is reversible and survives reconne
   assert.equal(r.act,1)
 })
 
-test('post-boss choice settles once, late seats draft from the previous build and timeout remains safe',()=>{
-  const {r,p,q,send,draft}=camp(2,true)
+test('an empty room cannot depart and a returning seat must finish its own draft',()=>{
+  const {r,p,q,send,resume,draft,ready}=camp()
+  const hand=p.options.slice()
+  r.choose(q,q.options[0])
+  assert.equal(q.campReady,true)
+  p.online=q.online=false
+  r.step(new Map())
+  assert.equal(r.phase,'forge')
+  resume()
+  q.online=true
+  r.step(new Map())
+  assert.equal(r.phase,'forge')
+  assert.deepEqual(p.options,hand)
+  assert.equal(p.choice,null)
+  send(draft())
+  r.step(new Map())
+  assert.equal(r.phase,'forge')
+  send(ready(true))
+  r.step(new Map())
+  assert.equal(r.phase,'play')
+})
+
+test('a post-boss camp waits for late arrivals and only grants safe fallback to absent seats',()=>{
+  const {r,p,q,send,draft,ready}=camp(2,true)
   const n=p.options[0],etch=p.blueprints[2]
   send(draft({route:2,etch}))
   assert.equal(p.mods[n],1)
@@ -126,10 +153,25 @@ test('post-boss choice settles once, late seats draft from the previous build an
   assert.equal(late.campReady,false)
   q.options=[16,17,18]
   const safe=late.options[0]
-  const left=r.left
+  const clock=[r.t,r.time],revision=p.offerRev
+  for(let i=0;i<65*HZ;i++)r.step(new Map())
+  assert.equal(r.phase,'forge')
+  assert.deepEqual([r.t,r.time],clock)
+  assert.equal(r.snapshot().left,0)
+  assert.equal(p.offerRev,revision)
+  assert.equal(p.campReady,false)
+  assert.equal(q.choice,null)
+  assert.equal(late.choice,null)
+  assert.equal(late.mods[safe],0)
+  q.online=false
+  send(ready(true));r.step(new Map())
+  assert.equal(r.phase,'forge','late online seat has not selected a draft')
+  r.choose(late,safe,2,undefined,false,undefined,undefined,true)
+  for(let i=0;i<65*HZ;i++)r.step(new Map())
+  assert.equal(r.phase,'forge','claimed reward is separate from ready')
+  assert.equal(late.mods[safe],1)
+  assert.equal(r.setCampReady(late,true),true)
   r.step(new Map())
-  assert.equal(r.left,left-DT)
-  r.left=DT;r.step(new Map())
   assert.equal(r.zone,2)
   assert.equal(p.mods[n],1)
   assert.equal(p.runes,1<<etch)
@@ -206,4 +248,33 @@ test('legacy one-click messages still depart, including exhausted hands',()=>{
   r.choose(q,q.options[0])
   r.step(new Map())
   assert.equal(r.phase,'play')
+})
+
+test('one visit covers the current stall session only, even across reconnect or reroll',()=>{
+  const {r,p,q,send,draft,ready,resume}=camp()
+  const away={x:0,y:0,z:130}
+  Object.assign(p,away)
+  enterStalls(q)
+  r.step(new Map())
+  assert.equal(r.visitedCamp(q),true)
+  assert.equal(r.visitedCamp(p),false)
+  send(draft())
+  assert.equal(p.choice,null)
+  enterStalls(p)
+  r.step(new Map())
+  Object.assign(p,away)
+  assert.equal(r.visitedCamp(p),true)
+  send({...draft(),type:'reroll'})
+  assert.equal(p.rerolls,1)
+  resume()
+  send(draft())
+  assert.notEqual(p.choice,null)
+  send(ready(true))
+  r.choose(q,q.options[0])
+  r.step(new Map())
+  assert.equal(r.phase,'play')
+  r.forge(true)
+  assert.equal(r.visitedCamp(p),false)
+  send(draft())
+  assert.equal(p.choice,null)
 })

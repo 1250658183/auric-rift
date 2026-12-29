@@ -10,6 +10,7 @@ import {maps} from '../shared/maps.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {hiveReady} from '../shared/hive.js'
 import {pilot,preferred} from './pilot.js'
+import {campPilot,atCamp} from './camp-pilot.js'
 
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
 const url=new URL('stream',base)
@@ -87,9 +88,22 @@ async function start(group,trial){
   await until(()=>group.every(q=>!q.state.wait))
 }
 
+const arrived=q=>q.state.phase==='forge'&&atCamp(q.state,q.me)
+
+// Every seat must see the committed drafts before anyone signals departure.
+async function depart(group){
+  await until(()=>group.every(q=>q.state.players.every(p=>p.choice!==null)))
+  for(const {state:s,me:p,send} of group){
+    assert.equal(s.phase,'forge')
+    assert.equal(s.left,0)
+    assert.equal(p.campReady,false)
+    send({type:'campReady',run:s.run,epoch:s.epoch,rev:p.offerRev,ready:true})
+  }
+}
+
 function choose(q,hive){
   const {state:s,me:p}=q
-  return {type:'choice',run:s.run,epoch:s.epoch,rev:p.offerRev,n:preferred(p)??-1,route:1,hive}
+  return {type:'choice',stay:true,run:s.run,epoch:s.epoch,rev:p.offerRev,n:preferred(p)??-1,route:1,hive}
 }
 
 async function draft(group){
@@ -120,6 +134,7 @@ async function draft(group){
   await until(()=>group.every(q=>q.state.players.slice(0,3).every(p=>p.choice!==null)))
   for(const q of group)assert.deepEqual(view(q.state),selected)
   fourth.send(choose(fourth))
+  await depart(group)
   await until(()=>group.every(q=>q.state.phase==='play'))
   for(const q of group){
     assert.deepEqual(view(q.state),selected)
@@ -184,7 +199,12 @@ async function drive(group,done,timeout=140000){
       const {state:s,me:p}=q
       assert.equal(q.ws.readyState,WebSocket.OPEN)
       assert.notEqual(s.phase,'lost')
-      if(s.wait||s.phase!=='play'||!p.hp)continue
+      if(s.wait||!p.hp)continue
+      if(s.phase==='forge'){
+        if(!atCamp(s,p))q.send({type:'commands',epoch:s.epoch,kit:p.kit,cmd:[campPilot(s,p,++q.n),campPilot(s,p,++q.n)]})
+        continue
+      }
+      if(s.phase!=='play')continue
       if(s.hiveTrial&&s.act===0&&s.group>=3)assert.deepEqual(view(s),selected)
       q.send({type:'commands',kit:p.kit,epoch:s.epoch,cmd:[command(q),command(q)]})
     }
@@ -198,9 +218,10 @@ async function controlRoom(){
   const b=await connect({type:'join',code:a.code,hiveTrial:true,loadout:customKit},false)
   const group=[a,b]
   await start(group,false)
-  await drive(group,q=>q.state.phase==='forge')
+  await drive(group,arrived)
   const camp=a.state.t
   for(const q of group)q.send({...choose(q,'wire'),hiveTrial:true})
+  await depart(group)
   await drive(group,q=>q.state.group>=3&&q.shots.some(([t,e])=>t>camp&&e.by===q.id))
   for(const q of group){
     assert.equal(q.events.length+q.effects.length,0)
@@ -281,7 +302,7 @@ async function trialRoom(){
   for(const hero of [1,0,2])group.push(await connect({type:'join',code:host.code,hero,hiveTrial:false,loadout:customKit},true))
   await start(group,true)
   await reconnectWithPins(group)
-  await drive(group,q=>q.state.phase==='forge')
+  await drive(group,arrived)
   for(const q of group){
     assert.equal(q.state.act,0)
     assert.ok(!q.state.cleared)
@@ -290,7 +311,7 @@ async function trialRoom(){
   }
   console.log('First camp at',host.state.time,'seconds')
   await draft(group)
-  await drive(group,q=>q.state.phase==='forge'&&q.state.cleared)
+  await drive(group,q=>arrived(q)&&q.state.cleared)
   combatReport(group)
   const end=group[0].state.t
   for(const q of group){
@@ -298,6 +319,7 @@ async function trialRoom(){
     assert.ok(!q.state.traces.some(f=>special(f.mode)))
     q.send(choose(q,'wire'))
   }
+  await depart(group)
   await until(()=>group.every(q=>q.state.act===1&&q.state.wait))
   for(const q of group)q.send({type:'ready',epoch:q.state.epoch})
   await drive(group,q=>q.shots.some(([t,e])=>t>end&&e.by===q.id&&e.mode==='swarm'),45000)

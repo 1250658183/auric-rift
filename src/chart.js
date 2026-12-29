@@ -1,6 +1,7 @@
 import {clamp,dist} from '../shared/rules.js'
 import {guardians} from '../shared/guardians.js'
 import {openHunt,huntCore} from '../shared/bells.js'
+import {firstShotRange} from '../shared/pass.js'
 
 const gold='#ffda90',aqua='#71f9e2',paper='#fff4d9',ink='#071522',muted='#99b5bf'
 const cache=new WeakMap()
@@ -62,7 +63,7 @@ export function chart(c,m,w,h,state,p){
   const margin=font*1.2
   label('0'+(state.act+1)+'   '+m.name,-W+margin,-y-band*.51,paper,font*1.17,'left',2*gutter)
   const cleared=m.points.filter((_,i)=>state.visited&1<<i).length
-  label('已肃清   '+cleared+' / 5',W-margin,-y-band*.51,gold,font*.93,'right',gutter)
+  label('已清除据点  '+cleared+' / 5',W-margin,-y-band*.51,gold,font*.93,'right',gutter)
   if(W>193){
     const u=-y-band*.51
     stroke(c,muted,1,-5,u+4,0,u-7,5,u+4,0,u+1,-5,u+4)
@@ -70,11 +71,11 @@ export function chart(c,m,w,h,state,p){
   }
   const spring=state.drops.some(a=>a.kind==='spring'&&!a.pass)
   stroke(c,gold,2.6,-W+margin,y+band*.5,-W+margin+font*1.27,y+band*.5)
-  label(m.bridge.street+(spring?'  ·  风泉':'  ·  已补给'),-W+margin+font*1.82,y+band*.5,gold,font*.88,'left',W*.87)
+  label(m.bridge.street+(spring?' · 风泉补弹':' · 风泉已用'),-W+margin+font*1.82,y+band*.5,gold,font*.88,'left',W*.87)
   c.setLineDash([3.8,3.5])
   stroke(c,aqua,1.8,W-margin-7.32*font,y+band*.5,W-margin-5.77*font,y+band*.5)
   c.setLineDash([])
-  label('风跃台航线',W-margin,y+band*.5,aqua,font*.88,'right')
+  label('风跃台飞行路线',W-margin,y+band*.5,aqua,font*.88,'right')
 
   function contours(){
     c.save();c.scale(k,k);c.lineWidth=.85/k
@@ -94,8 +95,8 @@ export function chart(c,m,w,h,state,p){
     const color=high?'#ffbc68':'#7beae5'
     const done=!!state.hunt,core=huntCore(state)
     const info=done?(state.hunt.site===t.site?
-      state.mobs.some(e=>e.id===state.hunt.leader&&e.hp)?'狩猎中':core?'拾取核心 · '+Math.ceil(core.life)+'秒':'已讨伐':'猎钟已关闭'):
-      state.site===4?'猎钟已关闭':!openHunt(state)?'清完前哨开放':high?'可选 · 远程精英':'可选 · 近战精英'
+      state.mobs.some(e=>e.id===state.hunt.leader&&e.hp)?'击败猎钟精英':core?'拾取核心 · '+Math.ceil(core.life)+'秒':'精英已击败':'猎钟已关闭'):
+      state.site===4?'猎钟已关闭':!openHunt(state)?'清除前哨后开放':high?'射钟挑战远程精英':'射钟挑战近战精英'
     const step=font*2.43
     const y0=[0,1,-1,2,-2,3,-3].map(i=>near+i*step)
       .find(v=>Math.abs(v)<y-font*1.55&&!m.points.some((p,i)=>rows[i]===side&&Math.abs(p.z*k-v)<step))
@@ -109,7 +110,7 @@ export function chart(c,m,w,h,state,p){
   function pass(road){
     const side=Math.sign(road.x),a=road.x*k,b=road.z*k,s=side*(x+gutter*.55)
     const color=road.high?'#ffd07b':aqua
-    const info=road.high?'先射弱点':state.drops.some(d=>d.pass)||state.group<4||state.group===4&&!state.travel.length?'全队风泉':'隐蔽通道'
+    const info=road.high?firstShotRange+'米外先射弱点':state.drops.some(d=>d.pass)||state.group<4||state.group===4&&!state.travel.length?'风泉全队补弹':'风泉已用'
     stroke(c,color+'85',1,a,b,side*(x+gutter*.15),b)
     label(road.name,s,b-font*.51,color,font*.92,'center',gutter*.8)
     label(info,s,b+font*.76,muted,font*.75,'center',gutter*.84)
@@ -119,9 +120,9 @@ export function chart(c,m,w,h,state,p){
     const name=m.points[i].name,side=rows[i]
     const done=state.visited&1<<i,next=state.travel?.includes(i),current=i===state.site&&!state.travel?.length
     const boss=i===4&&state.mobs.find(e=>e.kind==='titan'&&e.hp)
-    const info=done?'已肃清':current?boss?'首领  '+Math.ceil(boss.hp*100/boss.max)+'%':'交战中':
+    const info=done?'已清除':current?boss?'首领  '+Math.ceil(boss.hp*100/boss.max)+'%':'交战中':
       next?'前往  '+Math.round(dist(p,m.points[i]))+' m':
-      i===4?'首领 · '+guardians[m.index].name.split(' · ')[1]:'待探索'
+      i===4?'首领 · '+guardians[m.index].name.split(' · ')[1]:'尚未开放'
     const a=side*(x+gutter*.15),b=side*(x+gutter*.55)
     stroke(c,color+'89',1,u+side*6,v,a,v)
     label(name,b,v-font*.51,color,font,'center',gutter*.8)

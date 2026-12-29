@@ -13,14 +13,14 @@ export function openAwakening(menu,cards,route){
   const {g}=menu,s=g.state
   const bar='<header id="awBar">'+crest+'<span id="awKeys"></span><span id="timer"></span>'+
     '<span id="rerollHint"></span><button id="reroll" aria-describedby="rerollHint"></button>'+
-    '<button id="revise">← 返回祝福</button></header>'
-  const deck=cards?'<div class="gifts" role="group" aria-label="选一张祝福" style="--cards:'+g.me.options.length+'">'+cards+'</div>':
-    '<div class="forgeEmpty">'+icon('done')+'<b>祝福已满级</b><p>本次没有可选祝福，仍可以整理装备。</p></div>'
+    '<button id="revise">← 重选祝福</button></header>'
+  const deck=cards?'<div class="gifts" role="group" aria-label="选择一张祝福，领取后不能重选" style="--cards:'+g.me.options.length+'">'+cards+'</div>':
+    '<div class="forgeEmpty">'+icon('done')+'<b>没有可选的祝福</b><p>本次无需选卡。回到营地后仍可买枪或升级。</p></div>'
   const read=cards?'<details id="awDetail"><summary><i id="awIcon"></i><strong id="awName"></strong>'+
     '<span id="awLink"></span><span class="awMore">详情</span></summary><div id="awEffect"></div></details>':''
   const body='<div id="awBody"><section id="draftPage"><div class="forgeRefresh">'+deck+'</div>'+read+
     '</section><section id="routePage" hidden>'+route+'</section></div>'
-  const foot='<footer id="awFoot">'+(cards?'<button id="skipDraft">放弃祝福 <b>+'+skipCoins+' 铸币</b></button>':'')+
+  const foot='<footer id="awFoot">'+(cards?'<button id="skipDraft" aria-label="放弃本次祝福，换取 '+skipCoins+' 铸币">放弃祝福 <b>+'+skipCoins+' 铸币</b></button>':'')+
     '<div id="awReview" aria-live="polite"><strong id="awSelection"></strong><span id="awAfter"></span></div>'+
     '<button id="pick" class="action warm" aria-describedby="awAfter"><span id="awAction"></span>'+icon('next')+'</button></footer>'
   menu.open('forge','启封圣匣',bar+body+foot,'wide awakening')

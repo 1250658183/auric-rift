@@ -29,25 +29,26 @@ export function starObjective(s,p,{touch=false,ally,loot}={}){
     show:!!timer||distance<42||s.travel?.includes(rules.cacheSite)||s.site===rules.cacheSite&&!s.travel?.length}
   if(locked){
     const site=maps[s.zone].points[rules.cacheSite].name
-    return {...guide,task:'抵达'+site+'开启',map:'到达据点后解锁',world:'未开战'}
+    return {...guide,task:'到'+site+'开战后解锁',map:site+'开战后解锁',world:'先到据点开战'}
   }
   if(teammate){
     const name=s.players.find(q=>q.id===m.by)?.name
     const who=name?Array.from(name).slice(0,5).join(''):'队友'
-    return {...guide,task:who+' 进行中',map:'队友进行中',world:'队友专属'}
+    return {...guide,task:armed?'让'+who+'击杀圈内敌人':'仅'+who+'可'+target,map:armed?'给队友留怪':'仅队友可'+target,world:'队友专属'}
   }
   if(armed){
-    const prompt=cacheEligible(p,m)?'在引信'+rules.cacheRange+'米内亲手杀敌':'回到引信附近 '+where
-    return {...guide,task:prompt,map:'圈内亲手击杀',world:'击杀范围中心'}
+    const prompt=cacheEligible(p,m)?'在引信'+rules.cacheRange+'米内亲手杀敌（限圈内）':
+      distance<rules.cacheRange?'回到引信所在高度':'回到引信附近 '+where
+    return {...guide,task:prompt,map:'圈内亲手击杀',world:'留在圈内击杀'}
   }
   const next=latch?(m.relay?'接回星火':'亲手击杀')+' → 开匣':cache?'领取奖励':'再去开匣'
-  const map=latch?rules.cacheTime+'秒 · '+(m.relay?'接回星火':'亲手击杀'):target
+  const map=latch?rules.cacheTime+'秒内'+(m.relay?'取火':'杀敌')+'开匣':target
   if(!close)return {...guide,task:where+' · '+(latch?map:target),map,world:latch?target:where}
   // Use the same ground, height and sight tests as the server. The rescue
   // and pickup handlers consume this key before exploration does.
-  const blocked=ally?'先救援队友':loot?.ready?'移开拾取准星再'+action:p.air||p.flight?'落地后操作':
+  const blocked=ally?'先救援队友':loot?.ready?'移开拾取准星，再'+action:p.air||p.flight?'落地后操作':
     Math.abs(p.y-m.y)>rules.rise?'移动到同一层':!nearbyExpedition(maps[s.zone],[m],p)?'绕过遮挡':''
   if(blocked)return {...guide,task:blocked,map:blocked,world:blocked}
-  return {...guide,task:action+(latch?' · '+rules.cacheTime+'秒':'')+' · '+next,map,
+  return {...guide,task:action+(latch?' · '+rules.cacheTime+'秒内':' · ')+next,map,
     button:target,prompt:how+(cache?'开启':target)+label,world:target}
 }

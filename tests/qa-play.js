@@ -14,6 +14,7 @@ import { build } from 'esbuild'
 import { strict as assert } from 'node:assert'
 import { WebSocket } from 'ws'
 import { PROTOCOL } from '../shared/rules.js'
+import { atCamp, campPilot } from './camp-pilot.js'
 
 const base = 'http://127.0.0.1:'+(Number(process.env.PORT)||18430)+'/rift/'
 const mockLock = process.argv.includes('--mock-lock')
@@ -23,11 +24,17 @@ const jitter = process.argv.includes('--jitter')
 const src = await readFile('src/main.js', 'utf8')
 const entry = src.replace(/new Game\(\)\s*$/, `
   import { pilot } from '../tests/pilot.js'
+  import { atCamp, campPilot } from '../tests/camp-pilot.js'
   const qaGame = window.__qa = new Game()
+  window.__atCamp = () => {
+    const s=qaGame.state
+    return s?.phase==='forge' && atCamp(s,s.players.find(p=>p.id===qaGame.id)) && atCamp(s,qaGame.me)
+  }
   const command = qaGame.controls.command.bind(qaGame.controls)
   qaGame.controls.command = n => {
     if (!window.__pilot) return command(n)
-    const c = pilot(qaGame.view.last || qaGame.state, qaGame.me, n, true)
+    const c = qaGame.state.phase==='forge' ? campPilot(qaGame.state,qaGame.me,n) :
+      pilot(qaGame.view.last || qaGame.state, qaGame.me, n, true)
     qaGame.yaw = c.yaw; qaGame.pitch = c.pitch; qaGame.gun = c.gun
     return c
   }
@@ -35,7 +42,7 @@ const entry = src.replace(/new Game\(\)\s*$/, `
 assert.ok(src!==entry,'Cannot instrument src/main.js because its entry point changed')
 const bundle = await build({ stdin:{contents:entry,resolveDir:process.cwd()+'/src'},format:'esm',target:'es2022',bundle:true,write:false })
 const browser=await chromium.launch({channel:process.argv.includes('--shell')?undefined:'chrome',headless:true,args:['--enable-gpu','--no-proxy-server']})
-let partner
+let partner,partnerReady=false
 try {
   const p=await browser.newPage({viewport:{width:960,height:600}})
   const errors=[]
@@ -83,18 +90,31 @@ try {
       partner=new WebSocket(base.replace('http:', 'ws:')+'stream')
       const send=m=>{if(partner.readyState===1)partner.send(JSON.stringify(m))}
       partner.on('open',()=>send({type:'join',name:'本地队友',code,hero:1,version:PROTOCOL}))
-      let id,picked=false
+      let id,n=0,pickAt,picked=false
+      partner.on('error',e=>errors.push(e.message))
       partner.on('message',raw=>{
         const s=JSON.parse(raw)
         if(s.type==='welcome')id=s.id
+        if(s.type==='problem')errors.push(s.message)
         if(s.type!=='state')return
         const me=s.players.find(q=>q.id===id)
         if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
-        if(s.phase==='forge'&&!picked&&s.players.some(q=>q.id!==id&&q.choice!==null)){
-          picked=true;setTimeout(()=>send({type:'choice',stay:true,n:me.options[1],route:1,run:s.run,epoch:s.epoch,rev:me.offerRev}),650)
+        if(s.phase!=='forge'||s.wait||!me.hp)return
+        if(!atCamp(s,me)){
+          // Camp snapshots arrive every four simulation steps.
+          send({type:'commands',epoch:s.epoch,kit:me.kit,cmd:Array.from({length:4},()=>campPilot(s,me,++n))})
+          return
         }
-        if(s.phase==='forge'&&me.choice!==null&&!me.campReady)
-          send({type:'campReady',ready:true,run:s.run,epoch:s.epoch,rev:me.offerRev})
+        const draft={run:s.run,epoch:s.epoch,rev:me.offerRev}
+        if(!picked&&me.choice===null&&s.players.some(q=>q.id!==id&&q.choice!==null)){
+          pickAt??=performance.now()+650
+          if(performance.now()<pickAt)return
+          send({type:'choice',...draft,stay:true,n:me.options[1],route:1})
+          picked=true
+        }else if(picked&&me.choice!==null&&!me.campReady&&!partnerReady){
+          send({type:'campReady',...draft,ready:true})
+          partnerReady=true
+        }
       })
       await p.waitForFunction(()=>__qa.state?.players.length===2)
     }
@@ -201,10 +221,10 @@ try {
   assert.ok(tracking.authoritativeShots>0,'server confirmed fire')
   assert.ok(tracking.reload&&tracking.switched&&tracking.last.gun===0,'reload, cancel with shotgun, swap back')
   if(!process.argv.includes('--skip-forge')){
-    await p.waitForFunction(()=>__qa.state?.phase==='forge',undefined,{timeout:55000})
+    await p.waitForFunction(()=>window.__atCamp(),undefined,{timeout:75000})
+    await p.evaluate(()=>window.__pilot=false)
     await p.keyboard.press('h')
     await p.waitForFunction(()=>__qa.menu.mode==='forge')
-    await p.evaluate(()=>window.__pilot=false)
     for(const key of ['2','1','3']){
       await p.keyboard.press(key)
       assert.equal(await p.evaluate(()=>__qa.menu.chosen),Number(key)-1)
@@ -213,10 +233,13 @@ try {
     await p.keyboard.press('Enter')
     if(await p.evaluate(()=>__qa.menu.risk&&!__qa.menu.choosing))await p.keyboard.press('Enter')
     await p.waitForSelector('#campReady:enabled')
-    assert.ok(await p.evaluate(choice=>__qa.state.phase==='forge'&&__qa.me.choice===choice&&
-      !__qa.me.campReady&&__qa.active()&&!__qa.controls.locked,choice))
+    assert.ok(await p.evaluate(choice=>window.__atCamp()&&__qa.me.choice===choice&&
+      !__qa.me.campReady&&!!__qa.active(),choice))
+    if(mockLock)assert.ok(await p.evaluate(()=>__qa.controls.locked),'claim returns to mouse look')
     await p.keyboard.press('p')
-    await p.waitForFunction(()=>__qa.state.phase==='play'&&!!__qa.active())
+    await p.waitForFunction(()=>__qa.state.phase==='play'&&!!__qa.active(),undefined,{timeout:30000})
+    if(pair)assert.ok(partnerReady&&await p.evaluate(()=>__qa.state.players.filter(p=>p.online).length===2),
+      'departure requires a confirmed partner choice and both seats online')
     const before=await p.evaluate(()=>({locked:__qa.controls.locked,gun:__qa.gun,shots:__qa.me.shots,yaw:__qa.yaw}))
     await p.mouse.move(630,275)
     await p.mouse.down()

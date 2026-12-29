@@ -21,7 +21,7 @@
     <button id="profile" aria-label="修改昵称"><i class="portrait h0"></i><span id="nickname"></span><i data-ico="pen"></i></button>
     <div class="tools">
       <button id="volume" aria-label="声音" title="开关声音"></button>
-      <button id="settings" aria-label="设置" title="画面与操作" data-ico="gear"></button>
+      <button id="settings" aria-label="设置" title="画面、操作和声音" data-ico="gear"></button>
       <button id="full" aria-label="全屏" title="全屏" data-ico="expand"></button>
     </div>
   </header>
@@ -32,8 +32,8 @@
       <div class="western">AURIC RIFT</div>
     </div>
     <nav>
-      <button class="entry warm" id="host" disabled><i data-ico="team"></i>创建队伍<i data-ico="next"></i></button>
-      <button class="entry" id="join"><i data-ico="enter"></i>加入队伍<i data-ico="next"></i></button>
+      <button class="entry warm" id="host" title="创建队伍后，复制邀请链接发给朋友" disabled><i data-ico="team"></i>创建队伍<i data-ico="next"></i></button>
+      <button class="entry" id="join" title="输入房间码或粘贴邀请链接"><i data-ico="enter"></i>加入队伍<i data-ico="next"></i></button>
       <button class="entry" id="solo" disabled><i data-ico="solo"></i>单人远征<i data-ico="next"></i></button>
     </nav>
     <button id="select" aria-label="切换行者"></button>
@@ -41,13 +41,13 @@
   <footer>
     <div id="status"><i data-ico="net"></i><span id="net">连接中</span><b id="latency"></b></div>
     <div class="version-row">
-      <!-- auric-version --><small id="build-version" title="构建版本 development" data-release="0.26.0" data-sha="development">v0.26.0 · 本地开发</small><!-- /auric-version -->
+      <!-- auric-version --><small id="build-version" title="构建版本 development" data-release="0.27.0" data-sha="development">v0.27.0 · 本地开发</small><!-- /auric-version -->
       <button id="version-action" type="button" aria-live="polite" disabled>正在核对</button>
     </div>
     <div class="footLinks">
       <button id="records"><i data-ico="record"></i>战绩</button>
       <button id="codex"><i data-ico="book"></i>手册</button>
-      <button id="armory"><i data-ico="swap"></i>军械库</button>
+      <button id="armory" title="选择出发时携带的三把枪"><i data-ico="swap"></i>军械库</button>
       <button id="archive"><i data-ico="record"></i>档案</button>
     </div>
   </footer>
@@ -83,7 +83,7 @@
     <div id="dispatch" role="status" hidden><b id="speaker"></b><span id="dispatchLine"></span></div>
     <div id="hint"></div>
     <div id="ping"></div>
-    <div id="delayed" hidden>网络波动 · 等待同步</div>
+    <div id="delayed" hidden>网络不稳定 · 正在同步</div>
     <button id="menu" aria-label="战斗菜单" data-ico="pause"></button>
   </div>
   <div id="pad">
@@ -96,7 +96,7 @@
     <button data-key="ultimate" aria-label="终式" data-ico="chain"></button>
     <button data-key="swap" aria-label="切枪" data-ico="swap"></button>
     <button data-key="reload" aria-label="换弹" data-ico="reload"></button>
-    <button data-key="use" aria-label="交互 / 救援" data-ico="heal"></button>
+    <button data-key="use" aria-label="拾取或互动，长按救援队友" data-ico="heal"></button>
     <button data-key="mark" aria-label="标记目标" data-ico="mark" hidden></button>
     <button data-key="skill" aria-label="技能" data-ico="chain"></button>
     <button data-key="dash" aria-label="冲刺" data-ico="dash"></button>

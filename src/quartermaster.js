@@ -23,7 +23,7 @@ const stateOf=menu=>{
 const uint=n=>Number.isSafeInteger(n)&&n>=0
 const weaponId=n=>uint(n)&&n<guns.length
 const selected=n=>n.value===''?-1:Number(n.value)
-const slotName=i=>`槽位 ${i+1}`
+const slotName=i=>`${i+1} 号位`
 const itemKey=item=>item?[item.gun,item.level,item.rarity,item.affix].join(':'):''
 const sameItem=(a,b)=>itemKey(a)===itemKey(b)
 const validOffer=o=>uint(o?.id)&&o.id>0&&weaponId(o.gun)&&uint(o.level)&&o.level<=lootTuning.maxLevel&&
@@ -108,11 +108,11 @@ function describeWeapon(node,id,item=null,brief=false,player=null,slot=0){
   const name=el('strong','qm-name',w.name),kind=el('p','qm-quiet',`${w.type} · ${elements[w.element]}`)
   node.replaceChildren(name,kind)
   if(meta&&affix){
-    node.append(el('p',`qm-quality qm-quality-${item.rarity}`,`${meta.name} · Lv. ${item.level}`),
-      el('p','qm-quiet',meta.info),el('p','qm-affix',`${mechanism?'传说机制':'词缀'} · ${affix.name} · ${affix.info}`))
+    node.append(el('p',`qm-quality qm-quality-${item.rarity}`,`${meta.name} · +${item.level}`),
+      el('p','qm-quiet',meta.info),el('p','qm-affix',item.affix?`${mechanism?'传说属性':'武器属性'} · ${affix.name} · ${affix.info}`:affix.name))
   }
-  node.append(el('p','qm-stats',`主射 · 原始单次命中 ${number(damage)}${w.pellets>1?` × ${w.pellets} 弹片`:''}`),
-    el('p','qm-stats',`弹匣上限 ${capacity} 发 · 原始换弹 ${number(reload)} 秒`))
+  node.append(el('p','qm-stats',`主射 · 单次基础伤害 ${number(damage)}${w.pellets>1?` × ${w.pellets} 弹片`:''}`),
+    el('p','qm-stats',`弹匣上限 ${capacity} 发 · 基础换弹 ${number(reload)} 秒`))
   if(!brief)node.append(el('p','qm-purpose',`主射 · ${w.info}`),
     el('p','qm-alt',`副射 · ${w.alt.name}（耗弹 ${ammo} 发）`),el('p','qm-quiet',w.alt.info))
 }
@@ -313,7 +313,7 @@ export function armory(menu){
   replay.onclick=()=>apply(seed.value)
   roll.onclick=()=>apply(rollArmory(draft).code)
   const actions=group('qm-bar qm-save',reset,note,save)
-  text(note,'◆ 起手武器。先选槽位再选枪，点已装备的枪换位。')
+  text(note,'◆ 起手武器。先选枪位再选枪，点已装备的枪换位。')
   root.append(group('qm-bar qm-draw',selector,group('qm-tabbar qm-seedbar',roll,seed,replay)),
     group('qm-bar qm-choicebar',tabs,sets),group('qm-catalog',grid,info),actions)
   const show=()=>modal(menu,'armory','起始配装',{root,render})
@@ -344,7 +344,7 @@ function readKit(g){
 }
 function access(menu,d,kind){
   if(!menu.g.online||menu.g.me?.online===false)return '连接中断，重连后可操作。'
-  if((kind==='smith'||kind==='peddler')&&d.phase!=='forge')return '只能在锻造阶段操作。'
+  if((kind==='smith'||kind==='peddler')&&d.phase!=='forge')return '到营地后才能操作。'
   if(kind==='claim'&&!claimPhases.includes(d.phase))return '仅可在远征中领取。'
   if(menu.g.state?.paused)return '远征已暂停，继续后再操作。'
   if(menu.g.state?.wait)return '战场准备中，请稍候。'
@@ -357,7 +357,7 @@ function access(menu,d,kind){
 }
 function physicalReason(menu,d,o){
   if(!o)return '此掉落已不可领取。'
-  if(!grounded(o))return d.phase==='forge'?'':'血契候选只能在锻造阶段领取。'
+  if(!grounded(o))return d.phase==='forge'?'':'用生命换的枪只能在营地领取。'
   const room=claimRoom(menu.g),p=menu.g.me
   if(!Number.isFinite(room?.time)||!Number.isFinite(o.expires))return '等待掉落时间同步…'
   if(o.expires<=room.time)return '掉落已过期，无法领取。'
@@ -404,26 +404,26 @@ function lootView(menu){
   const offers=el('div','qm-offers'),empty=el('p','qm-empty'),items=new Map()
   const inspection=el('div','qm-inspect'),heading=el('h3','qm-heading','替换装备')
   heading.tabIndex=-1
-  const pick=selectSlot('替换槽位','选择一件当前装备')
+  const pick=selectSlot('替换哪把枪','选择要换下的枪')
   const compare=el('div','qm-compare'),before=el('div','qm-weapon'),after=el('div','qm-weapon')
   const current=el('div','qm-card'),roll=el('div','qm-card'),currentLabel=el('h4','qm-heading')
-  const currentEmpty=el('p','qm-quiet','选择槽位以比较。'),rollEmpty=el('p','qm-quiet','此掉落已不可领取。')
+  const currentEmpty=el('p','qm-quiet','选一把枪，比较属性。'),rollEmpty=el('p','qm-quiet','此掉落已不可领取。')
   const claim=button('领取并替换','action warm'),note=status()
   let inspecting=null,reviewed='',scope=null
   pick.select.value='-1'
   current.append(currentLabel,before,currentEmpty);roll.append(el('h4','qm-heading','掉落装备'),after,rollEmpty)
   compare.append(current,roll);inspection.append(heading,pick.label,compare,claim,note)
-  const hint=el('p','qm-quiet','靠近掉落物即可更换武器。地面装备会过期，血契武器须在离开锻造区前领取。')
+  const hint=el('p','qm-quiet','靠近地上的枪才能领取。用生命换的枪，请在本区营地领走。')
   root.append(hint)
   root.append(empty,offers,inspection)
   const find=d=>d.offers?.find(o=>o.id===inspecting)
   function reason(d,o,slot){
     const physical=physicalReason(menu,d,o)
     if(physical)return physical
-    if(!isSlot(slot))return '请选择要替换的槽位。'
+    if(!isSlot(slot))return '请先选要换下的枪。'
     if(!gearItem(d.player,slot))return '等待当前装备同步…'
-    if(d.player.loadout.some((id,i)=>i!==slot&&id===o.gun))return '同型号武器只能装在一个槽位。'
-    return sameItem(o,d.equipped[slot])?'已装备相同的武器与词缀，无需替换。':''
+    if(d.player.loadout.some((id,i)=>i!==slot&&id===o.gun))return '已有这把枪，请选它所在的枪位。'
+    return sameItem(o,d.equipped[slot])?'武器和属性都一样，无需替换。':''
   }
   const review=(d,o,slot)=>JSON.stringify([d.scope,d.kit,o?.id,itemKey(o),o?.ground,o?.expires,slot,itemKey(d.equipped[slot])])
   function inspect(id){
@@ -440,14 +440,14 @@ function lootView(menu){
       let row=items.get(o.id)
       if(!row){
         const node=button('','qm-offer'),name=el('strong'),quality=el('span'),availability=el('span','qm-offer-state')
-        node.append(name,quality,availability,el('small','','检视'))
+        node.append(name,quality,availability,el('small','','查看'))
         node.onclick=()=>inspect(o.id)
         items.set(o.id,row={node,name,quality,availability});offers.append(node)
       }
       text(row.name,guns[o.gun].name)
       text(row.quality,`${rarities[o.rarity].name} · Lv. ${o.level}`)
       const unavailable=access(menu,d,'claim')||physicalReason(menu,d,o)
-      text(row.availability,unavailable||(grounded(o)?'地面掉落 · 可领取':'血契候选 · 锻造领取'))
+      text(row.availability,unavailable||(grounded(o)?'地面掉落 · 可领取':'用生命换的枪 · 营地领取'))
       const state=unavailable?'unavailable':'nearby'
       if(row.node.dataset.availability!==state)row.node.dataset.availability=state
       const pressed=String(inspecting===o.id)
@@ -460,7 +460,7 @@ function lootView(menu){
     const o=find(d),slot=selected(pick.select),item=d.equipped[slot]
     for(const i of slots){
       const w=d.equipped[i],duplicate=o&&d.player.loadout.some((id,j)=>j!==i&&id===o.gun)
-      text(pick.choices[i],`${slotName(i)} · ${guns[w.gun].name}${duplicate?'（同型号已在另一槽）':''}`)
+      text(pick.choices[i],`${slotName(i)} · ${guns[w.gun].name}${duplicate?'（已装备同款枪）':''}`)
       pick.choices[i].disabled=!!duplicate
     }
     text(currentLabel,item?`当前装备 · ${slotName(slot)}`:'当前装备')
@@ -505,7 +505,7 @@ function pane(menu,kind,kicker){
   root.dataset.kind=kind
   function render(d){
     text(wallet,coinLabel(d))
-    text(timer,d.phase==='forge'&&!menu.g.state.solo&&uint(menu.g.state.left)?`整备剩余 ${menu.g.state.left} 秒`:d.phase==='play'&&!menu.g.state.paused?'战斗仍在继续':'')
+    text(timer,d.phase==='forge'&&!menu.g.state.solo?'全员准备后出发':d.phase==='play'&&!menu.g.state.paused?'战斗仍在继续':'')
     text(note,access(menu,d,kind==='peddler'?kind:kind==='smithy'?'smith':'claim')||stateOf(menu).note?.value||'')
   }
   return {root,header,render,note}
@@ -603,11 +603,11 @@ function buildGrid(menu){
 }
 
 function packView(menu){
-  const shell=pane(menu,'spoils','远征档案'),loot=lootView(menu)
-  const sheet=button('构筑总览'),near=button('地面装备'),nav=group('qm-tabbar',sheet,near)
+  const shell=pane(menu,'spoils','我的装备'),loot=lootView(menu)
+  const sheet=button('装备与属性'),near=button('地面装备'),nav=group('qm-tabbar',sheet,near)
   const hero=el('div','qm-hero'),stats=el('div','qm-stats-list')
   const statsPanel=group('qm-stat-panel',hero,stats,
-    el('p','qm-foot','DPS 按无甲单体持续主射估算，弓与轨道枪按满蓄，浮炮按单座，不计换弹、弱点和条件触发。'))
+    el('p','qm-foot','秒伤按持续主射无甲敌人估算。弓和轨道枪按满蓄，浮炮按单座。不计换弹、弱点和额外触发的效果。'))
   const ammo=el('p','qm-link'),badge=buildGrid(menu),weapon=el('p','qm-quiet')
   let showingLoot=false,review='',confirm='',scope='',heroId=null
   const picker=loadoutPicker(menu,()=>{confirm=''})
@@ -616,7 +616,7 @@ function packView(menu){
     b.onclick=()=>{if(other!==picker.slot)order(menu,'spoils',review,{type:'market',action:'swap',slot:picker.slot,other})}
     return b
   })
-  const donate=button('交给队友','qm-button qm-alert')
+  const donate=button('放下武器给队友','qm-button qm-alert')
   donate.onclick=()=>{
     const d=readKit(menu.g),w=d.equipped[picker.slot]
     if(menu.g.state.solo||d.market?.recast?.slot===picker.slot||!donatable(w)||access(menu,d,'claim'))return
@@ -641,8 +641,8 @@ function packView(menu){
       hero.replaceChildren(el('i',`portrait h${p.hero??0}`),group('',el('b','qm-name',h.name),el('p','qm-quiet',h.role)))
     }
     const rows=[['生命',`${Math.ceil(p.hp??0)} / ${a.life}`],['护盾',`${Math.ceil(p.sh??0)} / ${a.shield}`],
-      [gun.name+(gun.primary==='sentry'?' · 单座 DPS':' · DPS'),String(Math.round(a.dps))],['直击倍率','×'+number(a.scale)],
-      ['弱点暴击',a.weak?'命中 ×'+number(a.weak):'不触发'],['本局暴击',a.crits+' 次'],
+      [gun.name+(gun.primary==='sentry'?' · 单座秒伤':' · 秒伤'),String(Math.round(a.dps))],['直接伤害倍率','×'+number(a.scale)],
+      ['弱点暴击',a.weak?'伤害 ×'+number(a.weak):'不触发'],['本局暴击',a.crits+' 次'],
       ['幸运一击',number(a.lucky*100)+'%'],[elements[gun.element]+'印记',`命中 ${number(a.mark)} 秒`],
       ['基础移速',number(a.speed)+' m/s'],['冲刺冷却',number(a.dash)+' 秒'],
       ['F / G 冷却',number(a.skill)+' / '+number(a.tactic)+' 秒']]
@@ -650,7 +650,7 @@ function packView(menu){
     const marks=equippedEngravings(p,i),pair=activeResonance(p,i)
     effects.hidden=!marks.length&&!pair
     etched.hidden=!marks.length;linked.hidden=!pair
-    text(etched,marks.length?'生效铭刻　'+marks.join('　')+'。点数为减免前伤害。':'')
+    text(etched,marks.length?'生效铭刻　'+marks.join('　')+'。伤害未扣除敌人减免。':'')
     text(linked,pair?.summary??'')
     text(ammo,`弹量 ${p.ammo?.[i]??'—'} / ${a.cap}　空仓换弹 ${number(a.load)} 秒`)
     text(weapon,`${gun.type} · ${gun.info}　${gun.alt.name} · ${gun.alt.info}　${w.affix?affixes[w.affix].info:''}`)
@@ -677,7 +677,7 @@ function packView(menu){
       text(b,'换至 '+(i+1)+' 号位');available(b,!gate)
     })
     donate.hidden=d.market?.recast?.slot===picker.slot||menu.g.state.solo||!menu.g.state.players.some(other=>other.id!==d.player.id&&other.online)||!donatable(d.equipped[picker.slot])
-    text(donate,confirm===review?'确认放下，改用空仓初始枪':'交给队友')
+    text(donate,confirm===review?'确认放下，换成空弹匣的初始枪':'放下武器给队友')
     available(donate,!gate)
   }
   return {root:shell.root,render,inspect(id){toggle(true);loot.inspect(id)}}
@@ -712,14 +712,14 @@ function purchasePreview(d,item,slot){
     const proposal={...p,loadout:[...p.loadout],gear:[...d.equipped]}
     proposal.loadout[slot]=item.gun;proposal.gear[slot]=item
     const old=Math.round(loadoutSheet(p,slot).dps),next=Math.round(loadoutSheet(proposal,slot).dps)
-    info.synergy=`单体 DPS 预估 ${old} → ${next}`
+    info.synergy=`预计单体秒伤 ${old} → ${next}`
     info.down=next<old
-    if(d.market?.recast?.slot===slot)info.reason='请先向工匠确认词缀'
+    if(d.market?.recast?.slot===slot)info.reason='先去工匠选属性'
     if(owned>=0&&owned!==slot)info.reason=`请改选 ${owned+1} 号位`
     if(sameItem(w,item))info.reason='已装备相同武器'
   }else if(kind==='upgrade'){
-    Object.assign(info,{title:'流金淬印',eyebrow:'附赠熟练烙印',quality:3,glyph:'jump',
-      desc:`${guns[w.gun].name} 等级 +1，本局再拾取同名武器时保留此等级下限。`,label:`强化 ${guns[w.gun].name}`})
+    Object.assign(info,{title:'升级武器',eyebrow:'等级 +1',quality:3,glyph:'jump',
+      desc:`${guns[w.gun].name} +${w.level} → +${w.level+1}。本局再拿到同款枪时，至少 +${w.level+1}。`,label:`升级 ${guns[w.gun].name}`})
     if(w.level>=upgradeLimit(d.act))info.reason='已达本区等级上限'
   }else info.reason='商品暂不可用'
   if(item.sold)info.reason='售罄'
@@ -728,9 +728,9 @@ function purchasePreview(d,item,slot){
 }
 
 function shelf(menu,goal){
-  const shell=pane(menu,'peddler','每次进货 · 六件珍藏')
+  const shell=pane(menu,'peddler','购买装备')
   const shuffle=button('刷新货架'),grid=el('div','qm-shelf')
-  const slotbar=group('qm-tabbar',el('b','qm-heading','替换或强化'))
+  const slotbar=group('qm-tabbar',el('b','qm-heading','替换或升级'))
   let slot=goal?.slot??hotSlot(menu),review='',confirm=null,revision=null,scope=''
   const fromSmith=!!goal
   if(fromSmith){
@@ -803,13 +803,13 @@ function shelf(menu,goal){
     text(shuffle,d.market?`刷新货架　◆ ${d.market.price}`:'正在进货…')
     available(shuffle,!gate&&d.market&&d.coins>=d.market.price)
     cards.forEach(update=>update(d,gate))
-    if(confirm!=null&&!gate)text(shell.note,'再次点击确认购买，切换槽位可取消。')
+    if(confirm!=null&&!gate)text(shell.note,'再次点击确认购买，换个枪位可取消。')
   }
   return {root:shell.root,render}
 }
 
 export function peddler(menu,goal){
-  if(!reopen(menu,'peddler'))modal(menu,'peddler','行脚商 · 浮沙集',shelf(menu,goal))
+  if(!reopen(menu,'peddler'))modal(menu,'peddler','行商 · 购买装备',shelf(menu,goal))
 }
 
 // Hand off to a real offer. Never default to overwriting the only rare gun.
@@ -921,7 +921,7 @@ function pairWorkbench(menu,onChange){
     }
     const current=p.resonance,short=plan.reload.price-d.coins
     const replacing=current&&!plan.element.active&&!plan.reload.active
-    const reason=d.market?.recast?'请先选词缀':d.coins===null?'同步铸币中…':
+    const reason=d.market?.recast?'先选属性':d.coins===null?'同步铸币中…':
       short>0&&(!current||plan.element.eligible||replacing)?'还差 '+short+' 铸币':
       replacing?'将替换 '+current.slots.map(i=>guns[d.equipped[i].gun].name).join(' + '):''
     text(hint,reason);hint.hidden=!reason
@@ -935,18 +935,55 @@ function smithView(menu){
   const twins=pairWorkbench(menu,()=>{confirmRisk=false;ui.note=null})
   const picker=loadoutPicker(menu,()=>{confirmRisk=false;twins.reset();ui.note=null},true)
   const controls=new Map(),recast=el('div','qm-recast')
+  const title=el('strong'),paid=el('span')
+  paid.setAttribute('role','status')
+  recast.append(group('qm-roll-heading',title,paid))
   const resolution=['keep','accept'].map(action=>{
     const b=button('','qm-choice'),name=el('b'),desc=el('p')
-    b.append(el('small','',action==='keep'?'保留原词缀':'替换为新词缀'),name,desc)
+    b.dataset.action=action
+    b.append(el('small','',action==='keep'?'保留原属性':'使用新属性'),name,desc)
     b.onclick=()=>{
       const pending=readKit(menu.g).market?.recast
       if(pending&&pending.id===pendingId)order(menu,'smithy',review,{type:'market',action,id:pending.id})
     }
     recast.append(b);return {b,name,desc}
   })
+  const changes=group('qm-roll-diff')
+  recast.append(changes)
+  let rollKey=''
+  function compare(d,pending,gate){
+    const i=pending.slot,w=d.equipped[i],p=d.player,price=smithPrice(p,'recast',i,d.act)
+    text(title,guns[w.gun].name+' · 选择属性')
+    text(paid,gate||ui.note?.value||('已付 '+price+' 铸币 · 选择不再扣费'))
+    for(const {b} of resolution)available(b,!gate)
+    const key=JSON.stringify([review,pending,p.mods])
+    if(rollKey===key)return
+    rollKey=key
+    resolution.forEach(({name,desc},j)=>{
+      const a=affixes[j?pending.affix:w.affix]
+      text(name,a.name);text(desc,a.info)
+    })
+    // Price has already been paid. Compare the same physical gun on both
+    // cards, including the player's capacity, ammo cost and reload bonuses.
+    const alt={...p,gear:d.equipped.map((item,j)=>i===j?{...item,affix:pending.affix}:item)}
+    const before=loadoutSheet(p,i),after=loadoutSheet(alt,i)
+    const rows=[
+      ['基础伤害',before.raw,after.raw,'',1],
+      ['弹匣容量',before.cap,after.cap,' 发',1],
+      ['空仓换弹',before.load,after.load,' 秒',-1],
+      ['副射耗弹',gearAltAmmo(p,i),gearAltAmmo(alt,i),' 发',-1]
+    ]
+    const deltas=rows.filter(([,a,b])=>number(a)!==number(b)).map(([label,a,b,unit,sign])=>{
+      const stat=el('span','',label+' '+number(a)+' → '+number(b)+unit)
+      stat.dataset.up=String((b-a)*sign>0)
+      return stat
+    })
+    changes.hidden=!deltas.length
+    changes.replaceChildren(el('b','','换新后'),...deltas)
+  }
   function reason(d,action,price){
     const slot=picker.slot
-    if(d.market?.recast)return '请先选词缀'
+    if(d.market?.recast)return '先选属性'
     if(action==='risk'){
       if(d.riskUsed)return '本区已使用'
       if(!slots.every(i=>gearItem(d.player,i)))return '等待装备同步'
@@ -954,7 +991,7 @@ function smithView(menu){
       if(d.equipped.every(w=>w.rarity>tier||w.rarity===tier&&w.level>=upgradeLimit(d.act)))return '暂无更优装备'
       if(!Number.isFinite(d.hp)||d.hp<lootTuning.riskHP+lootTuning.minRiskHP)return `需 ${lootTuning.riskHP+lootTuning.minRiskHP} 生命`
     }else if(!gearItem(d.player,slot))return '等待装备同步'
-    else if(price===null)return action==='upgrade'?'本区已满级':'普通枪不可重铸'
+    else if(price===null)return action==='upgrade'?'本区已满级':'需精良或以上'
     return d.coins===null?'等待铸币同步':d.coins<price?`还差 ${price-d.coins} 铸币`:''
   }
   for(const action of actions){
@@ -984,11 +1021,18 @@ function smithView(menu){
     group('qm-gains',group('',unit,damage),group('',el('small','','单体秒伤预估'),dps),gain),
     group('qm-bill',upgrade,quote),memory,shell.note)
 
-  const affix=el('b','qm-heading'),current=el('p'),riskText=el('p')
+  const affix=el('b','qm-heading'),current=el('p'),help=el('p','qm-quiet')
+  const riskTitle=el('b','qm-heading'),riskText=el('p'),riskFee=el('p','qm-quiet')
+  const collect=button('去背包领取','qm-buy qm-collect')
+  collect.onclick=()=>{
+    const d=readKit(menu.g),offer=d.offers?.find(o=>!grounded(o))
+    if(menu.mode==='smithy'&&offer&&!access(menu,d,'claim'))inspectLoot(menu,offer.id)
+  }
+  const bench=group('qm-bench',forge,twins.root)
   const lower=group('qm-trades',
-    group('qm-job',group('',affix,current,el('p','qm-quiet','付费看新词缀，保留原词缀也扣费。')),controls.get('recast')),
-    group('qm-job qm-risk',group('',el('b','qm-heading','血契换铸 · 每区一次'),riskText),controls.get('risk')))
-  shell.root.append(picker.root,recast,group('qm-bench',forge,twins.root),lower)
+    group('qm-job qm-attribute',group('',affix,current,help),controls.get('recast')),
+    group('qm-job qm-risk',group('',riskTitle,riskText,riskFee),controls.get('risk'),collect))
+  shell.root.append(picker.root,recast,bench,lower)
 
   function render(d){
     const slot=picker.slot,w=d.equipped[slot],gun=guns[w.gun],p=d.player
@@ -999,19 +1043,21 @@ function smithView(menu){
     if(receipt&&!ui.pending){
       const {target,slot:i,price,scope,kit}=receipt
       if(d.synced&&scope===d.scope&&d.kit!==kit&&sameItem(d.equipped[i],target))
-        feedback(menu,'smith',`${guns[target.gun].name} 已淬炼至 +${target.level} · 消耗 ${price} 铸币`)
+        feedback(menu,'smith',`${guns[target.gun].name} 已升级至 +${target.level} · 消耗 ${price} 铸币`)
       receipt=null
     }
     shell.render(d);picker.render(d)
     const newRoll=pending&&pendingId!==pending.id
     recast.hidden=!pending;pendingId=pending?.id
+    picker.root.hidden=bench.hidden=lower.hidden=!!pending
+    text(shell.header.children[0],pending?'本次刷新':'选择一把武器')
     if(pending){
-      resolution.forEach(({b,name,desc},i)=>{
-        const a=affixes[i?pending.affix:d.equipped[pending.slot].affix]
-        text(name,`${guns[d.equipped[pending.slot].gun].name} · ${a.name}`);text(desc,a.info);available(b,!gate)
-      })
+      compare(d,pending,gate)
+      if(newRoll){
+        recast.scrollIntoView?.({block:'nearest'})
+        resolution[0].b.focus?.({preventScroll:true})
+      }
     }
-    if(newRoll)recast.scrollIntoView?.({block:'nearest'})
 
     const max=upgradeLimit(d.act),price=smithPrice(p,'upgrade',slot,d.act)
     const gear=d.equipped.map((x,i)=>slot===i?{...x,level:x.level+1}:x)
@@ -1035,15 +1081,28 @@ function smithView(menu){
     text(dps,String(Math.round(before.dps))+(after?' → '+Math.round(after.dps):''))
     const synced=!!gearItem(p,slot)
     text(gain,after?'+'+number((after.raw/before.raw-1)*100)+'%':synced?'已满级':'同步中')
-    text(memory,!synced?'等待装备同步。':after?`淬炼后，本局再拾取${gun.name}至少 +${w.level+1}。`:
-      max<lootTuning.maxLevel?`下一区可淬炼至 +${upgradeLimit(d.act+1)}。`:'已达本局等级上限。')
+    text(memory,!synced?'等待装备同步。':after?`升级后，本局再拿到${gun.name}至少 +${w.level+1}。`:
+      max<lootTuning.maxLevel?`下一区可升级至 +${upgradeLimit(d.act+1)}。`:'已达本局等级上限。')
     const low=price!==null&&d.coins!==null&&d.coins<price
     quote.dataset.low=String(low)
     text(quote,price===null||d.coins===null?coinLabel(d):low?`还差 ${price-d.coins} 铸币`:`铸币 ${d.coins} → ${d.coins-price}`)
-    text(affix,gun.name+' · '+affixes[w.affix].name);text(current,affixes[w.affix].info)
+    text(affix,gun.name+' · '+affixes[w.affix].name)
+    current.hidden=!w.affix
+    text(current,w.affix?affixes[w.affix].info:'')
+    text(help,w.rarity?smithActions.recast.info:'普通枪不能刷新属性。换一把精良或更好的枪。')
     const hp=Number.isFinite(d.hp)?Math.ceil(d.hp):null
-    text(riskText,d.riskUsed?'本区已换铸。候选装备在背包的待领页。':
-      `消耗 ${lootTuning.riskHP} 生命${hp!==null&&hp>=lootTuning.riskHP?'（'+hp+' → '+(hp-lootTuning.riskHP)+'）':''}，换一把 +${max} ${d.act?'传说':'稀有'}武器。离开前在背包领取。`)
+    const reward=d.riskUsed&&d.offers?.find(o=>!grounded(o))
+    const fee=smithPrice(p,'risk',slot,d.act)
+    const loss=lootTuning.riskHP
+    text(riskTitle,d.riskUsed?(reward?guns[reward.gun].name+' +'+reward.level+' · 待领取':'本区已换过枪'):
+      '随机'+(d.act?'传说':'稀有')+'枪 +'+max+' · 每区一次')
+    text(riskText,d.riskUsed?(reward?'离开本区前，去背包选一把枪替换。':'下一区可再次换枪。'):
+      '消耗 '+loss+' 生命'+(hp!==null&&hp>=loss?'（'+hp+' → '+(hp-loss)+'）':'')+'和 '+fee+' 铸币。')
+    riskFee.hidden=d.riskUsed
+    text(riskFee,d.riskUsed?'':'换到的枪须在本区营地打开背包领取。')
+    controls.get('risk').hidden=!!reward
+    collect.hidden=!reward
+    available(collect,!!reward&&!gate)
 
     twins.render(d,slot,gate)
     for(const [action,b] of controls){
@@ -1052,9 +1111,9 @@ function smithView(menu){
       available(b,!gate&&!why)
       b.setAttribute('aria-busy',String(busy))
       if(action==='upgrade'){
-        text(b,busy?'淬炼中…':cost===null||pending?why:`淬炼至 +${w.level+1}　◆ ${cost}`)
+        text(b,busy?'升级中…':cost===null||pending?why:`升级至 +${w.level+1}　◆ ${cost}`)
       }else{
-        const label=action==='risk'&&confirmRisk?'确认扣血':smithActions[action].name
+        const label=action==='risk'&&confirmRisk?'确认换枪':smithActions[action].name
         text(b,label+'\n'+(busy?'确认中…':why||'◆ '+cost))
       }
     }
@@ -1062,7 +1121,7 @@ function smithView(menu){
   return {root:shell.root,render}
 }
 export function smithy(menu){
-  if(!reopen(menu,'smithy'))modal(menu,'smithy','工匠 · 双子熔炉',smithView(menu))
+  if(!reopen(menu,'smithy'))modal(menu,'smithy','工匠 · 武器升级',smithView(menu))
 }
 export function talents(menu){
   if(!reopen(menu,'tuning'))modal(menu,'tuning','出征星图',starTree(menu))
@@ -1084,8 +1143,8 @@ export function refreshQuartermaster(menu){
     else if(d.synced&&(d.kit!==pending.kit||(pending.risk&&d.riskUsed)||
       pending.kind==='market'&&d.market&&d.market.rev!==pending.market||
       pending.kind==='relic'&&d.player.mods[pending.boon]<pending.rank)){
-      const done={element:'',reload:'',recast:'重铸完成，选择保留原词缀或替换。',keep:'已保留原词缀。',accept:'已替换词缀。',
-        refresh:'货架已更新。',swap:'已交换槽位。',buy:'交易完成。',risk:'血契装备已送至背包的待领页。',
+      const done={element:'',reload:'',recast:'',keep:'已保留原属性。',accept:'已使用新属性。',
+        refresh:'货架已更新。',swap:'已交换枪位。',buy:'交易完成。',risk:'新枪已送到背包，记得领取。',
         donate:'旧武器已落地，队友可来领取。',share:'秘卷已放下。'}
       clearPending(ui);feedback(menu,pending.kind,done[pending.action]??'个人装备已更新。')
     }

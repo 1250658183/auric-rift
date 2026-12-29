@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {mkdirSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
-import {watchCamp} from './camp-transition.js'
+import {standAtChest,watchCamp} from './camp-transition.js'
 import {runes} from '../shared/rules.js'
 import {smithPrice} from '../shared/loot.js'
 import {grantCoins} from '../server/loot.js'
@@ -17,8 +17,9 @@ if(process.argv[2]==='fixture'){
     if(this.solo&&this.phase==='play'&&this.t===45&&!this.fixture){
       this.fixture=true
       const p=this.players[0]
-      this.enemies=[];this.queue=[]
+      this.enemies=[];this.queue=[];this.site=4;this.group=4
       this.forge(true)
+      standAtChest(this)
       grantCoins(p,55)
       p.options=[4,19,16]
       return
@@ -60,29 +61,28 @@ if(process.argv[2]==='fixture'){
       await page.waitForTimeout(500)
       await page.screenshot({path:out+'/'+name+'.jpg',quality:90})
     }
-    const press=async (key,id)=>touch?page.tap('#campNav [data-camp='+id+']'):page.keyboard.press(key)
     const close=async()=>{await page.click('#close');await page.locator('#curtain').waitFor({state:'hidden'})}
     try{
       await page.goto('http://127.0.0.1:'+port+'/rift/')
       await page.click('#solo')
-      await page.waitForSelector('#campNav')
+      await camp.arrived()
       await page.waitForTimeout(1900)
       assert.equal(state.phase,'forge')
       assert.equal(await page.isVisible('#curtain'),false)
       assert.equal(await page.isVisible('#campReady'),false)
       await shot('camp')
-      await press('b','spoils');await page.waitForSelector('.qm-stats-list')
+      await camp.visit('spoils');await page.waitForSelector('.qm-stats-list')
       await shot('pack');await close()
-      await press('j','peddler');await page.waitForSelector('.qm-shelf')
+      await camp.visit('peddler');await page.waitForSelector('.qm-shelf')
       assert.equal(await page.locator('.qm-shelf .qm-buy').count(),6)
       const rev=inv.market.rev,coins=inv.coins
       await page.getByRole('button',{name:/刷新货架/}).click()
       await shot('market')
       assert.notEqual(inv.market.rev,rev);assert.ok(inv.coins<coins)
       await close()
-      await press('k','smithy');await page.waitForSelector('[data-mode=smithy] .qm-slot')
+      await camp.visit('smithy');await page.waitForSelector('[data-mode=smithy] .qm-slot')
       await shot('smithy');await close()
-      if(touch)await press('h','blessing')
+      if(touch)await camp.visit('blessing')
       else await page.keyboard.press('e')
       await page.waitForSelector('#draftPage')
       assert.equal(await page.locator('#draftPage .gift').count(),3)
@@ -107,13 +107,13 @@ if(process.argv[2]==='fixture'){
       assert.equal(choice.etch,rune);assert.ok(state.players[0].runes&(1<<rune))
       await shot('claimed')
       assert.equal(inv.coins,balance+6)
-      await press('b','spoils')
+      await camp.visit('spoils')
       const sigil=page.locator('.qm-sigil[data-kind="rune"]').filter({hasText:runes[rune].name})
       await sigil.click()
       assert.ok((await page.textContent('.qm-badges .qm-quiet')).includes(runes[rune].info))
       await page.locator('.qm-effects:visible').filter({hasText:runes[rune].name}).waitFor()
       await shot('engraving');await close()
-      await press('k','smithy')
+      await camp.visit('smithy')
       await page.waitForSelector('[data-mode=smithy] .qm-bench')
       const upgrade=page.locator('.qm-bench [data-action="upgrade"]')
       const before=inv,level=before.gear[0].level,price=smithPrice(before,'upgrade',0,state.act)

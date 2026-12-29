@@ -10,11 +10,28 @@ import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
 import {grantCoins} from '../server/loot.js'
 import {smithPrice} from '../shared/loot.js'
-import {dist} from '../shared/rules.js'
+import {angle,diff,dist} from '../shared/rules.js'
+import {campSites,nearCamp} from '../shared/camp.js'
+import {maps} from '../shared/maps.js'
+import {ground} from '../shared/terrain.js'
+
+const chest=p=>p.stations.find(s=>s.kind==='blessing')
+const nearby=p=>nearCamp(p,p.stations,maps[0])
 
 const host='127.0.0.1',timeoutCamp=process.env.CAMP_TIMEOUT==='1'
 if(process.argv[2]==='fixture'){
-  const step=Run.prototype.step
+  const {start,step}=Run.prototype
+  // Set the pose before the loading handshake. The real client keeps its
+  // current view through the transition instead of adopting a new camp yaw.
+  Run.prototype.start=function(...args){
+    start.apply(this,args)
+    const site=this.map.points[1],to=chest({stations:campSites(this.players[0],this.map,1)})
+    const a=angle(site,to)
+    for(const [i,p] of this.players.entries()){
+      const offset=i?-.55:.55,x=site.x+offset*Math.cos(a),z=site.z+offset*Math.sin(a)
+      Object.assign(p,{x,z,y:ground(this.map,x,z),yaw:angle({x,z},to),pitch:0})
+    }
+  }
   Run.prototype.step=function(inputs){
     if(!this.solo&&this.phase==='play'&&this.online.length===2&&this.t===45&&!this.fixture){
       this.fixture=true
@@ -46,19 +63,44 @@ if(process.argv[2]==='fixture'){
     const page=await browser.newPage({viewport:touch?{width:844,height:390}:{width:1280,height:800},
       hasTouch:touch,isMobile:touch})
     page.setDefaultTimeout(18000)
-    const q={page,touch,name:touch?'touch':'desktop',choices:[],ready:[],
+    const q={page,touch,name:touch?'touch':'desktop',choices:[],ready:[],frames:0,approach:new Set(),
       get me(){return q.state?.players.find(p=>p.id===q.id)},
       press:selector=>touch?page.tap(selector):page.click(selector),
       station:(key,id)=>touch?page.tap('#campNav [data-camp='+id+']'):page.keyboard.press(key)}
     team.push(q)
-    await page.addInitScript(()=>localStorage.setItem('auric-profile-1',JSON.stringify({mute:true,quality:'low'})))
+    await page.addInitScript(touch=>{
+      localStorage.setItem('auric-profile-1',JSON.stringify({mute:true,quality:'low'}))
+      if(touch)return
+      // Headless focus cannot grant native pointer lock consistently. Only
+      // emulate that permission, leaving input and game state to the client.
+      let lock=null
+      window.lockHistory=[]
+      function change(node){
+        lock=node
+        window.lockHistory.push(!!lock)
+        document.dispatchEvent(new Event('pointerlockchange'))
+      }
+      Object.defineProperty(document,'pointerLockElement',{get:()=>lock})
+      Element.prototype.requestPointerLock=function(){return Promise.resolve().then(()=>change(this))}
+      document.exitPointerLock=()=>queueMicrotask(()=>change(null))
+      document.addEventListener('mousedown',e=>{window.mouseAt={x:e.clientX,y:e.clientY}})
+    },touch)
     page.on('pageerror',e=>errors.push(q.name+' '+e.message))
     page.on('console',m=>{if(m.type()==='error')errors.push(q.name+' '+m.text())})
     page.on('websocket',ws=>{
       ws.on('framereceived',({payload})=>{
         const m=JSON.parse(payload)
         if(m.type==='welcome')q.id=m.id
-        if(m.type==='state')q.state=m
+        if(m.type==='state'){
+          q.state=m
+          if(m.phase==='forge'){
+            q.frames++
+            for(const p of m.players){
+              const d=dist(p,chest(p))
+              if(d>4.2&&d<6.8)q.approach.add(p.id)
+            }
+          }
+        }
         if(m.type==='inventory')q.inv=m
         if(m.type==='problem')errors.push(q.name+' '+m.message)
       })
@@ -72,6 +114,39 @@ if(process.argv[2]==='fixture'){
     return q
   }
 
+  async function outside(q){
+    const {page}=q
+    await page.locator('#campGuide').waitFor()
+    await page.locator('#curtain').waitFor({state:'hidden'})
+    assert.equal(q.state.phase,'forge')
+    assert.equal(q.state.left,0)
+    assert.equal(await page.isVisible('#campNav'),false)
+    assert.match(await page.innerText('#campLabel'),/营地.*米/)
+    assert.equal(await page.innerText('#campBearing'),'正前方')
+    for(const p of q.state.players){
+      assert.deepEqual(p.stations,q.me.stations)
+      assert.deepEqual(p.stations.map(s=>s.kind).sort(),['blessing','peddler','smithy'])
+      const d=dist(p,chest(p))
+      assert.ok(d>=7&&d<=10&&!nearby(p),q.name+' expected outside camp, got '+d)
+    }
+    await shot(q,'guide')
+    if(q.touch)return
+    assert.deepEqual(await page.evaluate(()=>window.lockHistory),[true],'lost lock on camp entry')
+    const {x,y}=await page.evaluate(()=>window.mouseAt),yaw=q.me.yaw
+    const turned=u=>Math.abs(diff(yaw,u.state.players.find(p=>p.id===q.id).yaw))
+    await page.mouse.move(x-180,y,{steps:3})
+    await until(()=>team.every(u=>turned(u)>.28),'mouse look on both peers')
+    await page.locator('#campBearing').filter({hasText:'向右转'}).waitFor()
+    await page.mouse.move(x,y,{steps:3})
+    await until(()=>team.every(u=>turned(u)<.02),'mouse return on both peers')
+    await page.locator('#campBearing').filter({hasText:'正前方'}).waitFor()
+    for(const key of ['h','j','k']){
+      await page.keyboard.press(key)
+      await page.locator('#toast').filter({hasText:'营地'}).waitFor()
+      assert.equal(await page.isVisible('#curtain'),false,'distant '+key+' opened a station')
+    }
+    assert.deepEqual(await page.evaluate(()=>window.lockHistory),[true])
+  }
   async function atCamp(q){
     const {page}=q
     await page.locator('#campNav').waitFor()
@@ -79,6 +154,9 @@ if(process.argv[2]==='fixture'){
     await page.locator('#scene').waitFor()
     assert.equal(q.state.phase,'forge')
     assert.equal(q.state.players.length,2)
+    assert.ok(nearby(q.me),q.name+' not within reach')
+    await page.locator('#campGuide').waitFor({state:'hidden'})
+    if(!q.touch)await page.waitForFunction(()=>!!document.pointerLockElement)
     if(q.me.choice!==null){
       const button=page.locator('#campReady:enabled')
       await button.waitFor()
@@ -98,6 +176,8 @@ if(process.argv[2]==='fixture'){
     const kind=q.touch?'awakening':'common'
     const card=page.locator('#draftPage .gift[data-boon-kind='+kind+']').first()
     const i=Number(await card.getAttribute('data-choice'))
+    assert.equal(await page.evaluate(()=>!!document.pointerLockElement),false)
+    assert.doesNotMatch(await page.innerText('#awBar'),/\d+\s*秒/)
     q.boon=q.me.options[i]
     q.rank=q.me.mods[q.boon]+1
     if(q.touch)await card.tap()
@@ -129,7 +209,7 @@ if(process.argv[2]==='fixture'){
   }
 
   // Native touch events give the game real pointer capture on the joystick.
-  async function walk(q){
+  async function walk(q,approach=false){
     const {page,touch,me:origin}=q
     const cdp=touch&&await page.context().newCDPSession(page)
     const drag=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
@@ -140,17 +220,28 @@ if(process.argv[2]==='fixture'){
         await drag('touchStart',[{x,y}])
         await drag('touchMove',[{x,y:y-38}])
       }else await page.keyboard.down('w')
-      await until(()=>team.every(u=>dist(origin,u.state.players.find(p=>p.id===q.id))>.4),q.name+' movement on both screens')
+      await until(()=>team.every(u=>{
+        const p=u.state.players.find(p=>p.id===q.id)
+        return approach?dist(p,chest(p))<2.9:dist(origin,p)>.4
+      }),q.name+' movement on both screens')
     }finally{
       if(touch){await drag('touchEnd',[]);await cdp.detach()}
       else await page.keyboard.up('w')
     }
     assert.equal(q.me.shots,origin.shots)
+    if(approach){
+      assert.ok(team.every(u=>u.approach.has(q.id)),q.name+' missed the approach to camp')
+      assert.ok(dist(origin,q.me)>4)
+      await atCamp(q)
+      await shot(q,'arrived')
+    }
   }
   async function toggle(q,ready){
-    await q.press('#campReady')
+    if(q.touch)await q.press('#campReady')
+    else await q.page.keyboard.press('p')
     await until(()=>team.every(u=>u.state.players.find(p=>p.id===q.id)?.campReady===ready),q.name+' ready '+ready)
     await atCamp(q)
+    await q.page.locator('#campTime').filter({hasText:ready?'1/2':'0/2'}).waitFor()
     await q.page.locator('#campAction').filter({hasText:ready?'取消准备':'准备出发'}).waitFor()
     if(ready)await shot(q,q.ready.length===1?'ready':'depart')
   }
@@ -211,7 +302,8 @@ if(process.argv[2]==='fixture'){
     await b.press('#confirm')
     await b.page.locator('#roomCode').waitFor()
     await a.press('#start')
-    await Promise.all(team.map(atCamp))
+    await Promise.all(team.map(outside))
+    for(const q of team)await walk(q,true)
     const tick=a.state.t
     for(const q of team){
       assert.equal(await q.page.evaluate(()=>document.body.classList.contains('touch')),q.touch)
@@ -233,22 +325,40 @@ if(process.argv[2]==='fixture'){
       assert.equal(q.me.choice,q.boon)
     }
     await toggle(a,true)
-    assert.ok(b.state.left>5,'test reached automatic departure')
     if(timeoutCamp){
-      // Nobody clicks departure on the touch seat. Await the actual
-      // deadline with both the shop and the smith open on different clients.
+      // Keep both clients live past the former 60 s deadline, then return
+      // to camp and change readiness. Neither a missing clock nor a frozen
+      // client should count as a successful manual departure.
       await a.station('j','peddler')
       await b.station('k','smithy')
-      await until(()=>b.state.left<=2,'real camp countdown',70000)
-      assert.equal(b.state.phase,'forge')
-      assert.equal(await a.page.locator('.qm-shelf').isVisible(),true)
-      assert.equal(await b.page.locator('.qm-twins').isVisible(),true)
-    }else await b.press('#campReady')
+      const shops=[a.page.locator('.qm-shelf'),b.page.locator('.qm-twins')]
+      await Promise.all(shops.map(el=>el.waitFor()))
+      const entered=performance.now(),frames=team.map(q=>q.frames)
+      await until(()=>{
+        for(const q of team){
+          assert.equal(q.state.phase,'forge')
+          assert.equal(q.state.left,0)
+          assert.equal(q.state.t,tick)
+          assert.equal(q.me.campReady,q===a)
+        }
+        return performance.now()-entered>=61000
+      },'remain in camp beyond 60 seconds',70000)
+      for(const [i,q] of team.entries()){
+        assert.ok(q.frames-frames[i]>600,q.name+' stale camp connection')
+        assert.ok(await shops[i].isVisible())
+        await shot(q,'after-minute')
+        await close(q)
+      }
+      await toggle(a,false)
+      await pack(b)
+      await toggle(a,true)
+    }
+    await b.press('#campReady')
     await until(()=>team.every(q=>q.state.phase==='play'&&!q.state.wait&&q.state.t>tick),'shared departure')
     for(const q of team){
       await q.page.locator('#campNav').waitFor({state:'hidden'})
       await q.page.locator('#curtain').waitFor({state:'hidden'})
-      assert.deepEqual(q.ready,timeoutCamp&&q===b?[true,false]:[true,false,true])
+      assert.deepEqual(q.ready,timeoutCamp&&q===a?[true,false,true,false,true]:[true,false,true])
       assert.equal(q.choices.length,1)
       assert.equal(q.me.choice,null)
       assert.equal(q.me.campReady,false)
@@ -257,7 +367,7 @@ if(process.argv[2]==='fixture'){
       assert.deepEqual(q.state.travel,[2])
     }
     assert.deepEqual(errors,[])
-    console.log(timeoutCamp?'Full 60s camp with both shops open OK':'Two-seat camp OK: desktop and touch returned to 3D, moved, traded while ready, cancelled, inspected packs and departed together.')
+    console.log('Shared camp passed. Walked from outside, turned with simulated pointer lock, traded, cancelled and departed together'+(timeoutCamp?' after 61 seconds in both shops.':'.'))
   }catch(error){
     for(const q of team)await shot(q,'error').catch(()=>{})
     for(const q of team)console.error(q.name,{phase:q.state?.phase,left:q.state?.left,choice:q.me?.choice,ready:q.me?.campReady,

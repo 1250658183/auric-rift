@@ -7,6 +7,7 @@ import {PROTOCOL,angle,dist,padAt,RADIUS} from '../shared/rules.js'
 import {warmNavigation} from '../server/nav.js'
 import {maps} from '../shared/maps.js'
 import {preferred,toward} from './pilot.js'
+import {campPilot,atCamp} from './camp-pilot.js'
 import {withPass,withHunt,chooseTrail} from './trail-pilot.js'
 
 // STAR_CACHE=1 follows the actual post-clear objective, with no test endpoints.
@@ -47,6 +48,12 @@ if(market&&(hunt||pass||process.env.FULL))throw Error('Run MARKET=1 as a standal
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
 const url=new URL('stream',base);url.protocol=base.protocol==='https:'?'wss:':'ws:'
 const all=[]
+function approachCamp(q){
+  const {state:s,me:p}=q
+  if(atCamp(s,p))return true
+  q.send({type:'commands',epoch:s.epoch,kit:p.kit,cmd:[campPilot(s,p,++q.n),campPilot(s,p,++q.n)]})
+  return false
+}
 // Keep bot-only pathfinding work out of the transport measurements.
 for(const map of maps)warmNavigation(map,[RADIUS])
 async function until(condition,ms=8500){
@@ -213,7 +220,9 @@ try{
       console.log(name,'t',+s.time.toFixed(1),'revives',s.revives,hunt?JSON.stringify(b.hunts.at(-1)||''):'')
       key=name
     }
-    if(firstCamp&&s.phase==='forge'||volley?.demonstrated(group))break
+    // MARKET checks the freshly dropped weapons before walking to the stalls.
+    if(firstCamp&&group.every(q=>q.state.phase==='forge'&&(market||atCamp(q.state,q.me))))break
+    if(volley?.demonstrated(group))break
     if(hunt&&!process.env.FULL&&group.every(q=>q.state.group>=2))break
     epochs.add(s.epoch)
     if(s.phase==='play'&&!s.wait&&!s.travel.length)visits.add(s.zone+'/'+s.site)
@@ -235,10 +244,12 @@ try{
       if(performance.now()-q.lastPing>1130){q.lastPing=performance.now();q.send({type:'ping',t:q.lastPing})}
       if(state.wait)continue
       if(state.phase==='forge'){
-        if(firstCamp)continue
-        if(me.choice===null)q.send({type:'choice',run:state.run,epoch:state.epoch,rev:me.offerRev,
+        if(market||!approachCamp(q)||firstCamp)continue
+        const draft={run:state.run,epoch:state.epoch,rev:me.offerRev}
+        if(me.choice===null)q.send({type:'choice',...draft,stay:true,
           fork:forks?campPath(me,state.act*2+Number(!!state.cleared)):undefined,
           n:preferred(me)??-1,route:chronicles?campaign.ballot(state.act):2})
+        else if(!me.campReady)q.send({type:'campReady',...draft,ready:true})
         continue
       }
       if(!me.hp||state.phase!=='play')continue
@@ -292,7 +303,7 @@ try{
   if(market){
     assert.equal(b.state.phase,'forge','four players must reach first camp in time')
     const {verifyCamp}=await import('./camp-party.js')
-    await verifyCamp(group,client,until)
+    await verifyCamp(group,client,until,approachCamp)
   }
   if(hunt){
     console.log(watch?'Lookouts':'Hunts',JSON.stringify(b.hunts))

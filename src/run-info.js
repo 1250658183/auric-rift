@@ -26,7 +26,7 @@ export function runInfo(g,touch,quality){
 export function mountInfo(g,touch,quality){
   const box=document.createElement('details')
   box.className='runInfo'
-  box.innerHTML='<summary>本局信息</summary><textarea aria-label="本局信息" readonly rows="4"></textarea><div><small>仅在本机生成</small><button type="button">复制本局信息</button></div>'
+  box.innerHTML='<summary>本局信息</summary><textarea aria-label="本局信息" title="FPS 是每秒帧数，网络延迟以毫秒（ms）显示" readonly rows="4"></textarea><div><small>不含昵称和房间码</small><button type="button">复制本局信息</button></div>'
   const field=box.querySelector('textarea')
   field.value=runInfo(g,touch,quality)
   box.ontoggle=()=>{if(box.open)box.scrollIntoView({block:'nearest'})}

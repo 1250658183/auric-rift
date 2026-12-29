@@ -21,10 +21,10 @@ export function assistLabel(event,id,players){
 }
 
 const callouts={
-  banner:'横移避风刃',kestrel:'移出箭道',jackal:'侧闪避冲锋',
-  angler:'横移避水索',crab:'离开钳线',jelly:'进内圈或退远',
-  bellows:'横穿风道',kiln:'移出爆心',wheelhound:'横移别折返',
-  prismid:'离开光束',dial:'离圈别折返',warden:'闪出剑痕'
+  banner:'横移避风刃',kestrel:'横移躲箭',jackal:'侧闪避冲锋',
+  angler:'横移避水索',crab:'横移避开双钳',jelly:'进内圈或退远',
+  bellows:'横移躲开风道',kiln:'跑出火圈',wheelhound:'横移，别折返',
+  prismid:'横移躲开光束',dial:'跑出圈，别折返',warden:'闪出剑痕'
 }
 export const formationRole=role=>Object.hasOwn(callouts,role)
 
@@ -64,14 +64,14 @@ export function threat(state,p,map){
 }
 
 const counter={
-  gallery:'横闪离钳点',canal:'进内圈或退远',high:'连续移出火圈',
-  low:'横穿热轨',inner:'横闪避刃',outer:'离圈别折返'
+  gallery:'跑出夹击圈',canal:'进内圈或退远',high:'跑出连续火圈',
+  low:'横移避开热轨',inner:'侧移躲开剑刃',outer:'跑出圈，别折返'
 }
 export function warning(h,zone,ping){
   const left=Math.max(0,h.life-(ping||0)/1000).toFixed(1)+' s'
   if(h.partner&&h.district&&counter[h.district]&&tacticName(zone,h.district))
     return tacticName(zone,h.district)+'　'+counter[h.district]+'　'+left
-  const escape=h.shape==='lane'?'横移出线':h.shape==='ring'?'避开环带':'撤离红圈'
+  const escape=h.shape==='lane'?'横移出线':h.shape==='ring'?'进内圈或退远':'跑出红圈'
   const solo=h.role==='kiln'&&h.shape==='ring'?'余火环 · 进内圈或退远':callouts[h.role]||escape
   return (h.partner?factions[zone].combo+'　'+escape:solo)+'　'+left
 }

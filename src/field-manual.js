@@ -8,36 +8,36 @@ import {factions} from '../shared/factions.js'
 import {$} from './dom.js'
 
 const lessons=[
-  ['元素接力','蓝盾先于黄甲吸收伤害。短时间内改用另一种属性，或让队友接力：电弧＋灼焰过载破盾，灼焰＋寒蚀闪燃波及近处敌人，寒蚀＋电弧碎晶破甲。队友接连命中首领弱点也更容易破招。'],
-  ['远射开战','首领警觉时，距离至少 32 米，首枪命中弱点可额外削减 4% 生命，并打断齐射。远处连续开火会暴露阵地，红圈出现后立即换位，等第二击落下再回来。'],
-  ['猎钟与精英','金色光环代表精英。猎钟头目可能朝你的落脚点投火弹，移出红圈或起跳。拾取太阳核心，全队基础伤害增加 9.5%，持续到本局结束。'],
-  ['白线与换招','白线标出首领在 70% 和 34% 生命时的换招时机。集中火力可越过阶段，直接击杀。持续站定开火会引来反击，看到脚下红圈就换位。'],
-  ['灵链协攻','紫链让首领抵抗打断。你仍能直接击杀首领。守卫点名时，任何队员射中该守卫弱点就能取消这次追击。击杀所有连线守卫，解除灵链。'],
-  ['躲开紫纹','亮起的紫纹会固定在原地。赤獠的直线横闪躲开，蜃后的环带留在内圈或退到环外。熔锋的圆圈可以跳过或移出，赫曜的直线预判走向，看到后立即变向。'],
-  ['焚轮','焚轮会扫过桥面和桥下，看到起跳提示再跳，落地后留意第二次扫击。火刃转动时，集中射击熔锋的面甲可以打断焚轮。'],
-  ['蚀日裁决','蚀日裁决蓄力时，集中射击胸核可为全队打断。也可前往小地图标出的青色方框，躲在石柱后，直到「已遮蔽」倒计时结束。'],
-  ['追日镜','赫曜残血时会召来追日镜。紫带追踪，转红后横移，第二次会预判走位。射中镜心三发，或用星轨命中一次，即可解除这面镜子的剩余攻击。队友也能帮忙。'],
+  ['元素接力','敌人先掉蓝色护盾，再掉黄色护甲。趁元素印记还在，换一把不同元素的枪打同一目标，也可以让队友补枪。电弧＋灼焰触发过载，加快破盾。灼焰＋寒蚀触发闪燃，烧伤附近敌人。寒蚀＋电弧触发碎晶，加快破甲。'],
+  ['远射开战','首领警觉时，站在至少 32 米外，第一枪瞄准弱点。打中可额外削减首领 4% 生命并打断齐射。远处连续开火会暴露位置。看到脚下红圈就换位，等第二击落下再回来。'],
+  ['猎钟与精英','带金色光环的是精英，留意它的额外能力。猎钟头目可能向你脚下投火弹，走出红圈或跳起躲开。捡起太阳核心，全队基础伤害提高 9.5%，持续到本局结束。'],
+  ['白线与换招','首领血条上的白线表示换招时机，分别在剩余生命降到 70% 和 34% 时。队友接连打中弱点更容易打断攻击。集中火力也能跳过换招，直接击杀首领。'],
+  ['灵链协攻','首领连着紫链时很难打断，但仍能被击杀。守卫锁定队员时，谁打中这只守卫的弱点都能阻止追击。击杀所有连着紫链的守卫即可解除灵链。'],
+  ['躲开紫纹','紫纹亮起后，攻击位置就固定了。遇到赤獠的直线攻击，往侧面闪。遇到蜃后的环形攻击，留在中心或退到环外。熔锋的圆圈可以跳过或跑出去。赫曜会瞄准你前方，看到直线就换方向。'],
+  ['焚轮','桥上桥下都会被扫到。看到起跳提示再跳，落地后留意第二次扫击。火刃转动时，集中射击熔锋的面甲可以打断焚轮。'],
+  ['蚀日裁决','蓄力时，集中火力射击赫曜的胸核，打断裁决。来不及就跑向小地图上的青色方框，躲在石柱后，等「已遮蔽」倒计时结束再出来。'],
+  ['追日镜','赫曜生命较低时会召来追日镜。紫色光带会跟着你移动，等它变红再往侧面闪。第二击会预判走位，记得变向。打中镜心三次，或用星轨命中一次，就能阻止这面镜子继续攻击。队友也能帮忙。'],
 ]
 
 // A schematic, not spawn coordinates. The marks need enough separation
 // for four independent touch targets on a small landscape phone.
 const tactics={
-  sapper:[18,56,'破土突袭','从沙圈外侧转身，等它破土后再拉开。'],
+  sapper:[18,56,'破土突袭','先跑出沙圈，转身瞄准它破土的位置。'],
   banner:[35,21,'挥旗合击','别退进两敌之间。第一刀落下后，留意侧后方。'],
-  kestrel:[72,21,'扇形弩阵','靠石柱侧边输出，留出退进掩体的空间。'],
+  kestrel:[72,21,'扇形弩阵','贴着石柱侧面开火，看到弩箭就退到柱后。'],
   jackal:[81,56,'直线奔袭','让它冲向空地，别把后背贴在墙上。'],
-  conch:[34,21,'潮罩护卫','想保留远射位置就瞄螺，想打近战就进罩。'],
-  angler:[18,56,'水索牵引','被拉走就横闪出伏击圈，别沿水索后退。'],
-  crab:[81,56,'双钳横剪','留一条前后通道，别沿着钳刃横跑。'],
-  jelly:[72,21,'环带封锁','被环带包住时先稳住，别急着往外冲。'],
+  conch:[34,21,'潮罩护卫','远射就先打潮音螺，近战就冲进罩内。'],
+  angler:[18,56,'水索牵引','被拉走后向侧面闪出伏击圈，别沿水索后退。'],
+  crab:[81,56,'双钳横剪','身前或身后留出退路，别顺着钳刃横跑。'],
+  jelly:[72,21,'环带封锁','如果你就在圆心，留在原地等光环消失。'],
   smith:[18,56,'落锤地火','与队友错开站位，让地火只逼退一人。'],
   bellows:[34,21,'风道引燃','第一团火炸开后继续横移，避开前方第二团。'],
-  kiln:[72,21,'余火溅射','带开圆心，继续退过外圈，或爆炸后回到圆心。'],
+  kiln:[72,21,'余火溅射','先躲开中心的爆炸，再跑到外圈以外，或趁外圈爆炸前回到中心。'],
   wheelhound:[81,56,'热轨切割','往没有地火的一侧闪，等热轨烧尽再回头。'],
-  oracle:[34,21,'预判点名','被点名就拉开队形，别把落点带回队友脚下。'],
+  oracle:[34,21,'预判点名','被锁定后远离队友，避免把攻击引到他们脚下。'],
   prismid:[72,21,'借位折光','第二束会预判走位。先避过直射，再反向横移。'],
   dial:[18,56,'旧位回响','第二圈比第一圈大，再往外多走两步。'],
-  warden:[81,56,'截路剑气','横移诱出剑痕，再往没被回响覆盖的一侧闪。']
+  warden:[81,56,'截路剑气','先横移引出剑痕，再闪向没有回响圈的一侧。']
 }
 
 // Original monochrome seals, designed to read at 24 px.
@@ -62,11 +62,11 @@ const seals={
 const seal=id=>'<svg class="fm-seal" aria-hidden="true" viewBox="0 0 40 40"><path fill="currentColor" fill-rule="evenodd" d="'+seals[id]+'"/></svg>'
 const colors=['#ffca7d','#77f7de','#ff9774','#c7a4ff']
 const accent=role=>'--unit:#'+enemyRoles[role].color.toString(16).padStart(6,'0')
-const tabs=['军团图鉴','武器','守卫','精英词缀','区域首领']
+const tabs=['军团图鉴','武器','守卫','精英能力','区域首领']
 
 const pages=[
   null,
-  ()=>facts([lessons[0]])+cards(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' / '+w.alt.name])),
+  ()=>facts([lessons[0]])+cards(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' · '+w.info+'<br>副射「'+w.alt.name+'」'+w.alt.info])),
   ()=>cards(Object.values(enemyRoles).map(m=>[m.name,m.summary])),
   ()=>facts([lessons[2]])+cards(Object.values(enemyAffixes).map(m=>[m.name,m.description])),
   ()=>cards(guardians.map(b=>[b.name,b.lesson]))+facts([lessons[1],...lessons.slice(3)])
@@ -113,7 +113,7 @@ function positions(f){
       const [x,y]=tactics[id]
       return '<button data-unit="'+id+'" style="left:'+x+'%;top:'+y+'%;'+accent(id)+'">'+seal(id)+
         '<span>'+enemyRoles[id].name+'</span></button>'
-    }).join('')+'<span class="fm-you">你</span><small>阵形示意</small><small class="fm-key">虚线 · 后续</small></div>'
+    }).join('')+'<span class="fm-you">你</span><small>阵形示意</small><small class="fm-key">虚线 · 后续攻击</small></div>'
 }
 
 function formation(index){
@@ -123,8 +123,8 @@ function formation(index){
       '<i>0'+(i+1)+'</i><span>'+maps[i].name+'<small>'+r.name+'</small></span></button>').join('')+
     '</div><div class="fm-spread" style="--area:'+colors[index]+'">'+positions(f)+
     '<section class="fm-notes"><div class="fm-profile" aria-live="polite"></div>'+
-    '<article class="fm-combo"><b>主力联动 · '+f.combo+'</b><p>'+f.tip+'</p>'+
-    '<small>'+enemyRoles[f.roles[1]].name+'发起 · 击晕一方或隔断两敌视线可破招。</small></article>'+
+    '<article class="fm-combo"><b>合击 · '+f.combo+'</b><p>'+f.tip+'</p>'+
+    '<small>'+enemyRoles[f.roles[1]].name+'发起合击。击晕其中一只，或用掩体挡住两敌之间的视线，就能打断合击。</small></article>'+
     '<div class="fm-support" role="group" aria-label="查看随行守卫"><span>随行守卫</span>'+
       f.support.map(id=>'<button data-unit="'+id+'" style="'+accent(id)+'">'+enemyRoles[id].name+'</button>').join('')+
     '</div></section></div>'
@@ -139,8 +139,8 @@ function inspect(root,index,id){
   const profile=root.querySelector('.fm-profile')
   profile.style.cssText=accent(id)
   profile.innerHTML='<div class="fm-head">'+(t?seal(id):'')+'<div><small>'+
-    (n===0?'原有主力':n>0?'新增主力':'随行守卫')+(t?' · '+t[2]:'')+'</small><h3>'+r.name+'</h3></div></div>'+
-    '<p><b>拆招</b>'+r.summary+'</p>'+(t?'<p><b>站位</b>'+t[3]+'</p>':'')
+    (n===1?'合击发起者':n>=0?'区域主力':'随行守卫')+(t?' · '+t[2]:'')+'</small><h3>'+r.name+'</h3></div></div>'+
+    '<p><b>应对</b>'+r.summary+'</p>'+(t?'<p><b>站位</b>'+t[3]+'</p>':'')
 }
 
 export function codex(menu){

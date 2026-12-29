@@ -9,16 +9,18 @@ import assert from 'node:assert/strict'
 import {PROTOCOL,dist,free,padAt} from '../shared/rules.js'
 import {maps,ground} from '../shared/maps.js'
 import {pilot,preferred} from './pilot.js'
+import {atCamp,campPilot} from './camp-pilot.js'
 
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
 const out=process.env.OUT||'proof/join-air'
 mkdirSync(out,{recursive:true})
 const url=new URL('stream',base);url.protocol=base.protocol==='https:'?'wss:':'ws:'
-const browser=await chromium.launch({args:['--enable-gpu','--no-proxy-server','--disable-background-timer-throttling']})
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,
+  args:['--enable-gpu','--no-proxy-server','--disable-background-networking','--disable-sync','--disable-background-timer-throttling']})
 const host=new WebSocket(url,{origin:base.origin})
 const send=q=>{if(host.readyState===1)host.send(JSON.stringify(q))}
 const errors=[]
-let code,id,s,me,driver,sequence=0,guest,first,latest
+let code,id,s,me,driver,sequence=0,guest,first,latest,blessing,departed=false
 async function until(ok,ms=9000){
   const end=performance.now()+ms
   while(performance.now()<end){
@@ -36,7 +38,16 @@ try{
     if(m.type!=='state')return
     s=m;me=s.players.find(q=>q.id===id)
     if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
-    if(s.phase==='forge'&&me.choice===null)send({type:'choice',n:preferred(me)})
+    if(s.phase==='forge'&&atCamp(s,me)){
+      const draft={run:s.run,epoch:s.epoch,rev:me.offerRev}
+      if(me.choice===null&&blessing===undefined){
+        blessing=preferred(me)
+        send({type:'choice',...draft,n:blessing,stay:true})
+      }else if(me.choice===blessing&&!me.campReady&&!departed){
+        send({type:'campReady',...draft,ready:true})
+        departed=true
+      }
+    }
   })
   await once(host,'open')
   send({type:'create',version:PROTOCOL,name:'领航',hero:0})
@@ -57,7 +68,13 @@ try{
   await page.fill('#name','随风')
   send({type:'start'})
   driver=setInterval(()=>{
-    if(!me?.hp||s.phase!=='play'||s.wait)return
+    if(!me?.hp||s.wait)return
+    if(s.phase==='forge'){
+      if(!atCamp(s,me))send({type:'commands',epoch:s.epoch,kit:me.kit,
+        cmd:[campPilot(s,me,++sequence),campPilot(s,me,++sequence)]})
+      return
+    }
+    if(s.phase!=='play')return
     const cmd=[]
     for(let j=0;j<2;j++){
       const c=pilot(s,me,++sequence,true)
@@ -67,6 +84,7 @@ try{
     send({type:'commands',epoch:s.epoch,kit:me.kit,cmd})
   },1000/30)
   await until(()=>me.flight&&me.y>16,95000)
+  assert.ok(departed&&me.mods[blessing]===1,'flight must follow a claimed blessing and explicit departure')
   console.log('Host in flight',me.flight,'height',me.y,'site',s.site)
   await page.click('#confirm')
   await until(()=>!!first)

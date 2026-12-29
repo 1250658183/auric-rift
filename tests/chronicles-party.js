@@ -65,6 +65,33 @@ function recordWeapons(a,s,id){
   }
 }
 
+// A target can die between two 20 Hz broadcasts. The snapshot contains only
+// the final state, but the packet retains the complete ordered event batch.
+function instantLetter(s,last,start){
+  const {zone,story,events}=s,bit=1<<zone
+  assert.equal(s.group,2)
+  assert.equal(last?.[1],zone)
+  assert.ok(!last[2].mark&&!(last[2].done&bit),'repeated story mark')
+  assert.equal(story.mark,0)
+  assert.equal(story.until,0)
+  assert.ok(story.done&bit,'missing active mark or same-packet completion')
+  const end=events.findIndex(e=>e.type==='letter'&&e.state!=='mark')
+  assert.ok(end>start,'missing or out-of-order letter resolution')
+  assert.equal(events[end].state,story.won&bit?'won':'lost')
+  const hits=events.slice(start+1,end).filter(e=>e.type==='hit'&&e.kill)
+  const kill=hits.at(-1)
+  assert.ok(kill&&s.players.some(p=>p.id===kill.by),'no credited kill between mark and resolution')
+  const victim=s.mobs.find(m=>m.id===kill.mob)
+  assert.ok(victim&&victim.hp===0&&!victim.post,'missing defeated enemy')
+  const goal=mission(story.id,zone)
+  if(goal.guards&&story.won&bit){
+    // The final kill in a protection objective is a different enemy.
+    assert.equal(story.progress,goal.guards)
+    assert.ok(new Set(hits.map(e=>e.mob)).size>=goal.guards)
+  }else assert.ok(!victim.bounty,'bounty cannot be the marked target')
+  return kill.mob
+}
+
 function recordStory(a,s){
   const {story,act,zone}=s
   assert.ok(story,'missing campaign state')
@@ -79,9 +106,16 @@ function recordStory(a,s){
     assert.equal(story.until>0,!!objective.seconds)
     assert.ok(story.progress>=0&&story.progress<=(objective.guards??0))
   }
-  for(const e of s.events)if(e.type==='letter'||e.type==='aid')a.messages.push([s.t,zone,e])
   const last=a.story.at(-1)
-  if(!last||last[1]!==zone||JSON.stringify(last[2])!==JSON.stringify(story))a.story.push([s.t,zone,story])
+  let instant
+  for(const [i,e] of s.events.entries()){
+    if(e.type==='letter'){
+      assert.equal(e.zone,zone)
+      if(e.state==='mark'&&!story.mark)instant=instantLetter(s,last,i)
+    }
+    if(e.type==='letter'||e.type==='aid')a.messages.push([s.t,zone,e])
+  }
+  if(!last||last[1]!==zone||JSON.stringify(last[2])!==JSON.stringify(story))a.story.push([s.t,zone,story,instant])
 }
 
 export function record(q,s,armed){
@@ -125,8 +159,8 @@ export function verify(group,armed){
   assert.equal(s.story.until,0)
   assert.deepEqual(s.story.choices,choices)
   const marked=new Set()
-  for(const [,z,v] of a.story){
-    if(v.mark)marked.add(z)
+  for(const [,z,v,instant] of a.story){
+    if(v.mark||instant)marked.add(z)
     assert.equal(v.id,s.story.id)
     assert.deepEqual(v.choices,choices.slice(0,zones.indexOf(z)))
   }

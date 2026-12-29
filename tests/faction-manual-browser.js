@@ -60,7 +60,7 @@ try{
         assert.equal(await page.textContent('.fm-profile h3'),enemyRoles[id].name)
         const text=await page.textContent('.fm-profile')
         assert.ok(text.includes(enemyRoles[id].summary))
-        assert.ok(text.includes(idx===0?'原有主力':idx<4?'新增主力':'随行守卫'))
+        assert.ok(text.includes(idx===1?'合击发起者':idx<4?'区域主力':'随行守卫'))
         if(idx<4){
           assert.ok(text.includes('站位'))
           assert.ok(await page.locator('.fm-attack path,.fm-attack circle').count()>0)

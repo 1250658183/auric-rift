@@ -65,7 +65,7 @@ test('camp stays interactive on focus loss and unlock, and never queues combat a
     win.emit('keydown',{code:'KeyP',repeat:true})
     assert.equal(toggles,1)
     doc.emit('mousedown',{button:0})
-    assert.equal(controls.failed,undefined)
+    assert.equal(controls.failed,true,'camp attempts pointer lock and falls back to drag when denied')
     doc.emit('mousemove',{buttons:1,movementX:10,movementY:0})
     assert.ok(game.yaw>0)
     for(const code of ['KeyW','KeyF','Space','KeyV','KeyE'])win.emit('keydown',{code})
