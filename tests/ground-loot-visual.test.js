@@ -326,3 +326,25 @@ test('paid risk stays forge-only and scope transitions reset review without unso
     s.g.online=false;refreshQuartermaster(s.menu)
   }finally{s.restore()}
 })
+
+test('ground inspection distinguishes fixed traits and requires reviewing a changed candidate',()=>{
+  const s=dom()
+  try{
+    const held={gun:0,level:1,rarity:3,affix:6,trait:1}
+    s.inventory.gear[0]=held
+    const candidate=Object.assign(s.inventory.offers[0],held)
+    inspectLoot(s.menu,1);selectReplacement(s.doc)
+    const claim=findButton(s.doc.panel,'领取并替换'),compare=s.doc.panel.querySelector('.qm-compare')
+    assert.equal(claim.getAttribute('aria-disabled'),'true')
+    candidate.trait=5
+    refreshQuartermaster(s.menu)
+    assert.equal(claim.getAttribute('aria-disabled'),'false')
+    assert.match(compare.textContent,/固定属性 · 重锤.*可刷新 · 逐雷连锁.*固定属性 · 短匣.*可刷新 · 逐雷连锁/s)
+    candidate.trait=2
+    claim.onclick()
+    assert.equal(s.sent.length,0)
+    assert.match(compare.textContent,/固定属性 · 加仓/)
+    claim.onclick()
+    assert.deepEqual(s.sent,[{type:'claim',id:1,slot:0,kit:3,epoch:2}])
+  }finally{s.g.online=false;refreshQuartermaster(s.menu);s.restore()}
+})

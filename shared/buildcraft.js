@@ -50,13 +50,18 @@ export const extraBoons=[
   {name:'蓄能契约',category:'双刃遗物',kind:'relic',info:`开枪直接命中时，伤害带来的终极技能充能提高 ${pct(t.capacitorCharge-1)}%。代价是 G 战术技冷却增加 ${pct(t.capacitorTactic-1)}%。`,max:1}
 ]
 
-export const tiers=[{name:'普通',info:'标准远征'},{name:'炽日',info:'敌人更强，共享复起减少'},{name:'蚀刻',info:'战局随机异兆，开局获异兆对应祝福'}]
+export const tiers=[{name:'普通',info:'标准远征'},{name:'炽日',info:'敌人更强，共享复起减少'},{name:'蚀刻',info:'战局随机异兆，开局获对应祝福，免费选星约'},
+  {name:'追猎 I',info:'蚀刻规则 · 据点可能遭遇精英拦截，击败全队得铸币'},
+  {name:'追猎 II',info:'精英拦截 · 脚下出现雷圈时移出范围'},
+  {name:'追猎 III',info:'拦截与落雷 · 首领战空隙可能出现错峰落雷'}]
 export const omens={
   gilded:{name:'金铁逆流',info:'敌人额外披甲，行者开局获得崩甲。',boon:build.sunder},
   drought:{name:'枯潮',info:'行者护盾再生较慢，开局获得元素导体。',boon:build.element},
   vanguard:{name:'先阵',info:'普通据点多一名精英，行者开局获得同调。',boon:build.teamwork}
 }
-export const tierOf=n=>n===2?2:n===1||n===true?1:0
+export const tierOf=n=>n===true?1:Number.isInteger(n)&&n>=1&&n<tiers.length?n:0
+
+export const pursuitCoins=tier=>tierOf(tier)>=3?4+2*(tier-3):0
 
 export const buildThemes=Object.freeze({
   shock:Object.freeze([0,13,14,19,20,35]),

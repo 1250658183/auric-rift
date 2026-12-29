@@ -164,3 +164,25 @@ test('a projected weapon routed from Q to another seat can be claimed exactly on
   assert.equal(p.offers.length,0)
   assert.ok(ally.offers[0].dropped)
 })
+
+test('fixed traits distinguish same-model pickups, including tradeoffs and missing legacy values',()=>{
+  const {g,p,pins,offer,sent}=sample()
+  const gun={gun:0,level:1,rarity:3,affix:6}
+  p.gear[0]={...gun}
+  Object.assign(offer,gun,{trait:0})
+  const card=new FieldCard()
+  for(const trait of [0,undefined,999]){
+    offer.trait=trait
+    assert.equal(focusLoot(g,pins).blocked,'装备相同')
+  }
+  p.gear[0].trait=1;offer.trait=1
+  assert.equal(focusLoot(g,pins).blocked,'装备相同')
+  offer.trait=5
+  assert.equal(focusLoot(g,pins).blocked,'')
+  const [damage,capacity,reload]=comparison(p,offer)
+  assert.ok(damage.trend>0&&capacity.trend<0&&reload.trend>0)
+  card.present(g,100,pins)
+  card.interact(g,'take',120)
+  assert.deepEqual(sent,[{type:'claim',id:offer.id,kit:p.kit,slot:0,run:1,epoch:2}])
+  card.dispose()
+})

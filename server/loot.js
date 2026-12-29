@@ -1,11 +1,11 @@
 import {guns} from '../shared/weapons.js'
 import {cancelTrigger,rescueTarget,lifeMax,shieldMax} from '../shared/rules.js'
-import {salvagePrice} from '../shared/market.js'
+import {rollAttributes,salvagePrice} from '../shared/market.js'
 import {acceptBoon} from './confluence.js'
 import {stock,copyMarket,ticket,newModel,rememberModel,candidates,preferFresh} from './stock.js'
 import {groundPosition,canClaimGround} from '../shared/ground-loot.js'
 import {affixPool,lootAct,lootTuning,upgradeLimit,isSlot,validateLoadout,gearItem,gearCap,
-  canResonate,validResonance,smithPrice} from '../shared/loot.js'
+  canResonate,validResonance,smithPrice,weaponTrait} from '../shared/loot.js'
 
 const t=lootTuning,MAX=Number.MAX_SAFE_INTEGER,ids=guns.map(g=>g.id)
 const seats=new WeakMap(),serials=new WeakMap()
@@ -18,6 +18,10 @@ const active=room=>room?.phase==='play'||room?.phase==='forge'
 export const lootRevision=p=>seats.get(p)?.rev??0
 const touch=p=>{const state=seats.get(p);if(state)state.rev++}
 const cloneOffer=o=>({...o,...(o.ground?{ground:{...o.ground}}:{})})
+function equipment(item){
+  const {gun,level,rarity,affix}=item
+  return {gun,level,rarity,affix,...(weaponTrait(item)?{trait:item.trait}:null)}
+}
 function clearReload(p,slot){
   for(const key of ['backgroundReload','backgroundSpan'])if(Array.isArray(p[key])){
     if(slot===undefined)p[key]=[0,0,0]
@@ -118,8 +122,7 @@ function rewardItem(room,state,pool,act,quality){
   const gun=pick(room,pool),level=Math.max(state.mastery[gun],act+Number(roll(room)>=.58-quality))
   const score=roll(room)+act*.13+quality
   const rarity=Math.min(maxRarity[act],score>=1.34?3:score>=.92?2:score>=.53?1:0)
-  const affix=rarity?pick(room,affixPool(gun,rarity)):0
-  return {gun,level,rarity,affix}
+  return {gun,level,rarity,...rollAttributes(gun,rarity,rarity?roll(room):0,act>0)}
 }
 
 // Invoke once per earned reward, on each recipient seat as appropriate.
@@ -146,7 +149,7 @@ export function giveOffers(room,p,source,origin){
   const items=pools.map(pool=>{
     if(source!=='bounty')return rewardItem(room,state,pool,act,quality)
     const gun=pick(room,pool)
-    return {gun,level:Math.max(state.mastery[gun],act+1),rarity:3,affix:pick(room,affixPool(gun,3))}
+    return {gun,level:Math.max(state.mastery[gun],act+1),rarity:3,...rollAttributes(gun,3,roll(room))}
   })
   const ground=groundPosition(room.map,origin),expires=room.time+75
   if(!ground||!Number.isFinite(room.time)||room.time<0||!Number.isFinite(expires))return []
@@ -157,7 +160,7 @@ export function giveOffers(room,p,source,origin){
 
 function install(p,slot,item){
   if(p.loadout[slot]!==item.gun&&Array.isArray(p.ammoRescue))p.ammoRescue[slot]=0
-  p.loadout[slot]=item.gun;p.gear[slot]=item
+  p.loadout[slot]=item.gun;p.gear[slot]=equipment(item)
   p.ammo[slot]=gearCap(p,slot)
   clearReload(p,slot)
   if(p.resonance&&!validResonance(p)){p.resonance=null;clearReload(p)}
@@ -178,7 +181,7 @@ export function claimOffer(room,p,id,slot){
   else if(id!==state.riskId||room.phase!=='forge'||!p.online||!Number.isFinite(p.hp)||p.hp<=0||
     room.paused||room.wait||!Array.isArray(room.players)||rescueTarget(p,room.players,room.map))return false
   const {gun,level,rarity,affix}=offer,old=p.gear[slot]
-  if(old.gun===gun&&old.level===level&&old.rarity===rarity&&old.affix===affix)return false
+  if(old.gun===gun&&old.level===level&&old.rarity===rarity&&old.affix===affix&&weaponTrait(old)===weaponTrait(offer))return false
   return replace(room,p,state,slot,offer)
 }
 
@@ -193,9 +196,9 @@ function risk(room,p,state,balance,act){
   if(!pool.length)return false
   beginLootZone(room,p)
   const gun=pick(room,preferFresh(pool,offered(p,state)))
-  const level=Math.max(floor,state.mastery[gun]),affix=pick(room,affixPool(gun,rarity))
+  const level=Math.max(floor,state.mastery[gun])
   rememberModel(state,gun)
-  const [offer]=addOffers(room,p,state,[{gun,level,rarity,affix}])
+  const [offer]=addOffers(room,p,state,[{gun,level,rarity,...rollAttributes(gun,rarity,roll(room))}])
   state.riskId=offer.id;p.coins=balance;p.hp-=t.riskHP
   return true
 }
@@ -232,7 +235,7 @@ export function lootState(p){
   const state=seats.get(p),loadout=validateLoadout(p?.loadout)
   return {loadout,gear:loadout.map((gun,slot)=>{
     const item=gearItem(p,slot)
-    return item?.gun===gun?{gun,level:item.level,rarity:item.rarity,affix:item.affix}:{gun,level:0,rarity:0,affix:0}
+    return item?.gun===gun?equipment(item):{gun,level:0,rarity:0,affix:0}
   }),kit:kitOf(p),coins:coinsOf(p),offers:state?p.offers.map(cloneOffer):[],
   market:copyMarket(state?.market),
   mastery:state?.mastery.slice()??ids.map(()=>0),riskUsed:!!state?.riskId,
@@ -289,10 +292,10 @@ function replace(room,p,state,slot,item,donate=false){
   const ground=dropPoint(room,p)??item.ground??
     (room.phase==='forge'&&groundPosition(room.map,room.map.points?.[room.site??0]))
   if(!ground)return false
-  const old={...p.gear[slot],dropped:true,ground:{...ground},expires:room.time+75,
+  const old={...equipment(p.gear[slot]),dropped:true,ground:{...ground},expires:room.time+75,
     reserve:state.reserve[slot],ammo:p.ammo[slot],rescue:p.ammoRescue[slot]}
   if(!item.kind&&!donate)withdraw(room,p,item)
-  install(p,slot,{gun:item.gun,level:item.level,rarity:item.rarity,affix:item.affix})
+  install(p,slot,item)
   // Picking up an exchanged gun must not mint a full magazine or reset
   // its legendary continuation timer, even when it changes hands.
   if(item.dropped){

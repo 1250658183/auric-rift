@@ -1,3 +1,5 @@
+import {favors} from '../shared/favors.js'
+import {stepDepth,depthElite} from './depth.js'
 import {applyTree,sanitizeTree} from '../shared/constellation-tree.js'
 import {campMove,campSites,nearCamp} from '../shared/camp.js'
 import {maps,ground} from '../shared/maps.js'
@@ -6,7 +8,7 @@ import {guardians} from '../shared/guardians.js'
 import {channeling,eclipseLimit} from '../shared/eclipse.js'
 import {forging,wheelLimit} from '../shared/wheel.js'
 import {advanceFlap} from '../shared/flightpose.js'
-import {activeAwakening,build,buildThemes,draftable,omens,tierOf,draftCost,skipCoins} from '../shared/buildcraft.js'
+import {activeAwakening,build,buildThemes,draftable,omens,tierOf,pursuitCoins,draftCost,skipCoins} from '../shared/buildcraft.js'
 import {school,DT,beasts,boons,place,point,dist,angle,clamp,motor,cycle,SWAP,RELOADED,IDLE,shieldMax,lifeMax,cap,line,rescueTarget,free,cancelTrigger} from '../shared/rules.js'
 import {branch} from '../shared/forks.js'
 import {equippedGun} from '../shared/weapons.js'
@@ -49,6 +51,7 @@ export class Run{
     this.host=0;this.phase='lobby';this.run=0;this.t=0;this.time=0;this.tier=0;this.hard=false
     this.firstStory=Math.floor(rng(seed^0x96b30d75)()*3)
     this.marketOffset=seed&1
+    this.favorRand=rng(seed^0x6c993901)
     this.marketRand=rng(seed^0x4d4b5431)
     this.directorRand=rng(seed^0xc24e720b)
     this.omenRand=rng(seed^0x8fac3e91);this.lootRand=rng(seed^0x2c1b3c6d);this.worldRand=rng(seed^0x5bc16a13)
@@ -77,6 +80,13 @@ export class Run{
   }
   player(p){
     delete p.hive
+    delete p.favorOptions
+    delete p.favor
+    if(this.tier>=2){
+      const pool=favors.map((_,i)=>i)
+      p.favor=null
+      p.favorOptions=Array.from({length:3},()=>pool.splice(Math.floor(this.favorRand()*pool.length),1)[0])
+    }
     p.forks={}
     resetTrades(p)
     Object.assign(p,{hp:0,sh:0,rank:0,gun:this.hiveTrial?0:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
@@ -86,6 +96,16 @@ export class Run{
     p.tuning=p.startingTuning;resetDisciplines(p)
     place(p,this.map,p.slot)
   }
+  // The ready message commits the offer once. A reattached client still
+  // acknowledges its own first frame but cannot reroll or replace a favor.
+  chooseFavor(p,id){
+    if(this.tier<2||p.favor!=null)return id===undefined||p.favor!=null&&p.favor===id
+    const pick=id===undefined?p.favorOptions?.[0]:id
+    if(!Number.isInteger(pick)||!p.favorOptions?.includes(pick))return false
+    p.favor=pick
+    delete p.favorOptions
+    return true
+  }
   join(name,hero,wanted,tuning,tree){
     const slot=[0,1,2,3].find(i=>!this.players.some(p=>p.slot===i))
     if(slot===undefined||this.solo&&this.players.length)return
@@ -94,6 +114,7 @@ export class Run{
     if(!this.host)this.host=p.id
     if(this.phase!=='lobby'){
       this.player(p);p.inv=4
+      if(!this.wait||this.act>0)this.chooseFavor(p)
       const peers=this.players.filter(b=>b!==p&&b.mods)
       p.rank=Math.max(0,...peers.map(b=>b.rank))
       p.rerolls=Math.min(p.rerolls,this.rerollFloor,...peers.map(b=>b.rerolls))
@@ -136,7 +157,7 @@ export class Run{
   start(tier=this.tier){
     this.tier=tierOf(tier);this.hard=this.tier>0
     const keys=Object.keys(omens)
-    this.omen=this.tier===2?keys[Math.floor(this.omenRand()*keys.length)]:undefined
+    this.omen=this.tier>=2?keys[Math.floor(this.omenRand()*keys.length)]:undefined
     this.time=0;this.run++;this.rerollFloor=2;this.act=0;this.zones=[0,1,2,3]
     this.journal=[];this.fork=0;this.ending=undefined;this.ecologyPattern=Math.floor(this.worldRand()*7)
     this.story=startStory(this.firstStory,this.run)
@@ -281,7 +302,7 @@ export class Run{
     const n=Math.max(1,this.online.length),king=kind===boss,b=king?guardians[this.zone]:enemyRoles[kind]
     const factor=king?[0,1,1.92,2.86,3.78][n]*(1+this.act*.16):
       1+.225*this.act+(elite?.31:.16)*(n-1)
-    return Math.round(b.hp*factor*(elite?3:1)*(this.tier===2?1.48:this.hard?1.35:1))
+    return Math.round(b.hp*factor*(elite?3:1)*(this.tier>=2?1.48:this.hard?1.35:1))
   }
   spawn(key,elite,spot,wave=false){
     const king=key===boss,b=king?guardians[this.zone]:enemyRoles[key],kind=king?boss:b.family
@@ -463,6 +484,12 @@ export class Run{
   rewardKill(p,e){
     const origin={x:e.x,y:e.y,z:e.z}
     if(e.kind===boss&&this.site===4)this.guardianDrop=origin
+    if(e.hunter&&!e.bountyPaid){
+      e.bountyPaid=true
+      const coins=pursuitCoins(this.tier)
+      for(const ally of this.online)grantCoins(ally,coins)
+      this.event('pursuit',{label:'拦截精英已击败 · 每人 +'+coins+' 铸币'})
+    }
     dropRelic(this,p,e)
     giveOffers(this,p,e.elite?'elite':'kill',origin)
     rewardBounty(this,e)
@@ -503,6 +530,10 @@ export class Run{
       const route=current===undefined&&paid?pick(routes):current===undefined?routes[Math.floor(this.rand()*routes.length)]:
         routes.find(i=>i===current)
       if(route!==undefined)options.push(route)
+      // A first visit lets the player compare both specializations. A
+      // deliberate redraw trades that extra route slot for a general card.
+      if(!refresh&&!this.hiveTrial&&!this.cleared&&this.act===0&&this.group===2&&
+        current===undefined&&routes.length===2)options.push(routes.find(i=>i!==route))
     }
     while(options.length<3&&common.length){
       const next=pick(common)
@@ -667,6 +698,7 @@ export class Run{
     stepWeaponActions(this)
     for(const e of this.enemies)ailment(this,e)
     stepTempo(this)
+    if(this.tier>=3)stepDepth(this)
     // If a shot ends a boss fight this tick, its pending explosions must not
     // trigger a wipe while waiting for the death animation to finish.
     const defeated=this.site===4&&!this.enemies.some(e=>e.hp&&e.kind===boss)
@@ -728,7 +760,8 @@ export class Run{
         spot={x,z:this.map.d-d}
         if(!free(x,spot.z,.78,this.map))spot=undefined
       }
-      const elite=waveElite(this)||this.site!==4&&this.omen==='vanguard'&&this.queue.length===2
+      const hunter=this.tier>=3&&depthElite(this)
+      const elite=waveElite(this)||hunter||this.site!==4&&this.omen==='vanguard'&&this.queue.length===2
       const answer=this.response
       this.response=null
       if(answer&&answer.until>=this.time&&this.alive.every(q=>dist(q,answer.pos)>9.5)&&
@@ -745,6 +778,7 @@ export class Run{
       const flank=entryFlank(this)
       if(!spot&&(pressure||flank))spot=this.spawnPoint(enemyRoles[kind].family,pressure,flank)
       const enemy=this.spawn(kind,elite,spot,true)
+      if(hunter)enemy.hunter=true
       if(answer&&spot===answer.pos){
         enemy.aggro=answer.by;enemy.until=this.time+2.4
       }
@@ -788,7 +822,7 @@ export class Run{
 const riderFields=('x y z vx vy vz yaw pitch air wallKick stations flight glide padCD buffer coyote land dash boost dashMode dx dz '+
   'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
   'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive forks loadout kit ammo rank mods runes choice campReady vote options blueprints etch rerolls offerRev ack '+
-  'ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
+  'favorOptions favor ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
 function publicPlayer(p,compact){
   const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}
   if(!compact)for(const field of riderFields)state[field]=p[field]

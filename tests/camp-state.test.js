@@ -46,10 +46,11 @@ function camp(count=2,cleared=false){
   return {r,p,q,seat,send,resume,draft,ready,order}
 }
 
-test('a solo awakening is immediate, keeps movement enabled and is not granted again after waiting',()=>{
+test('the third opening card grants its awakening immediately and excludes both duplicate and competing choices',()=>{
   const {r,p,seat,draft,ready,send,order}=camp(1)
-  const n=p.options.find(i=>boons[i].kind==='awakening')
-  assert.ok(Number.isInteger(n))
+  const [,alternative,n]=p.options
+  assert.deepEqual(p.options.map(i=>boons[i].kind),['boon','awakening','awakening'])
+  assert.notEqual(n,alternative)
   send(ready(true))
   assert.equal(p.campReady,false)
   send(draft({n,stay:'true'}))
@@ -65,14 +66,36 @@ test('a solo awakening is immediate, keeps movement enabled and is not granted a
   for(let i=0;i<65*HZ;i++)r.step(new Map())
   assert.equal(r.phase,'forge')
   assert.equal(r.snapshot().left,0)
-  send(choice);send(draft({n:-2,skip:true}));send({...choice,type:'reroll'})
+  send(choice);send(draft({n:alternative}));send(draft({n:-2,skip:true}));send({...choice,type:'reroll'})
   assert.equal(p.mods[n],1)
+  assert.equal(p.mods[alternative],0)
   assert.equal(p.rerolls,2)
   assert.equal(p.coins,0)
   send(ready(true));r.step(new Map())
   assert.equal(r.phase,'play')
   assert.equal(p.mods[n],1)
   assert.equal(p.campReady,false)
+})
+
+test('a reconnect after a redraw preserves the single route and rejects the opening confirmation',()=>{
+  const {p,draft,send,resume}=camp(1)
+  const opening=p.options.slice(1),rev=p.offerRev
+  send({...draft(),type:'reroll'})
+  const hand=p.options.slice()
+  resume()
+  assert.deepEqual(p.options,hand)
+  assert.equal(p.offerRev,rev+1)
+  const retained=hand.filter(n=>opening.includes(n))
+  assert.equal(retained.length,1)
+  const [n]=retained,removed=opening.find(i=>i!==n)
+  // Even a card present in both hands requires a fresh confirmation.
+  send(draft({n,rev}))
+  send(draft({n:removed}))
+  assert.equal(p.choice,null)
+  send(draft({n}))
+  assert.equal(p.choice,n)
+  assert.equal(p.mods[n],1)
+  assert.equal(p.mods[removed],0)
 })
 
 test('readiness belongs to one claimed draft, is reversible and survives reconnection',()=>{

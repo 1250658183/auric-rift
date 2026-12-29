@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {boons,heroes} from '../shared/rules.js'
 import {build} from '../shared/buildcraft.js'
-import {gearDamage} from '../shared/loot.js'
-import {loadoutSheet,gunGlyph} from '../src/loadout-sheet.js'
+import {gearDamage,weaponTrait} from '../shared/loot.js'
+import {loadoutSheet,gunGlyph,traitPreview} from '../src/loadout-sheet.js'
 import {guns} from '../shared/weapons.js'
 
 function kit(){
@@ -44,4 +44,23 @@ test('charged preview includes draw time. All weapon profiles have distinct silh
     if(g.primary==='charge')assert.equal(a.dps,g.dmg*g.primaryParams.maxMult/(g.period+g.primaryParams.chargeTime))
   }
   assert.equal(new Set(guns.map(g=>gunGlyph(g.id))).size,guns.length)
+})
+
+test('trait comparison discloses changed and lost effects without inventing legacy bonuses',()=>{
+  const old={gun:0,rarity:3,affix:6,level:1},heavy={...old,trait:1},small={...old,trait:5}
+  assert.equal(traitPreview(old,{...old,trait:0}),null)
+  assert.equal(traitPreview({...old,trait:100}),null)
+  assert.equal(traitPreview({...heavy,affix:10},heavy).label,'固定 · 重锤')
+  assert.deepEqual(traitPreview(small,heavy),{
+    label:'固定 · 重锤 → 短匣',effect:weaponTrait(small).short,lost:false
+  })
+  assert.deepEqual(traitPreview(old,small),{
+    label:'失去固定属性 · 短匣',effect:weaponTrait(small).short,lost:true
+  })
+  const player=kit()
+  player.gear[0]=old
+  const stock=loadoutSheet(player,0)
+  player.gear[0]=heavy
+  const changed=loadoutSheet(player,0)
+  assert.ok(changed.dps>stock.dps&&changed.load>stock.load)
 })

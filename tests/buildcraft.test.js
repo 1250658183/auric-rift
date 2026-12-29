@@ -107,7 +107,7 @@ test('draft paths are exclusive by class, clamped relic caps apply before the zo
   r.group=2;r.forge(false)
   const paths=p.options.filter(n=>[build.rail,build.relay].includes(n))
   const guards=q.options.filter(n=>[build.bulwark,build.challenge].includes(n))
-  assert.equal(paths.length,1);assert.equal(guards.length,1)
+  assert.equal(paths.length,2);assert.equal(guards.length,2)
   r.choose(p,build.challenge);assert.equal(p.choice,null)
   r.choose(p,paths[0]);r.choose(q,guards[0]);r.advance()
   assert.equal(p.mods[paths[0]],1);assert.equal(q.mods[guards[0]],1)

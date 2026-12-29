@@ -24,17 +24,17 @@ function offered(heroes=[0],cleared=false,seed=413){
   const r=room(heroes,seed);r.forge(cleared)
   return r
 }
-function checkOffer(r,p){
+function checkOffer(r,p,opening=false){
   assert.ok(p.options.length<=3)
   assert.equal(new Set(p.options).size,p.options.length)
   assert.ok(p.options.every(n=>legal(p,n)))
   const safe=boons.some((b,n)=>b.kind==='boon'&&legal(p,n))
-  if(safe)assert.ok(p.options.some(n=>boons[n].kind==='boon'))
-  assert.ok(routes(p).length<=1)
+  if(safe)assert.equal(boons[p.options[0]].kind,'boon')
   const path=activeAwakening(p)
-  if(r.group>=2||r.cleared||path!==undefined){
-    if(path!==undefined&&p.mods[path]<boons[path].max)assert.deepEqual(routes(p),[path])
-  }else assert.deepEqual(routes(p),[])
+  const eligible=paths[p.hero].filter(n=>legal(p,n))
+  if(opening)assert.deepEqual(new Set(routes(p)),new Set(eligible))
+  else if(path!==undefined)assert.deepEqual(routes(p),eligible)
+  else assert.equal(routes(p).length,r.group>=2||r.cleared?Math.min(1,eligible.length):0)
 }
 function rejected(r,p,call){
   const before=structuredClone(p),counter=r.counter,events=structuredClone(r.events)
@@ -73,7 +73,7 @@ function wire(...rooms){
 }
 
 test('draft contract keeps legacy IDs, adds thirty commons and six three-rank routes',()=>{
-  assert.equal(PROTOCOL,34);assert.equal(RELOADED,16)
+  assert.equal(PROTOCOL,35);assert.equal(RELOADED,16)
   assert.deepEqual(Object.values(build).filter(n=>n<25),[12,13,14,15,16,17,18,19,20,21,22,23,24])
   assert.equal(newCommons.length,30)
   assert.ok(boons.slice(0,16).every(b=>b.kind==='boon'))
@@ -86,7 +86,7 @@ test('draft contract keeps legacy IDs, adds thirty commons and six three-rank ro
   }
   const r=room(),[p]=r.players
   assert.equal(p.rerolls,2);assert.equal(p.offerRev,0)
-  r.forge(false);checkOffer(r,p)
+  r.forge(false);checkOffer(r,p,true)
   assert.equal(p.offerRev,1);assert.equal(p.rerolls,2)
 })
 
@@ -188,15 +188,14 @@ test('erasing an exhausted seat cannot restore late-arrival budget, but a new ru
   assert.equal(fresh.rerolls,2)
 })
 
-test('each class offers one legal first route and retains only that route through rank three',()=>{
+test('each class offers both first routes and retains only the chosen route through rank three',()=>{
   for(const hero of [0,1,2])for(const seed of seeds){
     const r=offered([hero],false,seed),[p]=r.players
-    checkOffer(r,p);assert.equal(p.options.length,3)
-    assert.equal(routes(p).length,1)
-    const path=routes(p)[0],other=paths[hero].find(n=>n!==path)
-    assert.ok(paths[hero].includes(path))
+    checkOffer(r,p,true);assert.equal(p.options.length,3)
+    const [path,other]=routes(p)
+    assert.deepEqual(new Set([path,other]),new Set(paths[hero]))
     for(let rank=1;rank<=3;rank++){
-      assert.ok(p.options.includes(path));assert.ok(!p.options.includes(other))
+      assert.ok(p.options.includes(path));assert.equal(p.options.includes(other),rank===1)
       r.choose(p,path);assert.equal(p.choice,path);r.step(new Map())
       assert.equal(p.mods[path],rank);assert.equal(p.mods[other],0)
       r.group=2;r.forge(false);checkOffer(r,p)
@@ -230,7 +229,8 @@ test('explicit kinds preserve appended commons and terminate relic-only or exhau
   p.mods=boons.map(b=>b.max)
   for(const n of paths[p.hero])p.mods[n]=0
   r.forge(false)
-  assert.equal(p.options.length,1);assert.equal(routes(p).length,1)
+  assert.equal(p.options.length,2);assert.deepEqual(new Set(p.options),new Set(paths[p.hero]))
+  assert.equal(r.reroll(p),true);assert.equal(p.options.length,1);checkOffer(r,p)
   p.mods=boons.map(b=>b.max);r.forge(false)
   assert.deepEqual(p.options,[])
   rejected(r,p,()=>assert.equal(r.reroll(p),false))
@@ -418,11 +418,11 @@ function campaign(seed,hero,target){
   const offers=[],choices=[]
   for(const [chance,cleared] of [false,true,false,true,false,true,false].entries()){
     r.group=cleared?5:2;r.forge(cleared)
-    const record=()=>{
-      checkOffer(r,p)
+    const record=(opening=false)=>{
+      checkOffer(r,p,opening)
       offers.push({act:r.act,rev:p.offerRev,options:p.options.slice(),rerolls:p.rerolls})
     }
-    record()
+    record(chance===0)
     while(p.rerolls&&(!p.options.includes(target)||chance===6)){
       const ids=r.counter,rev=p.offerRev
       assert.equal(r.reroll(p),true);assert.equal(r.counter,ids);assert.equal(p.offerRev,rev+1)
@@ -482,7 +482,7 @@ test('four reproducible themed builds form mid-run and reach rank three within s
       const pick=()=>wanted().find(n=>p.options.includes(n))
       while(p.rerolls&&pick()===undefined){assert.equal(r.reroll(p),true)}
       const n=pick()??p.options.find(n=>boons[n].kind!=='awakening')??-1
-      checkOffer(r,p);r.choose(p,n,1);assert.equal(p.choice,n);r.step(new Map())
+      checkOffer(r,p,chance===0&&p.rerolls===2);r.choose(p,n,1);assert.equal(p.choice,n);r.step(new Map())
       steps.push({chance,rev:p.offerRev,rerolls:p.rerolls,choice:n,mods:p.mods.slice()})
     }
     assert.ok(p.offerRev<=9);assert.ok(p.rerolls>=0)

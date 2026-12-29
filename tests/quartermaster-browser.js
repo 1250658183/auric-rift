@@ -9,17 +9,18 @@ import {boons,guns} from '../shared/rules.js'
 import {replayArmory} from '../src/quartermaster.js'
 import {initKit,beginLootZone,grantCoins,lootState,lootRevision,marketAction,smith} from '../server/loot.js'
 import {acceptBoon} from '../server/confluence.js'
-import {affixPool,smithPrice} from '../shared/loot.js'
+import {affixPool,smithPrice,weaponTrait} from '../shared/loot.js'
 
+const out=process.env.OUT||'proof'
 const styles=await Promise.all(['game','quartermaster'].map(name=>readFile('src/'+name+'.css','utf8')))
 const avatar=await readFile('media/squad-start.webp','base64')
 const {outputFiles}=await build({entryPoints:['src/quartermaster.js'],write:false,bundle:true,
   globalName:'workshop',format:'iife',platform:'browser'})
-const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME||
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||process.env.CHROME||
   (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined),
   args:['--disable-background-networking','--disable-sync']})
 try{
-  await mkdir('proof',{recursive:true})
+  await mkdir(out,{recursive:true})
   for(const [width,height] of [[1440,900],[1024,680],[844,390],[390,844],[320,610]]){
     const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'})
     const errors=[]
@@ -28,12 +29,12 @@ try{
     await page.route('**/*',r=>r.abort())
     await page.setContent('<style>'+styles.join('\n')+':root{--squad:url(data:image/webp;base64,'+avatar+')}</style><div id="curtain"><section id="panel" class="wide"></section></div>')
     await page.addScriptTag({content:outputFiles[0].text})
-    const p={id:1,online:true,hero:1,mods:boons.map(()=>0),hp:81,sh:10,...maps[0].spawns[0],
+    const p={id:1,online:true,hero:1,favor:0,mods:boons.map(()=>0),hp:81,sh:10,...maps[0].spawns[0],
       choice:null,options:[],runes:4,crits:7,rank:1,gun:0}
-    const room={phase:'forge',players:[p],solo:false,run:1,act:0,zone:0,epoch:2,time:10,left:27,syncDraft(){},map:maps[0]}
+    const room={phase:'forge',players:[p],solo:false,run:1,act:0,zone:0,epoch:2,time:10,left:0,syncDraft(){},map:maps[0]}
     initKit(p,[0,1,2]);beginLootZone(room,p);grantCoins(p,200)
-    p.gear[0]={gun:0,level:1,rarity:3,affix:affixPool(0,3)[0]}
-    p.gear[1]={gun:1,level:1,rarity:2,affix:2}
+    p.gear[0]={gun:0,level:1,rarity:3,affix:affixPool(0,3)[0],trait:5}
+    p.gear[1]={gun:1,level:1,rarity:2,affix:2,trait:3}
     for(const i of [0,3,4,21,25])acceptBoon(p,i)
     p.shareable=[0]
     const sync=async()=>page.evaluate(({player,inventory})=>{
@@ -43,7 +44,7 @@ try{
     await page.evaluate(()=>{
       window.outbox=[]
       window.menu={mode:'',g:{online:true,opts:{records:{runs:3},tuning:1},save(){},send(body){outbox.push(body)},
-        state:{phase:'forge',solo:false,zone:0,epoch:2,time:10,left:27,run:1}},
+        state:{phase:'forge',solo:false,tier:5,omen:'drought',zone:0,epoch:2,time:10,left:0,run:1}},
         open(mode,title){
           this.mode=mode
           const panel=document.getElementById('panel')
@@ -63,16 +64,33 @@ try{
     const shot=async name=>{
       const overflow=await page.evaluate(()=>[...document.querySelectorAll('#panel,.qm-slot,.qm-stock,.qm-choice,button')].filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>n.className+': '+(n.scrollWidth-n.clientWidth)))
       assert.deepEqual(overflow,[],name+' '+width+' '+overflow)
-      if(width===1440||width===390)await page.screenshot({path:'proof/quartermaster-'+width+'-'+name+'.png',animations:'disabled'})
+      if(width===1440||width===390||width===844)await page.screenshot({path:out+'/quartermaster-'+width+'-'+name+'.png',animations:'disabled'})
     }
     await page.evaluate(()=>workshop.spoils(menu))
+    const fixed=weaponTrait(p.gear[0])
+    const pack=page.locator('.qm-properties .qm-trait')
+    assert.ok((await pack.innerText()).includes(fixed.info))
+    assert.match(await page.locator('.qm-properties').innerText(),/固定属性.*可刷新/s)
+    const benefits=page.locator('.qm-benefits')
+    assert.match(await benefits.innerText(),/星约.*破晓.*追猎 III/)
+    await benefits.locator('summary').click()
+    assert.match(await benefits.innerText(),/技能冷却.*枯潮.*精英拦截.*落雷/s)
+    await shot('benefits')
+    await benefits.locator('summary').click()
     await shot('pack')
     assert.equal(await page.locator('.qm-slot').count(),3)
     await page.getByText('换至 2 号位').click();await action('swap')
+    assert.ok((await pack.innerText()).includes(weaponTrait(p.gear[0]).info))
     await page.locator('.qm-slot').first().click()
     await page.getByText('换至 2 号位').click();await action('swap')
     await page.evaluate(()=>workshop.peddler(menu))
     assert.equal(await page.locator('.qm-stock').count(),6)
+    const stock=lootState(p).market.items
+    for(const [i,item] of stock.entries())if(item.kind==='gun'){
+      const trait=weaponTrait(item),label=await page.locator('.qm-stock').nth(i).locator('.qm-trait').innerText()
+      assert.ok(label.includes(trait?.short??fixed.name))
+      if(!trait)assert.match(label,/失去/)
+    }
     await shot('peddler')
     const buy=page.locator('.qm-stock .qm-buy')
     await buy.nth(1).click()
@@ -81,6 +99,9 @@ try{
     assert.match(await buy.nth(1).textContent(),/售罄/)
     await page.getByText('刷新货架').click();await action('refresh')
     await page.evaluate(()=>workshop.smithy(menu))
+    const job=page.locator('.qm-attribute')
+    assert.ok((await job.innerText()).includes(fixed.info))
+    assert.match(await job.innerText(),/固定属性不变/)
     await shot('smithy')
     // Render the sparse states using the same private-kit data as a real visit.
     // Restore the original loadout before placing orders with the authority.
@@ -154,10 +175,16 @@ try{
     const paid=page.locator('.qm-recast')
     assert.match(await paid.innerText(),/已付 20 铸币.*不再扣费/)
     assert.equal(await page.locator('.qm-trades').isVisible(),false)
+    assert.ok((await paid.innerText()).includes(fixed.info))
+    assert.match(await paid.innerText(),/固定属性保留/)
     await shot('refresh-compare')
     await page.getByText('保留原属性',{exact:true}).click();await action('keep')
+    assert.equal(weaponTrait(p.gear[0]),fixed)
+    assert.ok((await job.innerText()).includes(fixed.info))
     await page.getByText('刷新属性').first().click();await action('recast')
     await page.getByText('使用新属性').click();await action('accept')
+    assert.equal(weaponTrait(p.gear[0]),fixed)
+    assert.ok((await job.innerText()).includes(fixed.info))
     await page.evaluate(()=>{menu.g.state.phase='lobby';workshop.talents(menu)})
     const stars=page.locator('.qm-star')
     assert.equal(await stars.count(),16)

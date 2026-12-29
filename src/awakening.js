@@ -3,6 +3,7 @@
 import {$,click} from './dom.js'
 import {icon} from './icons.js'
 import {skipCoins} from '../shared/buildcraft.js'
+import {boons} from '../shared/rules.js'
 
 const crest='<svg class="awCrest" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+
   '<path d="M32 2 55 30 32 62 9 30Z M32 9 48 30 32 54 16 30Z"/>'+
@@ -11,14 +12,16 @@ const crest='<svg class="awCrest" viewBox="0 0 64 64" fill="none" stroke="curren
 
 export function openAwakening(menu,cards,route){
   const {g}=menu,s=g.state
+  const dual=cards&&g.me.options.filter(i=>boons[i]?.kind==='awakening').length===2
+  const note=dual?'<small id="awFirst" style="display:block;margin-bottom:4px;text-align:center;color:var(--aw-gold)">首次可比较两种觉醒，刷新后只会出现一种。</small>':''
   const bar='<header id="awBar">'+crest+'<span id="awKeys"></span><span id="timer"></span>'+
-    '<span id="rerollHint"></span><button id="reroll" aria-describedby="rerollHint"></button>'+
+    '<span id="rerollHint"></span><button id="reroll" aria-describedby="rerollHint'+(dual?' awFirst':'')+'"></button>'+
     '<button id="revise">← 重选祝福</button></header>'
   const deck=cards?'<div class="gifts" role="group" aria-label="选择一张祝福，领取后不能重选" style="--cards:'+g.me.options.length+'">'+cards+'</div>':
     '<div class="forgeEmpty">'+icon('done')+'<b>没有可选的祝福</b><p>本次无需选卡。回到营地后仍可买枪或升级。</p></div>'
   const read=cards?'<details id="awDetail"><summary><i id="awIcon"></i><strong id="awName"></strong>'+
     '<span id="awLink"></span><span class="awMore">详情</span></summary><div id="awEffect"></div></details>':''
-  const body='<div id="awBody"><section id="draftPage"><div class="forgeRefresh">'+deck+'</div>'+read+
+  const body='<div id="awBody"><section id="draftPage"><div class="forgeRefresh">'+note+deck+'</div>'+read+
     '</section><section id="routePage" hidden>'+route+'</section></div>'
   const foot='<footer id="awFoot">'+(cards?'<button id="skipDraft" aria-label="放弃本次祝福，换取 '+skipCoins+' 铸币">放弃祝福 <b>+'+skipCoins+' 铸币</b></button>':'')+
     '<div id="awReview" aria-live="polite"><strong id="awSelection"></strong><span id="awAfter"></span></div>'+

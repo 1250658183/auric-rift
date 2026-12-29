@@ -1,6 +1,7 @@
 import {guns,boons} from '../shared/rules.js'
 import {draftable} from '../shared/buildcraft.js'
-import {affixPool,lootAct} from '../shared/loot.js'
+import {lootAct} from '../shared/loot.js'
+import {rollAttributes} from '../shared/market.js'
 
 // A private quote number is valid for one seat and shelf only. Never take a
 // price, level, affix or bonus from a network request. The shelf has its own
@@ -59,8 +60,8 @@ export function stock(room,p,state,allies=[],refreshes=0){
   const classic=choose(models.filter(id=>!newModel(id)&&guns[id].element!==guns[discovery].element))
   const pair=(act+refreshes+(p.slot??0))%2?[classic,discovery]:[discovery,classic]
   for(const [i,gun] of pair.entries()){
-    const rarity=i+2,affix=take([...affixPool(gun,rarity)])
-    add('gun',(rarity===2?16:25)+3*act,{gun,rarity,affix,level:Math.max(act+1,state.mastery[gun])})
+    const rarity=i+2,attributes=rollAttributes(gun,rarity,room.marketRand?.())
+    add('gun',(rarity===2?16:25)+3*act,{gun,rarity,...attributes,level:Math.max(act+1,state.mastery[gun])})
     rememberModel(state,gun)
   }
   add('upgrade',10+act*2)

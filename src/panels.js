@@ -15,6 +15,7 @@ export {hud} from './hud.js'
 export {boonCard} from './boon-card.js'
 export {engraving} from './engraving.js'
 export {openAwakening} from './awakening.js'
+export {favorReady} from './favor-choice.js'
 export {mountForks,forkChoice} from './forge-forks.js'
 export {hiveTrial,hiveConnection,mountHive,hiveChoice} from './hive-trial.js'
 export {armory,spoils,peddler,smithy,talents,refreshQuartermaster} from './quartermaster.js'
@@ -89,8 +90,10 @@ export function guide(menu,onTouch=touch){
     '清场后，移动鼠标转向，走进下一个安全营地。面向摊位按 E，或按 H、J、K 直接打开。按 B 打开背包，不限距离。'
   const leave=onTouch?'领奖后，单人点「出发」，组队点「准备出发」。等待时可点「取消准备」。':
     '领奖后按 P，单人直接出发，组队表示准备好了。等待时再按 P 可取消准备。'
-  const camp='<p><b>进营</b>　'+enter+'</p>'+
-    '<p><b>圣匣</b>　选祝福，或放弃祝福换 '+skipCoins+' 铸币。双刃卡有代价，先看详情。武器改造要在领取前选好。</p>'+
+  const camp='<p><b>星约</b>　蚀刻及以上难度，开局从随机 3 项中免费选 1 项，仅本局生效。可在背包回看。</p>'+
+    '<p><b>进营</b>　'+enter+'</p>'+
+    '<p><b>圣匣</b>　首个营地首次展示本行者的两种觉醒和一张普通祝福。刷新后改为常规三选一。</p>'+
+    '<p>选祝福，或放弃祝福换 '+skipCoins+' 铸币。双刃卡有代价，先看详情。武器改造要在领取前选好。</p>'+
     '<p>领取后仍可找行商买枪、找工匠升级或开启双枪共鸣。打开背包查看属性和套装。</p>'+
     '<p><b>出发</b>　'+leave+'营地不限时。所有在线队员都准备好后，全队才出发。</p>'
   menu.open('guide','操作指南','<div class="fieldGuide"><section>'+rows(help(onTouch))+camp+'</section><section>'+

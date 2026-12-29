@@ -1,13 +1,13 @@
 import {Vector3} from 'three'
 import {maps} from '../shared/maps.js'
 import {EYE,boons,dist,line,point,rescueTarget,clamp} from '../shared/rules.js'
-import {gearDamage,gearCap,gearReload,affixes,rarities} from '../shared/loot.js'
+import {gearDamage,gearCap,gearReload,affixes,rarities,weaponTrait} from '../shared/loot.js'
 import {guns} from '../shared/weapons.js'
 import {canClaimGround} from '../shared/ground-loot.js'
 import {buildTag,buildLink,draftable} from '../shared/buildcraft.js'
 import {salvagePrice} from '../shared/market.js'
 import {icon,boonIcons} from './icons.js'
-import {gunGlyph} from './loadout-sheet.js'
+import {gunGlyph,traitPreview} from './loadout-sheet.js'
 import {fieldTechniques} from './field-techniques.js'
 
 const hues=['#d2e1ed','#75f5bf','#8fcbff','#ffc262']
@@ -29,6 +29,9 @@ export function comparison(p,o){
 }
 function weaponInfo(p,o,touch){
   const gun=guns[o.gun],held=guns[p.loadout[p.gun]],affix=affixes[o.affix]
+  const trait=traitPreview(o,p.gear[p.gun])
+  const fixed=trait?'<span class="field-trait'+(trait.lost?' field-warning':'')+'"><strong>'+esc(trait.label)+
+    '</strong>　'+esc(trait.effect)+'</span>':''
   const [glyph,element]=elements[gun.element]||['gem','']
   const stats=comparison(p,o).map(({name,value,diff,trend})=>
     '<div><span>'+name+'</span><b>'+value+'</b><i class="'+(trend>0?'up':trend<0?'down':'')+'">'+(trend?(diff>0?'+':'')+diff:'—')+'</i></div>').join('')
@@ -42,7 +45,8 @@ function weaponInfo(p,o,touch){
     '<div class="field-techniques"><b>主射</b><span class="field-primary">'+primary+'</span>'+
     '<b><kbd>'+(touch?'副射':'V')+'</kbd>'+name+'</b><span class="field-secondary">'+secondary+'</span>'+
     '<small>耗 '+cost+' 发</small></div>'+mod+
-    '<div class="field-detail"><b>'+affix.name+'</b>'+(o.affix?'　'+affix.info:'')+'</div>'
+    '<div class="field-detail">'+fixed+(trait&&!trait.lost&&o.affix?'可刷新 · ':'')+
+    '<b>'+affix.name+'</b>'+(o.affix?'　'+affix.info:'')+'</div>'
 }
 function scrollInfo(p,item,warning){
   const b=boons[item.boon],link=buildLink(p,item.boon)
@@ -69,7 +73,7 @@ function status(game,item,d){
   }
   const other=p.loadout.indexOf(item.gun),held=p.gear[p.gun]
   const blocked=other>=0&&other!==p.gun?'先切到 '+(other+1)+' 号位':held.gun===item.gun&&
-    held.level===item.level&&held.rarity===item.rarity&&held.affix===item.affix?'装备相同':''
+    held.level===item.level&&held.rarity===item.rarity&&held.affix===item.affix&&weaponTrait(held)===weaponTrait(item)?'装备相同':''
   return {ready,blocked,cursed:false}
 }
 
@@ -193,13 +197,14 @@ export class FieldCard{
     const el=this.#card
     if(el.hidden)el.hidden=false
     const touch=document.body.classList.contains('touch')
-    const stamp=[t.key,t.ready,t.blocked,warning,item.level,item.sharedBy,game.state.solo,
-      item.gun,item.rarity,item.affix,game.me.hive,game.me.forks?.[item.gun],touch,
+    const stamp=[t.key,t.ready,t.blocked,warning,item.level,item.sharedBy,game.state.solo,game.state.phase,
+      item.gun,item.rarity,item.affix,item.trait,game.me.gear?.[game.me.gun]?.trait,game.me.hive,game.me.forks?.[item.gun],touch,
       game.me.mods.join('.'),innerWidth,innerHeight].join(':')
     if(stamp!==this.#stamp){
       this.#stamp=stamp
       el.style.setProperty('--tint',scroll?t.cursed?'#ff947d':'#6df4db':hues[item.rarity])
       el.classList.toggle('field-weapon',!scroll)
+      el.classList.toggle('field-camp',game.state.phase==='forge')
       const content=scroll?scrollInfo(game.me,item,warning):weaponInfo(game.me,item,touch)
       this.#node.innerHTML=content+'<div class="field-actions">'+actions(t,game.state.solo,warning)+'</div>'
       // Translation changes on every frame. Measure only when the text

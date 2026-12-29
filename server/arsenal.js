@@ -15,6 +15,7 @@ import {chip} from './prism.js'
 import {reply} from './fields.js'
 import {awakening} from './awakening.js'
 import {onDirect,spreadFire} from './confluence.js'
+import {favors} from '../shared/favors.js'
 import {build,buildTuning as tuning} from '../shared/buildcraft.js'
 import {equippedGun} from '../shared/weapons.js'
 import {gearDamage,gearMechanism,resonanceElement,lootTuning} from '../shared/loot.js'
@@ -79,6 +80,79 @@ function borrowMark(room,p,e,element,hit,active){
   return active&&active.element!==element?active:{element:hit.resonance,by:p.id,until:room.time+1.2}
 }
 
+// Only direct, credited weapon hits enter this ledger. Cooldowns follow the
+// seat through reconnects; one activation can pay at most one discrete reward,
+// even if a mine, returning blade or sentry outlives the cooldown.
+const favorLedger=new WeakMap()
+function favorState(room,p,hit){
+  if(!Number.isInteger(p.favor)||!favors[p.favor]||!p.online||!(p.hp>0)||hit.activation?.favorPaid)return
+  let v=favorLedger.get(p)
+  if(!v||v.run!==room.run||v.id!==p.favor){
+    v={run:room.run,id:p.favor,next:0,notice:0}
+    favorLedger.set(p,v)
+  }
+  return v
+}
+function originalGun(p,hit){
+  const slot=hit.slot??p.gun
+  return (hit.kit===undefined||hit.kit===p.kit)&&(hit.weapon===undefined||hit.weapon===p.loadout[slot])
+}
+function favorPower(room,p,e,hit,v){
+  if(v.id===3)return range(hit.origin||p,e)>=15?1.12:1
+  if(v.id!==4||v.next>room.time||!originalGun(p,hit)||(hit.slot??p.gun)!==p.gun)return 1
+  // Only the first contact of a newly fired weapon counts. A delayed pellet
+  // cannot manufacture a swap by landing after a more recent shot.
+  if(hit.activation&&hit.activation.serial<=v.serial)return 1
+  return v.kit===p.kit&&v.slot!==p.gun&&v.until>=room.time?1.3:1
+}
+function applyFavor(room,p,e,hit,v,power,critical,broken,reaction,kill,pos){
+  const now=room.time,slot=hit.slot??p.gun,a=hit.activation
+  if(v.id===4&&slot===p.gun&&originalGun(p,hit)&&!(a&&a.serial<=v.serial)){
+    v.slot=slot;v.kit=p.kit;v.until=now+3;v.serial=a?.serial
+  }
+  if(v.next>now)return
+  let label
+  switch(v.id){
+    case 0:
+      if(!(critical||broken)||!(p.skill>0))return
+      p.skill=Math.max(0,p.skill-.8)
+      label='技能加速';v.next=now+1.5
+      break
+    case 1:{
+      const gain=Math.min(8,shieldMax(p)-p.sh)
+      if(gain<=0||range(hit.origin||p,e)>8)return
+      p.sh+=gain
+      label=gain<8?'护盾回满':'护盾 +8';v.next=now+1.5
+      break
+    }
+    case 2:{
+      if(!kill||!originalGun(p,hit))return
+      const size=cap(p,slot),gain=Math.min(size-p.ammo[slot],Math.ceil(size/5))
+      if(gain<=0)return
+      p.ammo[slot]+=gain
+      label='补弹 +'+gain;v.next=now+1.2
+      break
+    }
+    case 3:
+      if(power===1)return
+      label='远射 +12%'
+      break
+    case 4:
+      if(power===1)return
+      label='追击 +30%';v.next=now+1.5
+      break
+    case 5:
+      if(!reaction||!(p.dash>0))return
+      p.dash=Math.max(0,p.dash-1)
+      label='冲刺加速';v.next=now+2
+      break
+  }
+  if(a&&v.id!==3)a.favorPaid=true
+  if(v.notice>now)return
+  v.notice=now+5
+  room.event('confluence',{by:p.id,label:favors[v.id].name+' · '+label,pos})
+}
+
 export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   if(!e.hp)return
   let ambush=false
@@ -98,7 +172,8 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   const linked=direct&&e.tag?.t>room.time&&(e.tag.p!==p.id||e.tag.g!==g.id)
   const assisted=active&&active.by!==p.id
   const resonance=active&&active.element===hit.resonance?1+lootTuning.elementDamage:1
-  const base=amount*(hit.gearScale??1)*resonance*(1+.095*(p.rank||0))
+  const favor=weaponDirect&&favorState(room,p,hit),power=favor?favorPower(room,p,e,hit,favor):1
+  const base=amount*(hit.gearScale??1)*resonance*(1+.095*(p.rank||0))*power
   const weakpoint=direct&&critical?g.crit*(1+.5*p.mods[4])*(weaponDirect&&p.mods[build.hawkeye]?tuning.hawkeyeWeak:1):1
   const mark=direct&&critical&&e.weaponMark?.until>room.time&&!hit.marking?e.weaponMark:null
   if(mark)e.weaponMark=null
@@ -189,6 +264,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
       room.drops.push({x:e.x,z:e.z,y:e.base||0,id:room.uid(),mob:e.id,kind:e.elite?'core':'heal',life:28})
     }
   }
+  if(favor&&dealt)applyFavor(room,p,e,hit,favor,power,critical,split.broken,reaction,kill,pos)
   if(weaponDirect&&dealt)onDirect(room,p,e,harm,critical,reaction,split.broken,kill)
   if(source==='burn'&&kill)spreadFire(room,p,e,harm)
   if(reaction==='flashover'){

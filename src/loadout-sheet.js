@@ -1,8 +1,18 @@
 import {boons,heroes,lifeMax,shieldMax,shotTime,loadTime,skillCD} from '../shared/rules.js'
 import {build,buildTuning as t} from '../shared/buildcraft.js'
-import {gearDamage,gearCap} from '../shared/loot.js'
+import {gearDamage,gearCap,weaponTrait} from '../shared/loot.js'
 import {equippedGun} from '../shared/weapons.js'
 import {dashStyle,tacticCD} from '../shared/disciplines.js'
+
+// A replacement keeps neither the old instance nor its fixed bonus.
+// Use the same explicit gain/loss wording on the ground and in the shop.
+export function traitPreview(item,current){
+  const next=weaponTrait(item),old=weaponTrait(current)
+  if(!next&&!old)return null
+  if(!next)return {label:'失去固定属性 · '+old.name,effect:old.short,lost:true}
+  const change=old&&old.name!==next.name?old.name+' → ':''
+  return {label:'固定 · '+change+next.name,effect:next.short,lost:false}
+}
 
 // Reference target: one unmarked body at neutral range. No on-kill effects,
 // target resistances, luck, split/return hits, or guesses at player accuracy.

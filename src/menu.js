@@ -198,6 +198,7 @@ export class Menu{
   }
   ready(){
     const g=this.g,s=g.state
+    if(this.panels.favorReady?.(this))return true
     if(this.mode==='ready'){
       txt('readyCount',s.players.filter(p=>p.ready).length+' / '+s.players.length+' 已准备')
       return
@@ -214,16 +215,21 @@ export class Menu{
     click('spoils',()=>this.panel('spoils'));click('journal',()=>this.archive())
   }
   difficulty(tier,locked=false){
-    return '<div class="routes difficulty"><b>远征难度</b>'+tiers.map((v,i)=>'<button data-tier="'+i+'" class="'+(i===tier?'chosen':'')+'" '+(locked?'disabled':'')+'>'+v.name+'</button>').join('')+'<small>'+tiers[tier].info+'</small></div>'
+    return '<div class="routes difficulty" role="group" aria-label="远征难度"><b>远征难度</b><small aria-live="polite">'+tiers[tier].info+'</small>'+
+      tiers.map((v,i)=>'<button data-tier="'+i+'" aria-pressed="'+(i===tier)+'" class="'+(i===tier?'chosen':'')+'" '+(locked?'disabled':'')+'>'+v.name+'</button>').join('')+'</div>'
   }
   difficultyEvents(team=false){
     const g=this.g
     for(const el of document.querySelectorAll('[data-tier]'))el.onclick=()=>{
+      if(el.disabled||team&&!g.host)return
       const tier=+el.dataset.tier
       g.opts.tier=tier;g.save()
       if(team)g.send({type:'difficulty',tier})
       else{
-        for(const b of el.parentNode.querySelectorAll('button'))b.classList.toggle('chosen',b===el)
+        for(const b of el.parentNode.querySelectorAll('button')){
+          b.classList.toggle('chosen',b===el)
+          b.setAttribute('aria-pressed',String(b===el))
+        }
         el.parentNode.querySelector('small').textContent=tiers[tier].info
       }
     }
@@ -452,7 +458,7 @@ export class Menu{
       '<div class="resultTable"><div><span>玩家</span><span>击杀</span><span>伤害</span><span>破招</span><span>救援</span></div>'+
       s.players.map(q=>'<div><span>'+esc(q.name)+'</span><span>'+q.kills+'</span><span>'+q.damage+'</span><span>'+q.breaks+'</span><span>'+q.saves+'</span></div>').join('')+'</div>'+
       '<p>命中率 '+Math.round(100*p.hits/Math.max(1,p.shots))+'%　弱点命中 '+p.crits+' 次　职业技能 '+p.casts+' 次</p><p>'+summary(p)+'</p>'+
-      (g.host?action('retry','再来一局')+(won&&s.tier<2?action('hard','挑战'+tiers[s.tier+1].name+'难度',false):''):'<p>等待房主开启下一局</p>')+
+      (g.host?action('retry','再来一局')+(won&&tiers[s.tier+1]?action('hard','挑战'+tiers[s.tier+1].name+'难度',false):''):'<p>等待房主开启下一局</p>')+
       '<div class="actions"><button id="change" class="plain">切换行者</button>'+(s.hiveTrial?'':'<button id="resultKit" class="plain">军械库</button>')+'<button id="resultTune" class="plain">星图</button><button id="resultArchive" class="plain">档案</button><button id="exit" class="plain">返回首页</button></div>','settings',false)
     this.key=key
     this.panels.runDetails(g)

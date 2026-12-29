@@ -27,16 +27,57 @@ export function acceptBoon(p,n,transfer=false){
   return true
 }
 
-function spawn(room,origin,boon,donor){
+// One hunt per map. Keep its receipt off the wire and reserve a separate
+// ground slot so a crowded camp can't displace either source of loot.
+const huntRewards=new WeakMap()
+function spawn(room,origin,boon,donor,hunt=false){
   const at=groundPosition(room.map,origin)
-  if(!at||room.drops.filter(d=>d.kind==='relic'&&d.life>0).length>=8)return false
-  room.drops.push({...at,kind:'relic',boon,donor,id:room.uid(),life:85})
-  return true
+  const bonus=huntRewards.get(room)?.book
+  if(!at||!hunt&&room.drops.filter(d=>d.kind==='relic'&&d.life>0&&d.id!==bonus).length>=8)return false
+  const book={...at,kind:'relic',boon,donor,id:room.uid(),life:85}
+  room.drops.push(book)
+  return book
+}
+function besideKill(room,e,boon,hunt=false){
+  const origin={x:e.x,y:e.base??e.y,z:e.z}
+  const side={...origin,x:origin.x+(hunt?-1.5:1.5)}
+  return line(point(origin,.45),point(side,.45),room.map)&&spawn(room,side,boon,undefined,hunt)||
+    spawn(room,origin,boon,undefined,hunt)
+}
+function huntBoon(room){
+  // A missing set piece beats an upgrade. An immediate 2/4-piece bonus
+  // beats any partial progress. Break ties by the number of eligible seats.
+  const players=room.online,pool=[]
+  let best=0
+  for(const set of Object.values(sets))for(const i of set.pieces){
+    if(boons[i].kind!=='boon')continue
+    let progress=0,eligible=0
+    for(const q of players){
+      if(!draftable(q,i))continue
+      eligible++
+      if(q.mods[i])continue
+      const n=pieceCount(q,set)
+      progress=Math.max(progress,n===1||n===3?3:n===2?2:1)
+    }
+    const score=progress*(players.length+1)+eligible
+    if(!eligible||score<best)continue
+    if(score>best){pool.length=0;best=score}
+    pool.push(i)
+  }
+  // Rotate equally good candidates without consuming any random stream.
+  if(pool.length)return pool[room.hunt.leader%pool.length]
 }
 
 // Separate deterministic stream: inspecting or taking a book never advances
 // enemy composition, weapon rarity or the blessing draw.
 export function dropRelic(room,p,e){
+  if(room.hunt&&e.id===room.hunt.leader){
+    if(!e.elite||e.hp!==0||huntRewards.get(room)?.leader===e.id)return
+    const boon=huntBoon(room)
+    const book=boon!==undefined&&besideKill(room,e,boon,true)
+    huntRewards.set(room,{leader:e.id,book:book?.id})
+    if(book)room.event('pursuit',{label:'猎钟秘卷已掉落 · '+boons[boon].name})
+  }
   if(!e.elite&&e.kind!=='titan'&&room.fallen!==1)return
   if(room.travel.length||room.relicGroup===room.group)return
   // Outposts 1/3 give safe folios. The more dangerous pushes offer pacts.
@@ -44,11 +85,7 @@ export function dropRelic(room,p,e){
   const pool=boons.flatMap((b,i)=>b.kind===(safe?'boon':'relic')&&draftable(p,i)?[i]:[])
   if(!pool.length)return
   const pick=pool[Math.floor(room.relicRand()*pool.length)]
-  // Offset the book from the gun stack, preserving the actual support layer.
-  const origin={x:e.x,y:e.base??e.y,z:e.z}
-  const side={...origin,x:origin.x+1.5}
-  if(line(point(origin,.45),point(side,.45),room.map)&&spawn(room,side,pick)||spawn(room,origin,pick))
-    room.relicGroup=room.group
+  if(besideKill(room,e,pick))room.relicGroup=room.group
 }
 const allowed=(room,p)=>room.players.includes(p)&&p.online&&Number.isFinite(p.hp)&&p.hp>0&&
   !room.paused&&!room.wait&&(room.phase==='play'||room.phase==='forge')

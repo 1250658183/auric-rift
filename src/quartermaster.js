@@ -1,16 +1,17 @@
 import {guns} from '../shared/weapons.js'
-import {affixes,affixPool,rarities,lootTuning,validateLoadout,gearItem,gearMechanism,gearDamage,gearCap,gearReload,gearAltAmmo,
+import {affixes,affixPool,weaponTrait,rarities,lootTuning,validateLoadout,gearItem,gearMechanism,gearDamage,gearCap,gearReload,gearAltAmmo,
   isSlot,validResonance,canResonate,smithActions,smithPrice,upgradeLimit} from '../shared/loot.js'
 import {canClaimGround} from '../shared/ground-loot.js'
 import {maps} from '../shared/maps.js'
 import {rescueTarget,boons,heroes,runes,imprints,schools,engraved} from '../shared/rules.js'
+import {runBenefits} from './run-info.js'
 import {starTree} from './star-tree.js'
 import {draftable,buildTag,buildLink} from '../shared/buildcraft.js'
 import {icon,boonIcons} from './icons.js'
 import {hiveTrial} from './hive-trial.js'
 import {equippedEngravings} from './engraving.js'
 import {activeResonance,resonanceOptions,resonancePair} from './resonance.js'
-import {loadoutSheet,gunGlyph} from './loadout-sheet.js'
+import {loadoutSheet,gunGlyph,traitPreview} from './loadout-sheet.js'
 
 const slots=[0,1,2],elements={shock:'电弧',ember:'灼焰',frost:'寒蚀'}
 const profilePhases=['lobby','won','lost'],claimPhases=['play','forge']
@@ -24,7 +25,7 @@ const uint=n=>Number.isSafeInteger(n)&&n>=0
 const weaponId=n=>uint(n)&&n<guns.length
 const selected=n=>n.value===''?-1:Number(n.value)
 const slotName=i=>`${i+1} 号位`
-const itemKey=item=>item?[item.gun,item.level,item.rarity,item.affix].join(':'):''
+const itemKey=item=>item?[item.gun,item.level,item.rarity,item.affix,weaponTrait(item)?item.trait:0].join(':'):''
 const sameItem=(a,b)=>itemKey(a)===itemKey(b)
 const validOffer=o=>uint(o?.id)&&o.id>0&&weaponId(o.gun)&&uint(o.level)&&o.level<=lootTuning.maxLevel&&
   uint(o.rarity)&&o.rarity<rarities.length&&(o.affix===0||affixPool(o.gun,o.rarity).includes(o.affix))
@@ -45,6 +46,11 @@ function el(tag,cls='',text){
   return n
 }
 function text(n,value){if(n.textContent!==value)n.textContent=value}
+function showTrait(node,item,label='固定属性'){
+  const fixed=weaponTrait(item)
+  node.hidden=!fixed
+  text(node,fixed?label+' · '+fixed.name+'　'+fixed.info:'')
+}
 function button(label,cls='qm-button'){
   const n=el('button',cls,label);n.type='button';return n
 }
@@ -108,8 +114,11 @@ function describeWeapon(node,id,item=null,brief=false,player=null,slot=0){
   const name=el('strong','qm-name',w.name),kind=el('p','qm-quiet',`${w.type} · ${elements[w.element]}`)
   node.replaceChildren(name,kind)
   if(meta&&affix){
+    const fixed=el('p','qm-trait')
+    showTrait(fixed,item)
+    const category=fixed.hidden?(mechanism?'传说属性':'武器属性'):'可刷新'
     node.append(el('p',`qm-quality qm-quality-${item.rarity}`,`${meta.name} · +${item.level}`),
-      el('p','qm-quiet',meta.info),el('p','qm-affix',item.affix?`${mechanism?'传说属性':'武器属性'} · ${affix.name} · ${affix.info}`:affix.name))
+      el('p','qm-quiet',meta.info),fixed,el('p','qm-affix',item.affix?`${category} · ${affix.name} · ${affix.info}`:fixed.hidden?affix.name:'无可刷新属性'))
   }
   node.append(el('p','qm-stats',`主射 · 单次基础伤害 ${number(damage)}${w.pellets>1?` × ${w.pellets} 弹片`:''}`),
     el('p','qm-stats',`弹匣上限 ${capacity} 发 · 基础换弹 ${number(reload)} 秒`))
@@ -445,7 +454,8 @@ function lootView(menu){
         items.set(o.id,row={node,name,quality,availability});offers.append(node)
       }
       text(row.name,guns[o.gun].name)
-      text(row.quality,`${rarities[o.rarity].name} · Lv. ${o.level}`)
+      const fixed=weaponTrait(o)
+      text(row.quality,`${rarities[o.rarity].name} · +${o.level}`+(fixed?' · 固定 '+fixed.name:''))
       const unavailable=access(menu,d,'claim')||physicalReason(menu,d,o)
       text(row.availability,unavailable||(grounded(o)?'地面掉落 · 可领取':'用生命换的枪 · 营地领取'))
       const state=unavailable?'unavailable':'nearby'
@@ -538,7 +548,7 @@ function loadoutPicker(menu,onChange,compact=false){
     if(key===stamp)return
     key=stamp
     cards.forEach((card,i)=>{
-      const w=d.equipped[i],gun=guns[w.gun]
+      const w=d.equipped[i],gun=guns[w.gun],fixed=weaponTrait(w)
       card.dataset.quality=w.rarity
       setPressed(card,slot===i)
       if(compact){
@@ -552,6 +562,7 @@ function loadoutPicker(menu,onChange,compact=false){
         el('small','',`${rarities[w.rarity].name} · +${w.level}`)),emblem(w.gun,true),
         group('qm-bar',el('strong','',gun.name),el('span','',elements[gun.element])),
         el('small','',`${affixes[w.affix].name} · ${number(stats.raw)}${gun.pellets>1?' × '+gun.pellets:''} / ${stats.cap} 发`))
+      if(fixed)card.append(el('small','qm-fixed-label','固定 · '+fixed.name))
     })
   }
   return {root,render,get slot(){return slot}}
@@ -606,9 +617,12 @@ function packView(menu){
   const shell=pane(menu,'spoils','我的装备'),loot=lootView(menu)
   const sheet=button('装备与属性'),near=button('地面装备'),nav=group('qm-tabbar',sheet,near)
   const hero=el('div','qm-hero'),stats=el('div','qm-stats-list')
-  const statsPanel=group('qm-stat-panel',hero,stats,
+  const details=el('details','qm-benefits'),summary=el('summary')
+  let detailsKey
+  const statsPanel=group('qm-stat-panel',hero,details,stats,
     el('p','qm-foot','秒伤按持续主射无甲敌人估算。弓和轨道枪按满蓄，浮炮按单座。不计换弹、弱点和额外触发的效果。'))
   const ammo=el('p','qm-link'),badge=buildGrid(menu),weapon=el('p','qm-quiet')
+  const fixed=el('p','qm-trait'),affix=el('p','qm-affix')
   let showingLoot=false,review='',confirm='',scope='',heroId=null
   const picker=loadoutPicker(menu,()=>{confirm=''})
   const swap=slots.map(other=>{
@@ -627,7 +641,7 @@ function packView(menu){
   const donatable=w=>w.gun>=3||w.level>0||w.rarity>0
   const strip=group('qm-tabbar',...swap,donate)
   const etched=el('p'),linked=el('p'),effects=group('qm-effects',etched,linked)
-  const body=group('qm-sheet',statsPanel,group('qm-details',picker.root,ammo,weapon,effects,strip,badge.root))
+  const body=group('qm-sheet',statsPanel,group('qm-details',picker.root,ammo,weapon,group('qm-properties',fixed,affix),effects,strip,badge.root))
   shell.header.replaceChildren(nav,...Array.from(shell.header.children).slice(1))
   shell.root.append(body,loot.root,shell.note)
   const statRows=Array.from({length:11},()=>{
@@ -639,6 +653,14 @@ function packView(menu){
       heroId=p.hero
       const h=heroes[p.hero]??heroes[0]
       hero.replaceChildren(el('i',`portrait h${p.hero??0}`),group('',el('b','qm-name',h.name),el('p','qm-quiet',h.role)))
+    }
+    const key=[menu.g.state.tier,menu.g.state.omen,p.favor].join('/')
+    if(detailsKey!==key){
+      detailsKey=key
+      const rows=runBenefits(menu.g.state,menu.g.me)
+      details.hidden=!rows.length
+      text(summary,rows.map(row=>row.name).join('　'))
+      details.replaceChildren(summary,...rows.map(row=>el('p','',row.name+'　'+row.info)))
     }
     const rows=[['生命',`${Math.ceil(p.hp??0)} / ${a.life}`],['护盾',`${Math.ceil(p.sh??0)} / ${a.shield}`],
       [gun.name+(gun.primary==='sentry'?' · 单座秒伤':' · 秒伤'),String(Math.round(a.dps))],['直接伤害倍率','×'+number(a.scale)],
@@ -653,7 +675,10 @@ function packView(menu){
     text(etched,marks.length?'生效铭刻　'+marks.join('　')+'。伤害未扣除敌人减免。':'')
     text(linked,pair?.summary??'')
     text(ammo,`弹量 ${p.ammo?.[i]??'—'} / ${a.cap}　空仓换弹 ${number(a.load)} 秒`)
-    text(weapon,`${gun.type} · ${gun.info}　${gun.alt.name} · ${gun.alt.info}　${w.affix?affixes[w.affix].info:''}`)
+    text(weapon,`${gun.type} · ${gun.info}　${gun.alt.name} · ${gun.alt.info}`)
+    showTrait(fixed,w)
+    affix.hidden=!w.affix
+    text(affix,w.affix?'可刷新 · '+affixes[w.affix].name+'　'+affixes[w.affix].info:'')
   }
   function toggle(on){
     showingLoot=on;confirm=''
@@ -707,7 +732,8 @@ function purchasePreview(d,item,slot){
   }else if(kind==='gun'&&guns[item.gun]){
     const gun=guns[item.gun],owned=p.loadout.indexOf(item.gun)
     Object.assign(info,{title:gun.name,eyebrow:`${rarities[item.rarity].name} · ${elements[gun.element]} · +${item.level}`,
-      desc:`${affixes[item.affix].name} · ${affixes[item.affix].info}`,quality:item.rarity,glyph:item.gun,
+      trait:traitPreview(item,w),
+      desc:(weaponTrait(item)?'可刷新 · ':'')+affixes[item.affix].name+' · '+affixes[item.affix].info,quality:item.rarity,glyph:item.gun,
       label:`替换 ${guns[w.gun].name}`})
     const proposal={...p,loadout:[...p.loadout],gear:[...d.equipped]}
     proposal.loadout[slot]=item.gun;proposal.gear[slot]=item
@@ -749,8 +775,8 @@ function shelf(menu,goal){
   })
   const cards=Array.from({length:6},(_,index)=>{
     const visual=el('div','qm-stock-art'),kind=el('small'),name=el('strong','qm-name')
-    const desc=el('p'),combo=el('p','qm-link'),purchase=button('','qm-buy')
-    const tile=group('qm-stock',visual,group('qm-copy',kind,name,desc,combo),purchase)
+    const desc=el('p'),fixed=el('p','qm-trait'),combo=el('p','qm-link'),purchase=button('','qm-buy')
+    const tile=group('qm-stock',visual,group('qm-copy',kind,name,fixed,desc,combo),purchase)
     grid.append(tile)
     let identity=''
     purchase.onclick=()=>{
@@ -778,6 +804,9 @@ function shelf(menu,goal){
       tile.dataset.sold=String(!!item.sold)
       tile.dataset.confirm=String(confirm===item.id)
       text(kind,data.eyebrow);text(name,data.title);text(desc,data.desc)
+      fixed.hidden=!data.trait
+      fixed.dataset.lost=String(!!data.trait?.lost)
+      text(fixed,data.trait?data.trait.label+'　'+data.trait.effect:'')
       text(combo,data.synergy??'');combo.hidden=!data.synergy;combo.dataset.down=String(!!data.down)
       const label=confirm===item.id?(data.curse?'确认承担代价':'确认替换'):data.label
       text(purchase,item.sold?'售罄':`${data.reason||label}　◆ ${item.price}`)
@@ -937,7 +966,8 @@ function smithView(menu){
   const controls=new Map(),recast=el('div','qm-recast')
   const title=el('strong'),paid=el('span')
   paid.setAttribute('role','status')
-  recast.append(group('qm-roll-heading',title,paid))
+  const retained=el('p','qm-trait')
+  recast.append(group('qm-roll-heading',title,paid),retained)
   const resolution=['keep','accept'].map(action=>{
     const b=button('','qm-choice'),name=el('b'),desc=el('p')
     b.dataset.action=action
@@ -954,6 +984,7 @@ function smithView(menu){
   function compare(d,pending,gate){
     const i=pending.slot,w=d.equipped[i],p=d.player,price=smithPrice(p,'recast',i,d.act)
     text(title,guns[w.gun].name+' · 选择属性')
+    showTrait(retained,w,'固定属性保留')
     text(paid,gate||ui.note?.value||('已付 '+price+' 铸币 · 选择不再扣费'))
     for(const {b} of resolution)available(b,!gate)
     const key=JSON.stringify([review,pending,p.mods])
@@ -1021,7 +1052,7 @@ function smithView(menu){
     group('qm-gains',group('',unit,damage),group('',el('small','','单体秒伤预估'),dps),gain),
     group('qm-bill',upgrade,quote),memory,shell.note)
 
-  const affix=el('b','qm-heading'),current=el('p'),help=el('p','qm-quiet')
+  const affix=el('b','qm-heading'),current=el('p'),help=el('p','qm-quiet'),fixed=el('p','qm-trait')
   const riskTitle=el('b','qm-heading'),riskText=el('p'),riskFee=el('p','qm-quiet')
   const collect=button('去背包领取','qm-buy qm-collect')
   collect.onclick=()=>{
@@ -1030,7 +1061,7 @@ function smithView(menu){
   }
   const bench=group('qm-bench',forge,twins.root)
   const lower=group('qm-trades',
-    group('qm-job qm-attribute',group('',affix,current,help),controls.get('recast')),
+    group('qm-job qm-attribute',group('',affix,current,fixed,help),controls.get('recast')),
     group('qm-job qm-risk',group('',riskTitle,riskText,riskFee),controls.get('risk'),collect))
   shell.root.append(picker.root,recast,bench,lower)
 
@@ -1074,7 +1105,8 @@ function smithView(menu){
       </linearGradient></defs></svg>`)
       art.replaceChildren(metal)
     }
-    text(name,gun.name);text(category,`${rarities[w.rarity].name} · ${elements[gun.element]} · ${gun.type}`)
+    showTrait(fixed,w,'固定属性')
+    text(name,gun.name);text(category,`${rarities[w.rarity].name} · ${elements[gun.element]} · ${gun.type}`+(fixed.hidden?'':' · 固定 '+weaponTrait(w).name))
     text(level,'+'+w.level+(after?' → +'+(w.level+1):''));text(limit,'本区上限 +'+max)
     text(unit,gun.pellets>1?'每片伤害 × '+gun.pellets:'单次基础伤害')
     text(damage,number(before.raw)+(after?' → '+number(after.raw):''))
@@ -1086,10 +1118,11 @@ function smithView(menu){
     const low=price!==null&&d.coins!==null&&d.coins<price
     quote.dataset.low=String(low)
     text(quote,price===null||d.coins===null?coinLabel(d):low?`还差 ${price-d.coins} 铸币`:`铸币 ${d.coins} → ${d.coins-price}`)
-    text(affix,gun.name+' · '+affixes[w.affix].name)
+    text(affix,gun.name+(fixed.hidden?' · ':' · 可刷新 · ')+affixes[w.affix].name)
     current.hidden=!w.affix
     text(current,w.affix?affixes[w.affix].info:'')
-    text(help,w.rarity?smithActions.recast.info:'普通枪不能刷新属性。换一把精良或更好的枪。')
+    text(help,!w.rarity?'普通枪不能刷新属性。换一把精良或更好的枪。':
+      fixed.hidden?smithActions.recast.info:'刷新后可选原属性或新属性，固定属性不变。保留原属性不退款。')
     const hp=Number.isFinite(d.hp)?Math.ceil(d.hp):null
     const reward=d.riskUsed&&d.offers?.find(o=>!grounded(o))
     const fee=smithPrice(p,'risk',slot,d.act)

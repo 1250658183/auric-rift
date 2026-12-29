@@ -919,3 +919,23 @@
   .qm[data-kind=smithy] .qm-slot strong{font-size:15px;line-height:1.25}
   .qm-anvil{padding:5px 8px;grid-template-rows:auto 46px auto auto auto}
 }
+
+/* Fixed perks follow the individual weapon through upgrades and rerolls. */
+.qm .qm-trait,.qm-slot small.qm-fixed-label{
+  color:#ffdc99;letter-spacing:0;border-left:2px solid #efb759;
+  padding:2px 6px;background:linear-gradient(100deg,#efae401c,transparent);
+}
+.qm .qm-trait[data-lost=true]{color:#ffac95;border-color:#ed8065;background:none}
+.qm-slot small.qm-fixed-label{justify-self:start;font-weight:700}
+.qm-properties{display:grid;gap:5px}
+.qm-properties:not(:has(p:not([hidden]))){display:none}
+.qm-recast .qm-trait{grid-column:1/-1;padding:6px 10px}
+.qm-copy p.qm-trait{padding:1px 4px}
+
+.qm-benefits{
+  padding-inline:9px;background:#1433458c;border:1px solid #80beb643;border-radius:3px;
+}
+.qm-benefits summary{
+  padding:12px 0;min-height:44px;cursor:pointer;color:#a3eddb;font-size:13px;line-height:1.45;
+}
+.qm .qm-benefits p{padding-bottom:9px;font-size:12px;color:#e0e9df}

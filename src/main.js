@@ -270,9 +270,9 @@ class Game{
     this.menu.loading()
     this.send({type:'start',tier})
   }
-  ready(){
+  ready(favor){
     if(!this.state?.wait)return
-    this.send({type:'ready',epoch:this.state.epoch})
+    this.send({type:'ready',epoch:this.state.epoch,favor})
     this.starting=false
     $('ready')?.setAttribute('disabled','')
     if($('ready'))txt('ready','等待同伴')
@@ -395,13 +395,14 @@ class Game{
         const code=s.code
         Promise.race([this.warm().catch(()=>{}),new Promise(done=>setTimeout(done,3100))]).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
           if(this.graphicsLost||!this.online||this.busy||socket!==this.ws||!this.state?.wait||this.state.epoch!==epoch||this.state.code!==code)return
-          this.menu.ready()
+          if(this.menu.ready())return
           if(this.starting||this.controls.locked||touch||this.state.act>0||this.resuming)this.ready()
         })))
       }else if(this.menu.mode==='ready')this.menu.ready()
     }
     for(const e of s.events){
       const own=e.by===this.id
+      if(e.type==='pursuit'&&e.label)toast(e.label,2400)
       view.event(e,this.id)
       if(e.type==='formation')this.audio.formation(e,incoming,s.mobs)
       if(e.type==='shot'&&own){

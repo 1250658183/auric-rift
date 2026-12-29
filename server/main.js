@@ -175,7 +175,11 @@ function receive(ws,m){
     else r.choose(p,m.n,m.route,m.etch,m.skip===true,m.hive,m.fork,m.stay)
     return
   }
-  if(m.type==='ready'&&r.wait&&m.epoch===r.epoch){p.ready=true;r.dirty=true;return}
+  if(m.type==='ready'&&r.wait&&m.epoch===r.epoch){
+    if(!r.chooseFavor(p,m.favor))return
+    if(r.tier>=2&&r.act===0&&!r.online.some(q=>q.ready))r.waitStart=performance.now()
+    p.ready=true;r.dirty=true;return
+  }
   if(m.type==='pause'&&r.solo&&r.phase==='play'&&!r.wait){r.paused=m.pause===true;flushCommands(s);r.dirty=true;return}
   if(m.type==='mark'&&m.epoch===r.epoch){
     r.mark(p,number(m.yaw,1e5),number(m.pitch,1.48),m.at)
@@ -252,7 +256,10 @@ function advance(){
     if(r.wait){
       if(online.every(p=>p.ready)||!r.solo&&online.some(p=>p.ready)&&performance.now()-r.waitStart>=18000){
         r.wait=false;r.dirty=true
-        for(const p of r.online)if(!p.ready)p.inv=6
+        for(const p of r.players){
+          r.chooseFavor(p)
+          if(!p.ready)p.inv=6
+        }
       }
     }else if(phase==='play'||phase==='forge'){
       const cmds=new Map()

@@ -34,6 +34,28 @@ export function affixPool(gun,rarity){
   return rarity===3?legendaryPools[gun]??affixPools[0]:affixPools[rarity]??affixPools[0]
 }
 
+// IDs belong to the physical weapon, independent of its rerollable affix.
+// Capacity modifiers use the base magazine, so their value survives a reroll.
+const trait=(name,short,info,stats)=>({...stats,text:Object.freeze({name,short,info})})
+const traits=[undefined,
+  trait('重锤','伤+8% 换弹慢10%','武器伤害 +8%，换弹时间 +10%。',{damage:1.08,reload:1.10}),
+  trait('加仓','弹匣大15%','基础弹匣容量 +15%，向上取整。',{mag:.15}),
+  trait('飞簧','换弹时间−14%','换弹时间 −14%。',{reload:.86}),
+  trait('节流','副射省1发','副射少用 1 发，至少用 1 发。',{altSave:1}),
+  trait('短匣','伤+11% 弹匣−15%','武器伤害 +11%，扣除基础弹匣的 15%，扣除量向上取整。',{damage:1.11,mag:-.15})
+]
+const standard=Object.freeze([1,2,3,5]),economy=Object.freeze([1,2,3,4,5]),none=Object.freeze([])
+export function weaponTraitPool(gun,rarity){
+  if(!catalogId(gun)||rarity!==2&&rarity!==3)return none
+  // Rare weapons can roll another ammo saving through the regular affix.
+  // Reserve enough headroom that a fixed bonus can never become redundant.
+  return guns[gun].alt.ammo>(rarity===2?2:1)?economy:standard
+}
+function traitStats(item){
+  if(item?.trait&&weaponTraitPool(item.gun,item.rarity).includes(item.trait))return traits[item.trait]
+}
+export function weaponTrait(item){return traitStats(item)?.text}
+
 export const smithActions=Object.freeze({
   upgrade:{name:'升级武器',info:`每升 1 级，增加 ${pct(t.levelDamage)}% 基础伤害。本局再拿到同款枪时，至少保留升级后的等级。`},
   recast:{name:'刷新属性',info:'随机抽 1 条新属性，保留原属性也不退款。'},
@@ -71,17 +93,18 @@ export function gearMechanism(p,slot=p?.gun){
 }
 
 // Raw weapon damage (before encounter modifiers), final magazine capacity,
-// affix-only reload seconds (rules still apply reload boons), and alt ammo cost.
+// reload seconds before boons, and alt ammo cost.
 export function gearDamage(p,slot=p?.gun){
   slot=isSlot(slot)?slot:0
   const gun=modelAt(p,slot),item=readItem(p,slot,gun)
   return item?guns[gun].dmg*(1+item.level*t.levelDamage+rarities[item.rarity].damage)*
-    (affixes[item.affix].damage??1):guns[gun].dmg
+    (affixes[item.affix].damage??1)*(traitStats(item)?.damage??1):guns[gun].dmg
 }
 export function gearCap(p,slot=p?.gun){
   slot=isSlot(slot)?slot:0
   const gun=modelAt(p,slot),item=readItem(p,slot,gun),mag=guns[gun].mag
-  const extra=Math.ceil(mag*(affixes[item?.affix??0].mag??0))
+  const fixed=traitStats(item)?.mag??0
+  const extra=Math.ceil(mag*(affixes[item?.affix??0].mag??0))+Math.sign(fixed)*Math.ceil(mag*Math.abs(fixed))
   const n=p?.mods?.[7],reserve=int(n,0,2)?n:0
   const capacity=Math.round((mag+extra)*(1+.4*reserve))
   return p?.mods?.[build.chamber]?Math.max(1,Math.round(capacity*buildTuning.chamberMag)):capacity
@@ -89,12 +112,12 @@ export function gearCap(p,slot=p?.gun){
 export function gearReload(p,slot=p?.gun){
   slot=isSlot(slot)?slot:0
   const gun=modelAt(p,slot),item=readItem(p,slot,gun)
-  return guns[gun].reload*(affixes[item?.affix??0].reload??1)
+  return guns[gun].reload*(affixes[item?.affix??0].reload??1)*(traitStats(item)?.reload??1)
 }
 export function gearAltAmmo(p,slot=p?.gun){
   slot=isSlot(slot)?slot:0
   const gun=modelAt(p,slot),item=readItem(p,slot,gun)
-  return Math.max(1,guns[gun].alt.ammo-(affixes[item?.affix??0].altSave??0))
+  return Math.max(1,guns[gun].alt.ammo-(affixes[item?.affix??0].altSave??0)-(traitStats(item)?.altSave??0))
 }
 
 export function canResonate(p,mode,a,b){

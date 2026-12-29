@@ -5,12 +5,13 @@ import {guardians} from '../shared/guardians.js'
 import {enemyRoles,enemyAffixes} from '../shared/enemy-roles.js'
 import {maps} from '../shared/maps.js'
 import {factions} from '../shared/factions.js'
+import {pursuitCoins} from '../shared/buildcraft.js'
 import {$} from './dom.js'
 
 const lessons=[
   ['元素接力','敌人先掉蓝色护盾，再掉黄色护甲。趁元素印记还在，换一把不同元素的枪打同一目标，也可以让队友补枪。电弧＋灼焰触发过载，加快破盾。灼焰＋寒蚀触发闪燃，烧伤附近敌人。寒蚀＋电弧触发碎晶，加快破甲。'],
   ['远射开战','首领警觉时，站在至少 32 米外，第一枪瞄准弱点。打中可额外削减首领 4% 生命并打断齐射。远处连续开火会暴露位置。看到脚下红圈就换位，等第二击落下再回来。'],
-  ['猎钟与精英','带金色光环的是精英，留意它的额外能力。猎钟头目可能向你脚下投火弹，走出红圈或跳起躲开。捡起太阳核心，全队基础伤害提高 9.5%，持续到本局结束。'],
+  ['猎钟与精英','金色光环标记精英。猎钟头目向你脚下投火弹时，走出红圈或跳起躲开。击败头目额外掉落一份无代价秘卷，优先补齐队员的套装。捡起太阳核心，全队基础伤害提高 9.5%，持续到本局结束。'],
   ['白线与换招','首领血条上的白线表示换招时机，分别在剩余生命降到 70% 和 34% 时。队友接连打中弱点更容易打断攻击。集中火力也能跳过换招，直接击杀首领。'],
   ['灵链协攻','首领连着紫链时很难打断，但仍能被击杀。守卫锁定队员时，谁打中这只守卫的弱点都能阻止追击。击杀所有连着紫链的守卫即可解除灵链。'],
   ['躲开紫纹','紫纹亮起后，攻击位置就固定了。遇到赤獠的直线攻击，往侧面闪。遇到蜃后的环形攻击，留在中心或退到环外。熔锋的圆圈可以跳过或跑出去。赫曜会瞄准你前方，看到直线就换方向。'],
@@ -64,11 +65,14 @@ const colors=['#ffca7d','#77f7de','#ff9774','#c7a4ff']
 const accent=role=>'--unit:#'+enemyRoles[role].color.toString(16).padStart(6,'0')
 const tabs=['军团图鉴','武器','守卫','精英能力','区域首领']
 
+const fixed=['固定属性','所有传说枪都有固定属性。从第二张地图起，战斗掉落的稀有枪也有。找工匠刷新时，只有标着「可刷新」的属性会变。']
+const pursuit=['追猎难度','保留蚀刻的异兆、开局祝福和星约。追猎 I 起，普通据点可能有精英拦截，击败后每位在线队员按难度得 '+
+  [3,4,5].map(pursuitCoins).join(' / ')+' 铸币。追猎 II 起，看到脚下雷圈就横移出圈。追猎 III 的首领战间隙还可能错峰落雷，两人先后被点名时分开躲。']
 const pages=[
   null,
-  ()=>facts([lessons[0]])+cards(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' · '+w.info+'<br>副射「'+w.alt.name+'」'+w.alt.info])),
+  ()=>facts([lessons[0],fixed])+cards(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' · '+w.info+'<br>副射「'+w.alt.name+'」'+w.alt.info])),
   ()=>cards(Object.values(enemyRoles).map(m=>[m.name,m.summary])),
-  ()=>facts([lessons[2]])+cards(Object.values(enemyAffixes).map(m=>[m.name,m.description])),
+  ()=>facts([lessons[2],pursuit])+cards(Object.values(enemyAffixes).map(m=>[m.name,m.description])),
   ()=>cards(guardians.map(b=>[b.name,b.lesson]))+facts([lessons[1],...lessons.slice(3)])
 ]
 const facts=rows=>rows.map(([a,b])=>'<details><summary>'+a+'</summary><p>'+b+'</p></details>').join('')
