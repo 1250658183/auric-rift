@@ -30,12 +30,12 @@ export const white=paint(0xffeaaa,3,.31,.11,0,2.8)
 
 // A single programmable material provides worn metal, ceramic, cloth and
 // glowing channels. Texture samples are local to their padded atlas tile.
-function armour(uniform,phase,veil,element){
+function armour(uniform,phase,veil,element,heraldry){
   primeMetal()
   const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
   m.name='Sunforge · lacquer, gold and fire'
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{forgedMetal:tex,atlasReady:loaded,spark:uniform,morphTime:phase,veil,elementState:element})
+    Object.assign(shader.uniforms,{forgedMetal:tex,atlasReady:loaded,spark:uniform,morphTime:phase,veil,elementState:element,heraldry})
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute vec4 alloy;
@@ -52,6 +52,7 @@ function armour(uniform,phase,veil,element){
         uniform vec4 spark;
         uniform vec3 morphTime;
         uniform vec4 elementState;
+        uniform vec4 heraldry;
         varying vec4 vAlloy;
         varying vec2 vMetal;
         varying vec3 vBone;`)
@@ -69,6 +70,22 @@ function armour(uniform,phase,veil,element){
           coat=vMetal.y>.5?enamel*brush:patina*vec3(1.23,1.24,1.21);
         }else if(vMetal.y<.5)coat=enamel*(patina.r*1.84+.26);
         diffuseColor.rgb=mix(enamel,coat,atlasReady*vAlloy.z);
+        // The shader receives linear enamel, never a multiply over the old
+        // orange texture. Keep seams dark, highlights silver and the lens hot.
+        float livery=0.;
+        if(heraldry.w>0.){
+          float plate=max(enamel.r,max(enamel.g,enamel.b));
+          float seam=smoothstep(.025,.17,plate);
+          float trim=smoothstep(.47,.81,enamel.r)*(1.-smoothstep(.12,.49,vAlloy.w));
+          float hot=smoothstep(1.5,2.8,vAlloy.w);
+          float wear=clamp(.76+dot(patina,vec3(.38,.31,.21)),.75,1.24);
+          livery=seam*(1.-trim*.91)*(1.-hot*.84);
+          vec3 dye=heraldry.rgb*(.08+.87*sqrt(plate))*wear;
+          vec3 alloyTrim=vec3(.76,.86,.97)*(.32+.57*plate)*wear;
+          diffuseColor.rgb=mix(diffuseColor.rgb,alloyTrim,trim*.9);
+          diffuseColor.rgb=mix(diffuseColor.rgb,dye,.95*livery);
+          enamel=mix(enamel,heraldry.rgb,.9*livery);
+        }
         float abrasion=clamp(4.8*(patina.r-patina.b)*.3+.22,.0,1.);
         // Sparse local patches, not a replacement skin. Lenses and existing
         // luminous inlays are excluded so a status never invents a weak point.
@@ -98,7 +115,7 @@ function armour(uniform,phase,veil,element){
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.18,.035),localEmber*.12);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.86,.93),localFrost*.22);
         // Elite hulls have an amber-gilt edge under the regular enamel.
-        if(enamel.g>enamel.r*1.35)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.21,.035),.37*spark.z);
+        if(heraldry.w==0.&&enamel.g>enamel.r*1.35)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.21,.035),.37*spark.z);
         if(morphTime.x<1.||morphTime.y>0.){
           // A warm advancing edge on assembly and a retreating one on death.
           // The silhouette remains visible and shootable during assembly.
@@ -122,6 +139,8 @@ function armour(uniform,phase,veil,element){
         totalEmissiveRadiance+=bounce*(rim*.26+.081)*metalnessFactor*(.17+diffuseColor.rgb);
         totalEmissiveRadiance+=(edge*.32+rim*.11)*metalnessFactor*(.25+diffuseColor.rgb);
         totalEmissiveRadiance+=diffuseColor.rgb*.093;
+        totalEmissiveRadiance+=heraldry.rgb*livery*heraldry.w*(.12+.26*rim);
+
         totalEmissiveRadiance+=enamel*vAlloy.w*(spark.w+spark.x*1.23);
         totalEmissiveRadiance+=vec3(1.,.14,.011)*rim*(spark.x*.51+spark.z*.28);
         totalEmissiveRadiance+=vec3(1.,.48,.21)*spark.y*(.134+rim*.79);
@@ -266,7 +285,7 @@ export class Forge {
       if(i<n)this.idx.push(start+i,start+(i+1)%n,start+n)
     }
   }
-  finish(kind,radius,height){
+  geometry(kind){
     const geometry=new T.BufferGeometry()
     geometry.setAttribute('position',new T.Float32BufferAttribute(this.xyz,3))
     geometry.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2))
@@ -277,6 +296,10 @@ export class Forge {
     geometry.setIndex(this.idx)
     geometry.computeVertexNormals()
     geometry.name='Auric '+kind
+    return geometry
+  }
+  finish(kind,radius,height){
+    const geometry=this.geometry(kind)
     const nodes=this.nodes
     const inverses=nodes.map(({origin:{x,y,z}})=>new T.Matrix4().makeTranslation(-x,-y,-z))
     return ()=>{
@@ -285,7 +308,8 @@ export class Forge {
       const phase={value:new T.Vector3(1,0,height)}
       const veil={value:0}
       const elementUniform={value:new T.Vector4(0,0,0,0)}
-      const mesh=new T.SkinnedMesh(geometry,armour(uniform,phase,veil,elementUniform))
+      const heraldry={value:new T.Vector4(0,0,0,0)}
+      const mesh=new T.SkinnedMesh(geometry,armour(uniform,phase,veil,elementUniform,heraldry))
       mesh.name=kind+' · inlaid armour'
       root.name=kind
       mesh.castShadow=mesh.receiveShadow=true
@@ -301,7 +325,7 @@ export class Forge {
       const skeleton=new T.Skeleton(list,inverses)
       mesh.bind(skeleton,new T.Matrix4())
       let disposed=false
-      return {kind,root,mesh,rig,uniform,veil,elementUniform,phaseUniform:phase,
+      return {kind,root,mesh,rig,uniform,veil,elementUniform,heraldry,phaseUniform:phase,
         dispose(){
           if(disposed)return
           disposed=true

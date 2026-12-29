@@ -17,17 +17,21 @@ function plate(f,m,points,out,rim=edge){
 }
 
 function bulwark(f,m,signal){
-  // A two-leaf pavise fills the front of the existing torso capsule, below
-  // the faceplate. Its broad dark face is armour, not a luminous bullseye.
+  // Raised ceramic border surrounds amber glass lamellae. Each half opens
+  // with its arm on the release, always leaving the faceplate exposed.
+  const amber=tint(gold,0xff9212,.68),rim=tint(pale,0xffedbb,.32)
   for(const s of sides){
     f.on('mount')
     f.rod(iron,[s*.16,-.16,-.08],[s*.25,-.25,-.34],.052,.047,6)
     f.bone('shield'+s,'mount',[s*.12,-.19,-.31])
     const p=(x,y,z=0)=>[s*x,y,z]
-    plate(f,m,[p(-.13,.32),p(.19,.30),p(.34,.16),p(.33,-.31),p(.12,-.46),p(-.13,-.37)],[0,0,-.065])
-    f.plate(iron,[p(-.05,.23,-.053),p(.19,.19,-.045),p(.23,-.20,-.045),p(.05,-.33,-.061),p(-.05,-.28,-.053)],[0,0,-.02],bronze,.10)
-    f.path(edge,[p(.21,.18,-.065),p(.26,-.22,-.07),p(.12,-.38,-.053)],.017,5)
-    f.rod(signal,p(-.09,.13,-.09),p(-.09,-.17,-.09),.012,.012,5)
+    plate(f,m,[p(-.13,.32),p(.32,.30),p(.48,.16),p(.45,-.45),p(.12,-.66),p(-.13,-.53)],[0,0,-.065])
+    f.plate(amber,[p(-.06,.23,-.07),p(.23,.22,-.07),p(.39,.09,-.07),p(.34,-.37,-.07),p(.09,-.56,-.07),p(-.06,-.44,-.07)],[0,0,-.016],iron,.14)
+    for(let i=0;i<3;i++){
+      const y=.05-.16*i
+      f.path(i===1?iron:rim,[p(.01,y-.09,-.095),p(.24,y,-.096),p(.30,y+.074,-.095)],.022,5)
+    }
+    f.rod(signal,p(-.09,.16,-.09),p(-.09,-.42,-.09),.023,.023,5)
   }
 }
 function mender(f,m,signal){
@@ -49,9 +53,14 @@ function mender(f,m,signal){
 }
 function runner(f,m,signal){
   f.on('mount')
-  // A finned burning spine, not a second breakable core. The two narrow
-  // channels sit inside a dark saddle behind the authoritative forehead.
+  // Twin ribbed charge canisters hang to either side of the lower saddle.
+  const lava=tint(fire,0xff4907,1.3)
   for(const s of sides){
+    f.on('mount')
+    f.bone('fuel'+s,'mount',[s*.29,.11,.24])
+    f.orb(lava,[0,0,0],[.175,.196,.38],12,8)
+    for(const z of [-.19,0,.19])f.ring(iron,[0,0,z],z===0?.194:.176,.025,'z',12,4)
+    f.on('mount')
     f.path(iron,[[s*.12,.18,-.14],[s*.16,.24,.19],[s*.12,.17,.59]],.058,6)
     f.path(signal,[[s*.10,.24,-.1],[s*.13,.285,.2],[s*.09,.23,.55]],.015,5)
   }
@@ -142,6 +151,8 @@ function animate(role,r,p,time){
       const b=r['shield'+s],release=p.phase==='strike'?ease(u,.13,.65):p.phase==='recover'?1-ease(u):0
       b.position.set(s*(.12+.08*release),-.19+.045*q,-.31-.06*q)
       b.rotation.set(-.16*q,s*(.035+.14*q+.76*release),s*(-.035-.06*q))
+    }else if(role==='runner'){
+      r['fuel'+s].scale.setScalar(1+.11*Math.sin(time*9)+.36*q)
     }else if(role==='mender'){
       r['healingWing'+s].rotation.set(-.12*q,-s*(.09+.16*q),s*(.09+.46*q+.055*Math.sin(time*3+s)))
     }else if(role==='weaver'){
@@ -177,7 +188,7 @@ export function createRoleForm(actor,requestedRole,requestedAffix){
     const f=new Forge()
     f.bone('mount')
     if(role){
-      const m=tint(steel,enemyRoles[role].color),signal=tint(gold,enemyRoles[role].color,.22)
+      const m=tint(steel,enemyRoles[role].color,role==='spotter'?0:.33),signal=tint(gold,enemyRoles[role].color,.86)
       builds[role](f,m,signal)
     }
     if(affix)affixPart(f,affix)

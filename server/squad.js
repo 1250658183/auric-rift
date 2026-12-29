@@ -1,5 +1,5 @@
 import {enemyAffixes,enemyRoles} from '../shared/enemy-roles.js'
-import {DT,EYE,angle,diff,dist,free,line,moves,point} from '../shared/rules.js'
+import {DT,EYE,aim,angle,diff,dist,free,line,moves,point} from '../shared/rules.js'
 import {torsoHeight} from '../shared/guardians.js'
 import {deck,onBridge} from '../shared/terrain.js'
 import {weak} from '../shared/target.js'
@@ -69,7 +69,7 @@ export function initEnemy(room,e,key=e.kind,{wave=false}={}){
 }
 
 export function roleSnapshot(e){
-  return {role:e.role,affix:e.affix,cloaked:e.hp>0&&e.phase==='move'&&memories.get(e)?.cloaked||undefined}
+  return {role:e.role,affix:e.affix,biome:e.biome,bounty:e.bounty,cloaked:e.hp>0&&e.phase==='move'&&memories.get(e)?.cloaked||undefined}
 }
 
 // Pass this after applied damage (not raw damage), on the surviving enemy.
@@ -77,6 +77,7 @@ export function roleSnapshot(e){
 export function noteThreat(room,p,e,dealt,{source='gun'}={}){
   if(!tracked(e)||!e.hp||!(dealt>0))return
   const s=memory(e),a=s.pressure,t=room.time
+  if(e.affix==='barrier'&&!s.restored)s.shieldAt=t+3
   if(e.role==='stalker'){s.revealUntil=t+1.15;s.cloaked=false}
   if(source!=='gun')return
   const previous=a?.by===p.id?a.damage*Math.max(0,1-(t-a.at)/1.1):0
@@ -123,7 +124,7 @@ function findCover(room,e,p){
   return pos
 }
 function retreat(room,e,s){
-  if(e.affix!=='skirmisher'&&!['mender','weaver','spotter','jammer'].includes(e.role))return
+  if(e.affix!=='skirmisher'&&e.kind!=='ray'&&!['mender','weaver','spotter','jammer'].includes(e.role))return
   const t=room.time,a=s.pressure
   if(s.retreat?.until>t)return s.retreat.position
   if(!a||t-a.at>1||a.hits<2||a.damage<Math.max(38,e.max*.19)||s.coverAt>t)return
@@ -173,6 +174,17 @@ export function squadOrder(room,e,p,los){
     if(position)return {position,canAttack:false}
   }
   const foot=e.base??e.y,d=dist(e,p),sameFloor=Math.abs(p.y-foot)<=2.7
+  if(!forced&&e.biome===1&&e.role==='mender'&&d<20){
+    // Slip behind the shield bearer, but only on the same floor and while
+    // the screen is still alive. Flanking immediately exposes the healer.
+    const screen=room.enemies.find(f=>f!==e&&f.hp&&f.biome===1&&f.role==='bulwark'&&
+      f.phase!=='spawn'&&range(e,f)<12&&line(centre(f),centre(e),room.map))
+    if(screen){
+      const a=angle(p,screen)
+      const position=floorSpot(room,e,screen.x+Math.sin(a)*3.3,screen.z-Math.cos(a)*3.3)
+      if(position)return {position,canAttack:true}
+    }
+  }
   if(e.role==='stalker'){
     const rear=behind(p,e)
     s.cloaked=!forced&&sameFloor&&rear&&d>2.75&&d<19&&!(s.revealUntil>t)
@@ -214,12 +226,17 @@ function firePatch(room,e,at,{r,span,dmg,rise},from){
 const feet=e=>({x:e.x,y:e.base??e.y,z:e.z})
 const fuse={r:3.1,span:1.14,dmg:34,rise:.56}
 const deathFuse={r:3.45,span:1.05,dmg:32,rise:.48}
-const web=[{r:2.85,span:1.21,dmg:29,rise:1.16},{r:2.55,span:1.38,dmg:29,rise:1.16}]
+const web=[{r:2.85,span:1.21,dmg:29,rise:1.16},{r:2.55,span:1.38,dmg:29,rise:1.16},{r:2.5,span:1.65,dmg:23,rise:1.47}]
 function weave(room,e,p){
   const target=e.dest||p,from=weak(e)
   if(range(from,point(target,1.1))>enemyRoles.weaver.range||!line(from,point(target,1.1),room.map))return
   const a=angle(e,target),side=(e.side||1)*5.65
   const points=[target,{x:target.x+side*Math.cos(a),z:target.z+side*Math.sin(a),y:target.y}]
+  if(e.biome===2){
+    // In the foundry the web spreads in both directions, but the third
+    // ember is delayed, leaving time to cross the wider seam.
+    points.push({x:target.x-side*Math.cos(a),z:target.z-side*Math.sin(a),y:target.y})
+  }
   for(let i=0;i<points.length;i++)if(range(from,points[i])<=enemyRoles.weaver.range)firePatch(room,e,points[i],web[i],from)
 }
 function mend(room,e){
@@ -249,6 +266,10 @@ function spot(room,e,p){
     const pos=centre(f)
     if(range(from,pos)>21||!line(from,pos,room.map))continue
     memory(f).call={from:e,to:p.id,until:room.time+2.8};count++
+    if(e.biome===0&&f.biome===0&&f.role==='stalker'){
+      // A successful scout mark releases waiting flankers, not their windup.
+      f.cool=Math.min(.22,f.cool);f.rallyUntil=room.time+2
+    }
   }
   if(count)room.event('squad',{role:'spotter',from,to,target:p.id})
   return count>0
@@ -272,6 +293,13 @@ function jam(room,e,p){
   if(range(beam.from,to)>enemyRoles.jammer.range||!exposed(p,beam)||!line(beam.from,to,room.map,.028))return
   room.hurt(p,16,e)
   if(p.hp){p.dash=Math.max(p.dash||0,.85);p.skill=Math.max(p.skill||0,1.05)}
+  let rallied=0
+  if(p.hp&&e.biome===3)for(const f of room.enemies){
+    if(!f.hp||f.biome!==3||f.kind!=='guard'||dist(f,p)>18||!line(centre(f),to,room.map))continue
+    f.rallyUntil=room.time+1.75;f.aggro=p.id;f.until=f.rallyUntil
+    room.event('squad',{role:'spotter',from:centre(e),to:centre(f),target:p.id})
+    if(++rallied===2)break
+  }
 }
 function ambush(room,e,p){
   const m=moves.pounce,base=e.base??e.y
@@ -279,6 +307,62 @@ function ambush(room,e,p){
   if(!visible(p)||p.id!==e.victim||dist(e,p)>m.r||Math.abs(diff(e.yaw,angle(e,p)))>m.arc)return
   if(Math.abs(p.y-base)>2.7||p.y-deck(room.map,p.x,p.z,p.y,.37)>1.05)return
   if(line(point(e,1.03),point(p,1.15),room.map))room.hurt(p,behind(p,e)?39:19,e)
+}
+
+// Fired once on entry to the attack wind-up. The takeoff mark remains
+// avoidable even if the lunge is later interrupted.
+export function roleWind(room,e){
+  if(e.biome===2&&e.role==='runner')firePatch(room,e,feet(e),{r:2.45,span:1.22,dmg:20,rise:.48})
+}
+
+export function pursuitRate(room,e){
+  if(e.bounty)return 1.25
+  if(e.affix==='fury'&&e.hp<=e.max*.5)return 1.42
+  if(!(e.rallyUntil>room.time))return 1
+  if(e.biome===0){
+    const caller=memories.get(e)?.call?.from
+    if(!caller?.hp||!line(centre(caller),centre(e),room.map))return 1
+  }
+  return 1.32
+}
+
+export function eliteStep(room,e){
+  if(!e.affix||!ordinary(e)||e.phase==='stun')return
+  const s=memory(e),t=room.time
+  switch(e.affix){
+    case 'barrier':
+      if(!s.restored&&s.shieldAt<=t&&e.sh<e.shMax){
+        e.sh=Math.min(e.shMax,e.sh+Math.ceil(e.shMax*.5));s.restored=true
+        room.event('squad',{role:'mender',from:feet(e),to:centre(e)})
+      }
+      break
+    case 'conductor':
+      if(!(s.mendAt>t)){
+        s.mendAt=t+(mend(room,e)?2.25:.45)
+      }
+      break
+    case 'cinder':
+      if(!(s.trailAt>t)&&(!s.trail||dist(e,s.trail)>3.4)){
+        s.trailAt=t+1.3;s.trail=feet(e)
+        firePatch(room,e,s.trail,{r:2.52,span:1.24,dmg:24,rise:.54})
+      }
+      break
+    case 'mirror':{
+      const a=s.pressure
+      if(!a||t-a.at>1||a.hits<2||s.volleyAt>t||e.phase!=='move')return
+      const p=room.players.find(p=>p.id===a.by&&visible(p))
+      if(!p||dist(e,p)<5||dist(e,p)>28||room.projectiles.length>45)return
+      const from=centre(e),to=point(p,1.06)
+      if(!line(from,to,room.map))return
+      s.volleyAt=t+3.4
+      const pitch=Math.atan2(to.y-from.y,dist(e,p))
+      for(const offset of [-.19,0,.19]){
+        const v=aim(angle(from,to)+offset,pitch)
+        room.projectiles.push({...from,id:room.uid(),vx:v.x*14,vy:v.y*14,vz:v.z*14,ttl:2.5,dmg:14})
+      }
+      break
+    }
+  }
 }
 
 // Call before the stock contact. Consume each scheduled contact of a replaced

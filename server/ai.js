@@ -12,7 +12,8 @@ import {altitude,bank,feather} from './hawk.js'
 import {advanceFlap} from '../shared/flightpose.js'
 import {storm,fault,pulse,seeker} from './fields.js'
 import {enemyRoles} from '../shared/enemy-roles.js'
-import {threatBias,squadOrder,roleBeam,roleAttack} from './squad.js'
+import {courierOrder,breachTime} from './director.js'
+import {threatBias,squadOrder,roleBeam,roleAttack,roleWind,eliteStep,pursuitRate} from './squad.js'
 export {stepThreats} from './fields.js'
 
 export function change(e,phase,duration){
@@ -69,6 +70,7 @@ export function prepare(e,p,action,room){
   }
   const reach=({pounce:7.68,slash:5.15,leap:moves.leap.range,rush:19.12})[action]||0
   e.lunge=clamp(dist(p,e)-(e.kind==='titan'?2.51:.86),0,reach)
+  roleWind(room,e)
   room.event('wind',{mob:e.id,action,x:e.x,z:e.z,to:p.id})
 }
 function track(e,p,room){
@@ -140,7 +142,7 @@ function pursue(e,p,room){
     active++
     if(kind==='hawk'&&f.kind==='hawk')anotherHawk=true
   }
-  const order=squadOrder(room,e,p,los),goal=order?.position||p,tactical=goal!==p
+  const order=e.bounty?courierOrder(room,e,p):squadOrder(room,e,p,los),goal=order?.position||p,tactical=goal!==p
   const close=boss||d<b.range
   const canHit=boss||los&&(!ranged||d>1.4)
   const aligned=Math.abs(diff(e.yaw,angle(e,p)))<(boss?.34:.4)
@@ -154,7 +156,7 @@ function pursue(e,p,room){
   }
   const path=e.path||goal,open=path===goal||dist(path,goal)<.53
   const a=angle(e,path)
-  const targetYaw=los&&(d<13||ranged)||boss&&e.cool<.4?angle(e,p):a
+  const targetYaw=e.bounty?a:los&&(d<13||ranged)||boss&&e.cool<.4?angle(e,p):a
   const turnSpeed=boss?(form.kind==='hound'?6.2:4.3):10
   e.yaw+=clamp(diff(e.yaw,targetYaw),-DT*turnSpeed,DT*turnSpeed)
   const turn=Math.sin(t*(ranged?1.45:1.8)+e.seed)
@@ -165,7 +167,7 @@ function pursue(e,p,room){
   const flank=kind==='hound'&&d>10&&d<19?.53*e.side:turn*.29
   const side=!tactical&&open&&los?(ranged?.71*e.side+.26*turn:boss?.27*turn:d<3.7?.54*e.side:flank):0
   const chill=e.status?.element==='frost'&&e.status.until>t
-  const s=b.speed*(e.elite?1.16:1)*(1+.074*Math.sin(t*3+e.seed))*(room.hard?1.13:1)*(chill?(boss?.91:.72):1)
+  const s=b.speed*pursuitRate(room,e)*(e.elite?1.16:1)*(1+.074*Math.sin(t*3+e.seed))*(room.hard?1.13:1)*(chill?(boss?.91:.72):1)
   let vx=(Math.sin(a)*advance+Math.cos(a)*side)*s
   let vz=(-Math.cos(a)*advance+Math.sin(a)*side)*s
   for(const f of room.enemies){
@@ -180,18 +182,19 @@ function pursue(e,p,room){
 const timings={...contacts,leap:[moves.leap.contact],rush:[.52],nova:[shock.release],storm:[.05,.34,.63,.92],seek:salvo,fissure:[.08,.84]}
 export function stepEnemy(e,room){
   const t=room.time,form=guardian(e),b=form||beasts[e.kind],boss=!!form
-  const speed=e.leapRate||moveRate(boss&&room.bossStage===3,room.hard)
+  const speed=e.phase==='spawn'&&e.duration===breachTime?1:e.leapRate||moveRate(boss&&room.bossStage===3,room.hard)
   e.cool-=DT
   e.progress=Math.min(1,e.progress+DT*speed/e.duration)
-  // The final-stage wind-up takes exactly 80 steps. Floating-point
-  // accumulation must not delay its release past the first blade step.
-  if(e.action==='wheel'&&e.progress>1-1e-9)e.progress=1
+  // Final-stage wind-up and portal signals use exact tick deadlines.
+  // Floating-point accumulation must not add an extra warning tick.
+  if((e.action==='wheel'||e.phase==='spawn')&&e.progress>1-1e-9)e.progress=1
   if(!e.hp)return
   if(e.phase==='spawn'){
     if(e.progress>=1)change(e,'move',1)
     if(e.kind==='hawk')advanceFlap(e,DT)
     return
   }
+  eliteStep(room,e)
   if(e.phase==='move'||!e.target)e.target=select(e,room)?.id
   const p=room.players.find(q=>q.id===e.target&&q.online&&q.hp)||select(e,room)
   if(!p)return
@@ -234,6 +237,7 @@ export function stepEnemy(e,room){
       if(e.progress>=1)change(e,'recover',m.recover)
     }else if(e.progress>=1){
       e.cool=(boss?.67:e.kind==='wing'?.84:e.kind==='ray'?1.07:e.kind==='hawk'?1.26:.31)+room.rand()*(boss?.38:.31)
+      if(e.affix==='fury'&&e.hp<=e.max*.5)e.cool*=.45
       change(e,'move',1)
     }
   }

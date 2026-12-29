@@ -5,7 +5,7 @@ import {DT,angle,beasts,line,moves,point} from '../shared/rules.js'
 import {traceLance} from '../shared/lance.js'
 import {weak} from '../shared/target.js'
 import {stepThreats} from '../server/fields.js'
-import {eliteDeath,initEnemy,noteThreat,roleAttack,roleBeam,roleDefense,roleSnapshot,squadOrder,substituteWave,threatBias,waveElite} from '../server/squad.js'
+import {eliteStep,pursuitRate,roleWind,eliteDeath,initEnemy,noteThreat,roleAttack,roleBeam,roleDefense,roleSnapshot,squadOrder,substituteWave,threatBias,waveElite} from '../server/squad.js'
 
 function player(spec={}){
   return {id:1,slot:0,online:true,hp:105,x:0,y:0,z:0,yaw:0,inv:0,dash:0,skill:0,...spec}
@@ -43,7 +43,9 @@ test('catalog keeps twelve distinct identifiers and inherits the existing weak-p
     assert.equal(b.r,beasts[b.family].r)
     assert.equal(b.h,beasts[b.family].h)
   }
-  assert.deepEqual(Object.keys(enemyAffixes),['plated','skirmisher','volatile'])
+  assert.deepEqual(Object.keys(enemyAffixes),
+    ['plated','barrier','conductor','cinder','skirmisher','mirror','fury','volatile'])
+  assert.equal(new Set(Object.values(enemyAffixes).map(a=>a.color)).size,8)
 })
 
 test('substitution is deterministic, never adds spawns, and reserves all original special slots',()=>{
@@ -317,4 +319,81 @@ test('volatile death warns once and only in a nearby, clear lane',()=>{
       assert.equal(p.hp,73)
     }
   }
+})
+
+test('regional pressure is conditional on surviving partners, valid sight lines and player counterplay',()=>{
+  const room=arena(),[p]=room.players
+  const scout=mob(room,'spotter',{biome:0}),ambush=mob(room,'stalker',{biome:0,cool:1.5,x:2})
+  roleAttack(room,scout,p)
+  assert.equal(ambush.cool,.22)
+  assert.equal(pursuitRate(room,ambush),1.32)
+  scout.hp=0
+  assert.equal(pursuitRate(room,ambush),1)
+
+  const wall=mob(room,'bulwark',{biome:1}),healer=mob(room,'mender',{biome:1,z:8,x:2})
+  const order=squadOrder(room,healer,p,true)
+  assert.ok(order.position.z>wall.z,'healer approaches the sheltered side of the shield')
+  wall.hp=0
+  assert.equal(squadOrder(room,healer,p,true)?.position,undefined)
+
+  const runner=mob(room,'runner',{biome:2}),weaver=mob(room,'weaver',{biome:2,x:2})
+  roleWind(room,runner)
+  assert.equal(room.danger[0].owner,runner.id)
+  roleAttack(room,weaver,p)
+  const patches=room.danger.filter(d=>d.owner===weaver.id)
+  assert.equal(patches.length,3)
+  assert.ok(patches[2].span>patches[1].span)
+
+  const jammer=mob(room,'jammer',{biome:3,phase:'strike',z:14})
+  const swordsman=mob(room,'guard',{biome:3}),ordinary=mob(room,'guard')
+  jammer.beam=roleBeam(jammer,traceLance(room.map,weak(jammer),point(p,1.1)))
+  jammer.beam.locked=true
+  p.x=3;roleAttack(room,jammer,p)
+  assert.equal(pursuitRate(room,swordsman),1)
+  p.x=0;roleAttack(room,jammer,p)
+  assert.equal(pursuitRate(room,ordinary),1)
+  assert.equal(pursuitRate(room,swordsman),1.32)
+  room.time+=1.8
+  assert.equal(pursuitRate(room,swordsman),1)
+})
+
+test('new elite affixes obey recharge, visibility, movement, health and shot budget rules',()=>{
+  const room=arena(),[p]=room.players
+  const elite=(affix,extra)=>mob(room,'guard',{elite:true,affix,...extra})
+  const shield=elite('barrier',{sh:0,shMax:30})
+  noteThreat(room,p,shield,11)
+  room.time=2.5;eliteStep(room,shield)
+  assert.equal(shield.sh,0)
+  noteThreat(room,p,shield,3,{source:'burn'})
+  room.time=4;eliteStep(room,shield)
+  assert.equal(shield.sh,0)
+  room.time=5.5;eliteStep(room,shield)
+  assert.equal(shield.sh,15)
+  shield.sh=0;noteThreat(room,p,shield,5);room.time+=4;eliteStep(room,shield)
+  assert.equal(shield.sh,0,'one recharge per life')
+
+  const injured=mob(room,'hound',{x:2,hp:1}),conductor=elite('conductor')
+  eliteStep(room,conductor);eliteStep(room,conductor)
+  assert.equal(injured.hp,23)
+  const cinder=elite('cinder')
+  eliteStep(room,cinder);room.time+=2;eliteStep(room,cinder)
+  assert.equal(room.danger.length,1)
+  cinder.x+=4;eliteStep(room,cinder)
+  assert.equal(room.danger.length,2)
+  const fury=elite('fury')
+  assert.equal(pursuitRate(room,fury),1)
+  fury.hp=Math.floor(fury.max*.5)
+  assert.equal(pursuitRate(room,fury),1.42)
+
+  const reflect=elite('mirror')
+  noteThreat(room,p,reflect,6);eliteStep(room,reflect)
+  assert.equal(room.projectiles.length,0)
+  room.map.blocks.push(wall(0,3,3,.2))
+  noteThreat(room,p,reflect,6);eliteStep(room,reflect)
+  assert.equal(room.projectiles.length,0)
+  room.map.blocks.pop()
+  eliteStep(room,reflect);eliteStep(room,reflect)
+  assert.equal(room.projectiles.length,3)
+  assert.equal(new Set(room.projectiles.map(s=>s.vx)).size,3)
+  assert.ok(room.projectiles.every(s=>s.vz<0&&s.dmg===14))
 })

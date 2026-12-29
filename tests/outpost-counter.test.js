@@ -42,14 +42,17 @@ for(const m of maps)for(const response of [0,1,-1,'shoot']){
    for(const hard of [false,true])for(let i=0;i<6;i++){
      const t=trial(m,31+i*9,i%3,hard,response)
      assert.ok(t.heading<Math.PI/12)
-     assert.ok(t.locked>0&&t.initial)
+     // 72 warning ticks precede the wind-up on every difficulty.
+     // Normal/hard still offer 33/32 ticks after the beam locks.
+     assert.equal(t.locked,hard?116:120)
+     assert.ok(t.initial)
      if(response==='shoot'){
        assert.ok(t.head&&t.blocked&&!t.fired)
      }else{
        assert.ok(t.fired&&!t.blocked)
        assert.equal(t.hit,!response)
        assert.equal(t.hurt,!response)
-       assert.ok(t.n>=110&&t.n<138)
+       assert.equal(t.n-t.locked,hard?32:33)
      }
    }
  })

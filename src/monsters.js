@@ -10,7 +10,7 @@ import {createGuardianForm} from './beasts/guardian-forms.js'
 import {primeMetal,updateElementState} from './beasts/forge.js'
 import {createRoleForm} from './beasts/role-forms.js'
 import {guardians,rigPose} from '../shared/guardians.js'
-import {enemyRoles} from '../shared/enemy-roles.js'
+import {addInsignia} from './beasts/insignia.js'
 
 // Dimensions, vulnerable centres and contact times live in beasts/targets.js.
 // Root transform is owned by the scene. dt and time are in seconds. The stock
@@ -86,7 +86,7 @@ export function createMonster(kind,aspect,role,affix){
   const reactionBones=actor.mesh.skeleton.bones.filter(b=>['back','rump','chest','hips','thorax'].includes(b.name)&&!protectedBones.has(b))
   const impactDirection=new T.Vector3(),localImpact=new T.Vector3(),impactRotation=new T.Quaternion(),previousImpact=new T.Quaternion(),impactEuler=new T.Euler()
   let impactAge=1,impactStrength=0
-  if(enemyRoles[role])glow.material.color.setHex(enemyRoles[role].color)
+  const insignia=king||kind==='titan'?null:addInsignia(actor,role,affix,glow)
   actor.root.scale.setScalar(size)
   if(king)glow.material.color.setHex(king.color)
   const width={hound:.43,guard:.379,wing:.911,ray:1.09,hawk:.697,titan:1.83}[kind]
@@ -111,6 +111,7 @@ export function createMonster(kind,aspect,role,affix){
     actor.veil.value=T.MathUtils.damp(actor.veil.value,pose.cloaked?.61:0,12,dt)
     glow.visible=!pose.cloaked&&glow.material.opacity>.04&&actor.veil.value<.26
     ornament?.update(pose,time,held)
+    insignia?.update(pose,time)
     // The form gets the real attack name, not the shared rig's pose alias.
     form?.update(pose,dt)
     impactAge=Math.min(1,impactAge+Math.max(0,Number.isFinite(dt)?dt:0))
@@ -133,6 +134,6 @@ export function createMonster(kind,aspect,role,affix){
     impactStrength=e.stun?.18:e.crit?.15:.11
   },update(pose,dt,time){if(!disposed)update(pose,dt,time)},dispose(){
     if(disposed)return
-    disposed=true;ornament?.dispose();form?.dispose();glow.material.dispose();actor.dispose()
+    disposed=true;insignia?.dispose();ornament?.dispose();form?.dispose();glow.material.dispose();actor.dispose()
   }}
 }
