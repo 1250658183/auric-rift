@@ -5,7 +5,7 @@ const dest=process.env.OUT||'proof/browser',base=process.env.GAME_URL||'http://1
 mkdirSync(dest,{recursive:true})
 const start=Date.now()
 const trace=(...args)=>console.log('+'+((Date.now()-start)/1000).toFixed(1),...args)
-const browser=await chromium.launch({args:['--enable-gpu','--no-proxy-server','--disable-background-timer-throttling',...(process.env.SOFTWARE?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[])]})
+const browser=await chromium.launch({headless:true,...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{}),args:[...(process.env.METAL?['--use-gl=angle','--use-angle=metal','--disable-software-rasterizer']:[]),'--enable-gpu','--no-proxy-server','--disable-background-timer-throttling',...(process.env.SOFTWARE?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[])]})
 const errors=[]
 async function connect(i,mobile=false,link=base){
   const ctx=await browser.newContext({viewport:mobile?{width:844,height:390}:i===0?{width:1440,height:900}:{width:1040,height:680},hasTouch:mobile,isMobile:mobile})

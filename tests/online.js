@@ -10,6 +10,10 @@ import {preferred,toward} from './pilot.js'
 import {withPass,withHunt,chooseTrail} from './trail-pilot.js'
 
 const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt)),watch=hunt==='watch'
+const market=process.env.MARKET==='1'
+const volley=process.env.VOLLEY==='1'?await import('./volley-party.js'):null
+if(volley&&(market||hunt||pass||process.env.FULL))throw Error('Run VOLLEY=1 as a standalone weapon scenario')
+if(market&&(hunt||pass||process.env.FULL))throw Error('Run MARKET=1 as a standalone first-camp scenario')
 const base=new URL(process.env.GAME_URL||'http://127.0.0.1:18430/rift/')
 const url=new URL('stream',base);url.protocol=base.protocol==='https:'?'wss:':'ws:'
 const all=[]
@@ -27,12 +31,15 @@ async function client(m){
   all.push(a)
   ws.on('message',raw=>{
     const p=JSON.parse(raw)
+    if(p.type==='pong'&&p.t===1)a.loadoutAck=true
     if(p.type==='pong'&&a.measure)a.rtts.push(performance.now()-p.t)
     if(p.type==='welcome')Object.assign(a,p)
+    if(p.type==='inventory')a.inventory=p
     if(p.type==='problem')a.error=p.message
     if(p.type==='state'){
       const previous=a.state
       a.state=p;a.me=p.players.find(q=>q.id===a.id)
+      if(volley&&p.phase==='play')volley.recordVolley(a,p)
       for(const q of p.players){
         const to=a.inAir.get(q.id)
         if(q.flight&&!to){
@@ -135,6 +142,14 @@ try{
   assert.equal(r.id,a.id)
   const group=[r,b,c,d],host=group.find(q=>q.id===b.state.host)
   assert.notEqual(host.id,a.id)
+  if(volley){
+    // A pong on the same socket acknowledges all prior loadout requests.
+    group.forEach((q,i)=>{
+      q.send({type:'loadout',loadout:volley.armaments[i]})
+      q.send({type:'ping',t:1})
+    })
+    await until(()=>group.every(q=>q.loadoutAck))
+  }
   host.send({type:'start'})
   await until(()=>group.every(q=>q.state.wait))
   for(const q of group.slice(0,3))q.send({type:'ready',epoch:q.state.epoch})
@@ -148,7 +163,7 @@ try{
   let next=performance.now(),key='',saved=0
   const began=next
   for(const q of group)Object.assign(q,{measure:true,rtts:[],gaps:[],lastPing:0,frameCount:0,json:0,rx:q.ws._socket.bytesRead})
-  const max=next+(process.env.FULL?14*60000:hunt?90000:1000*Number(process.env.SECONDS_TO_TEST||5.5))
+  const max=next+(process.env.FULL?14*60000:market?120000:volley?16000:hunt?90000:1000*Number(process.env.SECONDS_TO_TEST||5.5))
   const epochs=new Set()
   const guardians=new Set(),visits=new Set(),mechanics=new Set()
   const scouts=new Set(),aiming=new Set(),locked=new Set(),bridges=new Set()
@@ -158,6 +173,7 @@ try{
       console.log(name,'t',+s.time.toFixed(1),'revives',s.revives,hunt?JSON.stringify(b.hunts.at(-1)||''):'')
       key=name
     }
+    if(market&&s.phase==='forge'||volley?.demonstrated(group))break
     if(hunt&&!process.env.FULL&&group.every(q=>q.state.group>=2))break
     epochs.add(s.epoch)
     if(s.phase==='play'&&!s.wait&&!s.travel.length)visits.add(s.zone+'/'+s.site)
@@ -179,6 +195,7 @@ try{
       if(performance.now()-q.lastPing>1130){q.lastPing=performance.now();q.send({type:'ping',t:q.lastPing})}
       if(state.wait)continue
       if(state.phase==='forge'){
+        if(market)continue
         if(me.choice===null)q.send({type:'choice',run:state.run,epoch:state.epoch,rev:me.offerRev,
           n:preferred(me)??-1,route:2})
         continue
@@ -202,6 +219,7 @@ try{
           }
         }
         if(c.jump)c.pad=padAt(me,maps[state.zone])?.site??0
+        if(volley)volley.volleyInput(c,state,me)
         cmd.push(c)
       }
       q.send({type:'commands',epoch:state.epoch,kit:me.kit,cmd})
@@ -217,6 +235,12 @@ try{
     kbit:Math.round((q.ws._socket.bytesRead-q.rx)*.008/sec),JSON:Math.round(q.json*.008/sec),
     gap95:percentile(q.gaps,.95),gap99:percentile(q.gaps,.99),worst:percentile(q.gaps,.999999),
     rtt:percentile(q.rtts,.5),rtt95:percentile(q.rtts,.95)}))))
+  if(volley)await volley.verifyVolley(group,until)
+  if(market){
+    assert.equal(b.state.phase,'forge','four players must reach first camp in time')
+    const {verifyCamp}=await import('./camp-party.js')
+    await verifyCamp(group,client,until)
+  }
   if(hunt){
     console.log(watch?'Lookouts':'Hunts',JSON.stringify(b.hunts))
     for(const q of group)assert.deepEqual(q.hunts,b.hunts)

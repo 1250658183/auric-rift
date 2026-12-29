@@ -259,7 +259,8 @@ window.inspectParty=()=>{
   const s=app.state
   if(!s)return {}
   if(s.phase==='forge'&&app.me.choice===null&&!app.menu.choosing){
-    app.menu.highlight(app.me.options.indexOf(preferred(app.me)))
+    if(!app.menu.mode)app.menu.station('blessing')
+    if(!app.menu.nextStep)app.menu.highlight(app.me.options.indexOf(preferred(app.me)))
     document.querySelector('[data-route="1"]')?.click()
     document.querySelector('#pick')?.click()
   }
@@ -273,7 +274,7 @@ assert.notEqual(entry,source)
 mkdirSync(out,{recursive:true})
 const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd()+'/src'},bundle:true,minify:true,
   write:false,target:'es2022',format:'esm'})
-const browser=await chromium.launch({channel:process.env.CHANNEL||'chrome',args:['--enable-gpu','--no-proxy-server',
+const browser=await chromium.launch({headless:true,channel:process.env.CHANNEL||'chrome',args:['--enable-gpu',...(process.platform==='darwin'?['--use-angle=metal','--disable-software-rasterizer']:[]),'--no-proxy-server',
   ...(process.env.COLD?['--disable-gpu-shader-disk-cache']:[])]})
 const errors=[],peers=[]
 function connect(code,i){
@@ -291,7 +292,7 @@ function connect(code,i){
     const me=q.me=s.players.find(p=>p.id===q.id)
     q.s=s
     if(s.wait&&!me.ready)send({type:'ready',epoch:s.epoch})
-    if(s.phase==='forge'&&me.choice===null)send({type:'choice',route:1,n:preferred(me)})
+    if(s.phase==='forge'&&me.choice===null)send({type:'choice',run:s.run,epoch:s.epoch,rev:me.offerRev,route:1,n:preferred(me)})
   })
 }
 function drive(){
@@ -306,7 +307,7 @@ function drive(){
 }
 let timer
 try{
-  const p=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile})
+  const p=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,recordVideo:process.env.RECORD?{dir:out,size:{width,height}}:undefined})
   if(launchControl)await p.addInitScript(()=>window.jumpTest=true)
   if(process.env.JITTER)await p.addInitScript(()=>window.jitter=true)
   if(process.env.STALL_MS)await p.addInitScript(ms=>window.stallMs=ms,+process.env.STALL_MS)
@@ -400,7 +401,11 @@ try{
     assert.equal(ranges.zones.length,4)
     assert.ok(ranges.exposedFrames>0)
   }
-  const report={quality,width,height,players,shots,result,summary,errors,crossings,hunts,sweep,passes,lenses,ranges}
+  const device=await p.evaluate(()=>{
+    const gl=app.view.renderer.getContext(),info=gl.getExtension('WEBGL_debug_renderer_info')
+    return {gpu:info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):null,width:gl.drawingBufferWidth,height:gl.drawingBufferHeight}
+  })
+  const report={device,quality,width,height,players,shots,result,summary,errors,crossings,hunts,sweep,passes,lenses,ranges}
   if(process.env.STALL_MS){
     const s=report.stall=await p.evaluate(()=>window.stall)
     console.log('Stall',JSON.stringify(s))

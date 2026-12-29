@@ -196,7 +196,9 @@ test('WebGL composite produces distinct regions while preserving red and weakpoi
 },async()=>{
   const {build}=await import('esbuild'),{chromium}=await import('playwright-core')
   const bundle=await build({stdin:{contents:"export * as T from 'three';export {Cinema} from './src/cinema.js'",resolveDir:new URL('..',import.meta.url).pathname},bundle:true,format:'iife',globalName:'CinemaHarness',write:false})
-  const browser=await chromium.launch({headless:process.platform!=='darwin',...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{}),args:process.platform==='darwin'?['--use-gl=angle','--use-angle=metal','--enable-gpu','--disable-software-rasterizer']:['--enable-gpu']})
+  const browser=await chromium.launch({headless:true,
+    ...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{}),
+    args:process.platform==='darwin'?['--use-gl=angle','--use-angle=metal','--enable-gpu','--disable-software-rasterizer']:['--enable-gpu']})
   const errors=[]
   try{
     const page=await browser.newPage()
