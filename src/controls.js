@@ -50,6 +50,7 @@ export class Controls{
       this.drag=true
     })
     document.addEventListener('mouseup',e=>{
+      if(touch)return
       if(e.button===0&&this.held.fire){this.held.fire=false;this.tap.release=true}
       if(e.button===2){
         this.adsDown=false
@@ -62,12 +63,14 @@ export class Controls{
       const key=e.target.closest('[data-key]')?.dataset.key||
         (e.target.closest('#stick')?'move':e.clientX>innerWidth-120&&e.clientY<130?'Tab':'look')
       if(key==='use'&&game.interactLoot()){e.preventDefault();return}
+      const firing=key==='fire'&&[...this.touches.values()].some(p=>p.key==='fire')
       this.touches.set(e.pointerId,{key,x:e.clientX,y:e.clientY,time:e.timeStamp,adsHold:key==='ads'&&game.opts.touchAdsMode==='hold'})
       play.setPointerCapture(e.pointerId)
       if(key==='Tab')game.opts.map=true
       if(key==='mark')this.mark()
       else if(key==='swap')game.gun=(game.gun+1)%3
       else if(key==='ads')this.held.ads=game.opts.touchAdsMode==='hold'?true:!this.held.ads
+      else if(key==='fire'){this.held.fire=true;if(!firing)this.tap.fire=true}
       else this.held[key]=this.tap[key]=true
     })
     play.addEventListener('pointermove',e=>{
@@ -84,11 +87,16 @@ export class Controls{
     })
     const release=e=>{
       const p=this.touches.get(e.pointerId);if(!p)return
-      if(p.key==='fire'&&e.type==='pointerup')this.tap.release=true
-      if(p.key!=='ads')this.held[p.key]=false
+      this.touches.delete(e.pointerId)
+      if(p.key==='fire'){
+        this.held.fire=[...this.touches.values()].some(t=>t.key==='fire')
+        if(!this.held.fire){
+          if(e.type==='pointerup')this.tap.release=true
+          else delete this.tap.fire
+        }
+      }else if(p.key!=='ads')this.held[p.key]=false
       if(p.key==='Tab')game.opts.map=false
       if(p.key==='move'){this.x=this.y=0;document.querySelector('#stick i').style.transform=''}
-      this.touches.delete(e.pointerId)
       if(p.adsHold)this.held.ads=[...this.touches.values()].some(t=>t.adsHold)
     }
     for(const name of ['pointerup','pointercancel','lostpointercapture'])play.addEventListener(name,release)
