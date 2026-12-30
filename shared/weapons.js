@@ -185,12 +185,38 @@ export const guns=[
   }
 ]
 
+// The backup is never in the loot, shop or starting weapon pools.
+export const SIDEARM=18
+export const arsenal=[...guns,{
+  id:SIDEARM,name:'余晖',type:'应急手枪',mag:12,period:.23,reload:1.1,dmg:42,crit:2,cone:.009,zoom:.78,
+  pellets:1,color:'#ffce73',element:'ember',model:0,recoil:.68,tags:['精准','无限备弹'],
+  info:'按 3 拔枪。备弹无限，打空后仍需换弹。',primary:'hitscan',primaryParams:{range:157},
+  alt:{name:'重铅',info:'消耗 3 发打出一颗重弹。',mode:'slug',ammo:3,period:.56,mult:2.6,range:52}
+}]
+export const expedition=p=>p?.loadout?.[2]===SIDEARM
+export const canEquip=(p,i)=>Number.isInteger(i)&&i>=0&&i<3&&p?.loadout?.[i]!==null
+export const combatSlot=(p,i)=>canEquip(p,i)&&p?.loadout?.[i]!==SIDEARM
+export function cycleSlot(p,i,step=1){
+  if(!expedition(p))return (i+step+3)%3
+  return i===0?(canEquip(p,1)?1:2):0
+}
+export function pickupSlot(p,id){
+  if(!expedition(p))return p.gun
+  const owned=p.loadout.indexOf(id)
+  return owned>=0?owned:p.loadout[1]===null?1:p.gun===1?1:0
+}
+export const RESERVE_MAGS=4
+export const stockMax=(p,i)=>!canEquip(p,i)?0:weaponId(p,i)===SIDEARM?-1:RESERVE_MAGS*equippedGun(p,i).mag
+export function refillStock(p){
+  p.stock=p.loadout.map((_,i)=>stockMax(p,i))
+}
+
 // p.gun and explicit slot arguments index the loadout, not the catalog.
 export function weaponId(p,slot=p.gun){
   const id=p.loadout?.[slot]
-  return Number.isInteger(id)&&id>=0&&id<guns.length?id:slot
+  return Number.isInteger(id)&&id>=0&&id<arsenal.length?id:slot
 }
 
 export function equippedGun(p,slot=p.gun){
-  return guns[weaponId(p,slot)]
+  return arsenal[weaponId(p,slot)]
 }

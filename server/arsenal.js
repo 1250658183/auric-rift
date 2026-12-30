@@ -1,3 +1,4 @@
+import {SIDEARM} from '../shared/weapons.js'
 import {interruptRelay} from './relay.js'
 import {maintainingAttack} from './formations.js'
 import {aim,point,tip,EYE,guns,cap,engraved,school,shieldMax,lifeMax,line,skillCD,angle} from '../shared/rules.js'
@@ -410,7 +411,7 @@ function weaponHit(room,p,e,raw,critical,spec,details={}){
 }
 
 export function fireWeapon(room,p,c,g,alt,commit){
-  if(!alt&&g.id<3){commit();shoot(room,p,c);return true}
+  if(!alt&&(g.id<3||g.id===SIDEARM)){commit();shoot(room,p,c);return true}
   const spec=shotSpec(p,g,alt,(p.shots??0)+1),prime=p.prime
   let counted=false,rolled=false,lucky=false
   const confirm=()=>{if(!counted){p.hits++;counted=true}}

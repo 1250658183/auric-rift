@@ -1,8 +1,9 @@
+import {arsenal as guns} from '../shared/weapons.js'
 import {branch} from '../shared/forks.js'
 import * as T from 'three'
 import {WeaponFields,turretBody} from './weapon-fields.js'
 import {Ballistics,HandTrail} from './ballistics.js'
-import {moves,clamp,dist,angle,point,guns,heroes,line,arcPoint} from '../shared/rules.js'
+import {moves,clamp,dist,angle,point,heroes,line,arcPoint} from '../shared/rules.js'
 import {weak} from '../shared/target.js'
 import {maps,ground} from '../shared/maps.js'
 import {openHunt} from '../shared/bells.js'
@@ -314,7 +315,7 @@ export class Effects{
       if(g&&e.to&&!e.projectile){
         const style={weapon:g.id,mode:e.mode??(e.alt?g.alt.mode:g.primary),owner:e.by,
           local:e.by===id,hand:e.hand,charge:e.charge,heat:e.heat,vent:e.vent}
-        if(e.by!==id||g.id>2||e.alt){
+        if(e.by!==id||g.id>2&&g.primary!=='hitscan'||e.alt){
           const span=g.id===14?.23:g.id>=12?.142:style.mode==='tether'?.23:style.mode==='charge'?.16+.13*clamp(e.charge||0,0,1):.077
           this.ray(e.from,e.to,g.color,e.alt?.064:g.model===2?.054:.031,span,style)
         }
@@ -1011,6 +1012,18 @@ export class Effects{
     }
     for(const d of state.drops){
       if(d.kind==='relic')continue
+      if(d.kind==='ammo'){
+        const h=d.y+.48+.055*Math.sin(t*3+d.id)
+        dir.setFromEuler(new T.Euler(0,t*1.5,0))
+        for(let j=-1;j<=1;j++){
+          const x=d.x+j*.132*Math.cos(t*1.5),z=d.z-j*.132*Math.sin(t*1.5)
+          this.rays.put(v.set(x,h,z),.096,.26,.096,0xffae36,1.8,dir)
+          this.rays.put(v.set(x,h+.17,z),.055,.08,.055,0xffed99,1.6,dir)
+        }
+        glow(v.set(d.x,h,d.z),1.22,0xff8a19,.74)
+        circle(v.set(d.x,d.y+.065,d.z),.36,0xffbf5e,1.1)
+        continue
+      }
       if(d.kind==='spring'){
         const h=d.y+1.08+Math.sin(t*3)*.11
         v.set(d.x,h,d.z)

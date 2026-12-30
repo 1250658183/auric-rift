@@ -51,7 +51,7 @@ export class Player{
       const smooth=.82
       this.ex=smooth*this.ex+Math.sqrt(1-smooth*smooth)*noise()
       this.ey=smooth*this.ey+Math.sqrt(1-smooth*smooth)*noise()
-      const fov=(this.ads?(p.gun===2?31:42):53)*rad
+      const fov=(this.ads?(p.loadout[p.gun]===2?31:42):53)*rad
       const visible=[],threats=[]
       for(const e of s.mobs){
         const a=angle(p,e),d=dist(p,e),gap=Math.abs(diff(p.yaw,a))
@@ -79,7 +79,7 @@ export class Player{
         this.focus=pick?.e.id||0
         this.adopt=t+Math.round((novice?5:3)+4*r())
         this.precise=r()<c.weak
-        this.ads=!!pick&&pick.d>10&&p.gun!==1&&r()<(novice?.46:.78)
+        this.ads=!!pick&&pick.d>10&&p.loadout[p.gun]!==1&&r()<(novice?.46:.78)
       }
       if(!pick&&s.mobs.length&&t>=this.radar){
         // Red minimap pips give a rough bearing, never a point to shoot through cover.
@@ -117,14 +117,16 @@ export class Player{
           this.strafe=r()<.43?r()<.5?-1:1:0
         }else if(r()>c.still){
           this.strafe=r()<.83?r()<.5?-1:1:0
-          this.forward=pick.d<5?-1:pick.d>(p.gun===1?9:18)?1:0
+          this.forward=pick.d<5?-1:pick.d>(p.loadout[p.gun]===1?9:18)?1:0
         }
         if((this.forward||this.strafe)&&r()<(novice?.08:.19))cmd.jump=true
       }
       if(t>=this.review){
         this.review=t+Math.round(27+36*r())
         if(pick&&t>=this.swap&&!p.swap&&r()<c.swap){
-          cmd.gun=pick.d<7?1:pick.d>18?2:p.hero
+          const desired=pick.d<7?1:pick.d>18?2:p.hero
+          const usable=i=>i>=0&&(p.ammo[i]||p.stock?.[i]>0)
+          cmd.gun=[p.loadout.indexOf(desired),0,1].find(usable)??2
           this.swap=t+HZ*5
         }
         const useful=p.hero===1?(pick?.d<11||p.sh<shieldMax(p)*.36):

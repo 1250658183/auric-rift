@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {ALT,DT,EYE,FIRE,IDLE,RADIUS,RELOAD,RELOADED,cap,cycle} from '../shared/rules.js'
@@ -426,7 +427,7 @@ test('pulse ring selects nearest visible torsos in three dimensions and caps at 
 
 function liveArmory(id){
   const r=new Run('ARMORY',true,310),p=r.join('行者',0,[id,1,2])
-  r.start()
+  r.start();weaponBench(r)
   const map={w:64,d:160,heart:10,blocks:[]}
   Object.defineProperty(r,'map',{value:map})
   Object.assign(r,{events:[],enemies:[],queue:[],drops:[],group:2,time:1,t:60,hitRand:()=>1})

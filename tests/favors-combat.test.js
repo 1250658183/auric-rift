@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {favors} from '../shared/favors.js'
@@ -10,7 +11,7 @@ import {stepWeaponActions} from '../server/weapon-actions.js'
 
 function arena(favor,loadout=[0,1,2]){
   const r=new Run('STARS',false,310),p=r.join('shooter',0,loadout)
-  r.start();r.resetScene()
+  r.start();weaponBench(r);r.resetScene()
   Object.defineProperty(r,'map',{value:{w:64,d:160,heart:10,blocks:[],pads:[]}})
   Object.assign(r,{events:[],group:2,time:1,t:60})
   Object.assign(p,{favor,x:0,y:0,z:0,yaw:0,pitch:0,gun:0,swap:0,reload:0,sh:0,skill:4,dash:2})

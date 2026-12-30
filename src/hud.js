@@ -161,6 +161,9 @@ export function hud(g,p){
   const perks=runes.filter((r,i)=>school(w)===(i>>1)&&engraved(p,i)).map(r=>r.name)
   const element={shock:'电弧 · 破盾',ember:'灼焰 · 对生命增伤',frost:'寒蚀 · 破甲'}[w.element]
   const ammo=p.ammo[p.gun],altCost=gearAltAmmo(p),gear=gearItem(p),capacity=cap(p)
+  const reserve=p.stock?.[p.gun]
+  const supply=reserve===-1?'备弹 ∞':reserve===0&&!ammo?(touch?'用手枪':'按 3 拔手枪'):'备弹 '+reserve
+  const stock=reserve==null?'':'<em class="stock">'+supply+'</em>'
   const fields=w.id>=12?s.traces.filter(f=>f.by===p.id&&f.gun===w.id):[]
   const hive=forkedHive(w,p)?hiveCue(p,s,m,touch):null
   if(touch)hiveButton(hive)
@@ -175,11 +178,11 @@ export function hud(g,p){
   const title=path?'<b style="color:'+path.color+'">'+path.name+'</b>':''
   const status=[special||element,...perks].join('　')
   const info=path&&!hive?(touch?title+' · '+(special||path.short):title+' · '+path.short):status
-  const model=gear?.level?'Lv. '+gear.level:w.type
+  const model=gear&&reserve!==-1?rarities[gear.rarity].name+' +'+gear.level:w.type
   const spent=ammo<altCost||hive&&!hive.hasTarget
   const mode=hive?' data-mode="'+hive.mode+'"':''
   const pair=pairCue(g,p)
-  html('gun',(pair?'<small class="pairCue"'+(pair.hit?' data-hit':'')+'>'+pair.text+'</small>':'')+'<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
+  html('gun',(pair?'<small class="pairCue"'+(pair.hit?' data-hit':'')+'>'+pair.text+'</small>':'')+'<small>'+info+'</small><div class="'+(ammo/capacity<.24?'low':'')+'"><strong>'+ammo+'</strong> / '+capacity+stock+'</div><span>'+key+w.name+'　'+model+(path&&!hive?' · '+status:'')+'</span>'+
     '<small class="altCue"'+mode+(spent?' data-spent':'')+'>'+(touch?'副射　':'<kbd>V</kbd>')+altName+' · 耗 '+altCost+' 发</small>')
   const ally=rescueTarget(p,team,m),pad=padAt(p,m),bell=visibleBell(m,s,p),loot=g.view?.loot.target
   const markers=s.expedition.markers,reader=!camp&&nearbyExpedition(m,markers,p),near=markers.find(q=>

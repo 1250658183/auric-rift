@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {resonancePair,activeResonance,resonanceOptions} from '../src/resonance.js'
@@ -102,7 +103,7 @@ test('supply lessons match a real empty swap with affixes, boons and the reverse
 for(const [ids,reaction,label] of [[[0,1,2],'overload','过载'],[[0,2,1],'shatter','碎裂'],[[2,1,0],'flashover','闪燃']]){
   test(label+' lesson matches actual direct shots, without a swap, before and after the borrow cooldown',()=>{
     const r=new Run('RESONANCE',false,310),p=r.join('test',0,ids)
-    r.start()
+    r.start();weaponBench(r)
     Object.defineProperty(r,'map',{value:{w:64,d:160,heart:10,blocks:[],pads:[]}})
     Object.assign(r,{enemies:[],events:[],group:2,time:1,t:60,phase:'forge'})
     Object.assign(p,{x:0,y:0,z:0,yaw:0,gun:0,rank:0,coins:66,swap:0,reload:0,runes:0,prime:false})

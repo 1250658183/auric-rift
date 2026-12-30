@@ -18,7 +18,7 @@ url.protocol=base.protocol==='https:'?'wss:':'ws:'
 const sockets=new Set()
 const special=m=>m==='drill'||m==='wire'
 const selected=['wire','drill',undefined,undefined]
-const hiveKit=[12,1,2],customKit=[12,17,15]
+const hiveKit=[12,null,18],customKit=[12,17,15]
 const altCost=guns[12].alt.ammo
 const view=s=>s.players.map(p=>p.hive)
 
@@ -79,7 +79,7 @@ async function start(group,trial){
   for(const q of group){
     assert.equal(q.state.players.length,group.length)
     for(const p of q.state.players){
-      assert.deepEqual(p.loadout,trial?hiveKit:customKit)
+      assert.deepEqual(p.loadout,trial?hiveKit:[customKit[p.hero],null,18])
       assert.equal(p.gun,0)
       assert.equal(p.hive,undefined)
     }
@@ -158,7 +158,7 @@ function aimAt(c,p,target){
 function command(q){
   const {state:s,me:p}=q,map=maps[s.zone]
   const c=pilot(s,p,++q.n,true)
-  c.gun=0
+  if(c.gun===2)return c
   if(c.jump)c.pad=padAt(p,map)?.site??0
   if(c.use)return c
   const plan=hiveReady(p,s.traces,map)

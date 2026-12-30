@@ -6,19 +6,19 @@ import {guns} from '../shared/weapons.js'
 import {mission} from '../shared/chronicle.js'
 import {recordFactions,verifyFactions} from './factions-party.js'
 
-// Each hero starts on the slot matching its index. The archer changes to
-// the fan and the engineer to the brand after their alternate succeeds.
-export const armaments=[[12,17,16],[15,14,12],[16,12,13],[17,15,14]]
+// Run both starting groups to cover all six advanced models.
+export const armaments=process.env.CHRONICLES==='2'?[[12,17,16],[14,15,12],[13,12,16],[17,15,14]]:
+  [[12,17,16],[15,14,12],[16,12,13],[17,15,14]]
+const expected=armaments.map((kit,i)=>kit[i%3])
 export const ballot=act=>act===1?1:2
 const effects=['sting','sentry','frost-wire','bulwark','brand','twin']
 
 export function fight(c,q){
   const {me:p,state:s}=q,seen=q.campaign.own
-  if((p.hero===1&&seen.has('volley'))||(p.hero===2&&seen.has('scuttle')))c.gun=0
+  if(c.gun===2)return
   const gun=guns[p.loadout[c.gun]],mode=gun.primary
   const marked=s.traces.some(f=>f.by===p.id&&f.mode===mode)
   // A press sent before the mark or sentry is replicated can be rejected.
-  // Only rotate once we have actually seen the alternate on the wire.
   if(!seen.has(gun.alt.mode)&&p.ammo[c.gun]>=gun.alt.ammo){
     if(mode==='sentry')c.alt=marked&&seen.has('turret-hit')
     if(mode==='longbow')c.alt=seen.has('frost-wire')&&c.fire
@@ -133,17 +133,17 @@ export function verify(group,armed){
     const seen=new Set([...a.effects.values()].map(([,f])=>f.mode))
     console.log('Party weapons',a.shots.length,'shots',...fired,'effects',...seen)
     for(const [i,q] of group.entries()){
-      assert.deepEqual(q.me.loadout,armaments[i])
+      assert.deepEqual(q.me.loadout,[expected[i],null,18])
       assert.ok(q.me.damage>0&&q.me.hits>0)
       assert.deepEqual(q.campaign.shots,a.shots)
       assert.deepEqual(q.campaign.effects,a.effects)
     }
-    for(const gun of guns.slice(12,18)){
+    for(const gun of expected.map(i=>guns[i])){
       assert.ok(fired.has(gun.primary),gun.primary+' shot missing')
       assert.ok(fired.has(gun.alt.mode),gun.alt.mode+' shot missing')
     }
-    for(const mode of effects)assert.ok(seen.has(mode),mode+' trace missing')
-    assert.ok(a.shots.some(([,e])=>e.mode==='longbow'&&e.charge===1))
+    for(const mode of expected.map(i=>effects[i-12]))assert.ok(seen.has(mode),mode+' trace missing')
+    if(expected.includes(14))assert.ok(a.shots.some(([,e])=>e.mode==='longbow'&&e.charge===1))
     assert.equal(new Set(a.shots.filter(([,e])=>e.mode==='twin').map(([,e])=>e.hand)).size,2)
   }
   for(const q of group){

@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Scene,PerspectiveCamera,Vector3} from 'three'
@@ -34,7 +35,7 @@ test('the four actual guns wait for server contact, preserve lethal/defense effe
   const shapes=new Set()
   for(const weapon of [0,1,2,12]){
     const run=new Run('D',true,6),p=run.join('P',0,[weapon===12?12:0,1,2])
-    run.start();run.resetScene()
+    run.start();weaponBench(run);run.resetScene()
     Object.assign(run,{events:[],time:.5,t:30,total:1,hitRand:()=>.95})
     Object.assign(p,{x:0,y:ground(run.map,0,118),z:118,gun:weapon===12?0:weapon,inv:0})
     const m=run.spawn('banner',false,{x:0,z:112.2})

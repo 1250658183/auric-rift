@@ -30,13 +30,13 @@ function followCache(c,s,p){
 const forks=['1','middle'].includes(process.env.FORKS)?await import('../shared/forks.js'):null
 if(forks)assert.ok(process.env.FULL,'FORKS=1 requires FULL=1')
 function campPath(p,index){
-  const gun=p.loadout[(p.hero+index)%3]
+  const gun=p.loadout[index%2]??p.loadout[0]
   return {gun,id:forks.branches(gun)[(p.slot+Math.floor(index/3))%2].id,kit:p.kit}
 }
 const pass=process.env.PASS,hunt=process.env.HUNT||'',pilot=withPass(pass,withHunt(hunt,true)),watch=hunt==='watch'
 const market=process.env.MARKET==='1'
-const volley=process.env.VOLLEY==='1'?await import('./volley-party.js'):null
-const chronicles=process.env.CHRONICLES==='1'
+const volley=['1','2'].includes(process.env.VOLLEY)?await import('./volley-party.js'):null
+const chronicles=['1','2'].includes(process.env.CHRONICLES)
 const campaign=chronicles||process.env.FULL?await import('./chronicles-party.js'):null
 const firstCamp=market||chronicles&&!process.env.FULL
 if(chronicles&&(volley||market||hunt||pass))throw Error('Run CHRONICLES=1 alone or with FULL=1')
@@ -69,6 +69,7 @@ async function client(m){
   ws.on('message',raw=>{
     const p=JSON.parse(raw)
     if(p.type==='pong'&&p.t===1)a.loadoutAck=true
+    if(p.type==='pong'&&p.t===2)a.marketAck=true
     if(p.type==='pong'&&a.measure)a.rtts.push(performance.now()-p.t)
     if(p.type==='welcome')Object.assign(a,p)
     if(p.type==='inventory')a.inventory=p

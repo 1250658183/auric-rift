@@ -1,5 +1,5 @@
 import {PROTOCOL,DT,motor,cycle,FIRE,RELOAD,SWAP,ALT,clamp,skillCD,cap,boons,rescueTarget,IDLE,padAt,cancelTrigger} from '../shared/rules.js'
-import {equippedGun,guns} from '../shared/weapons.js'
+import {equippedGun,arsenal as guns} from '../shared/weapons.js'
 import {validateLoadout} from '../shared/loot.js'
 import {activeAwakening,awakeningRank,build,omens,tierOf} from '../shared/buildcraft.js'
 import {guardians} from '../shared/guardians.js'
@@ -39,7 +39,7 @@ function configuration(){
     letters:Number.isInteger(p.letters)?p.letters&511:0,records:{runs:0,wins:0,best:0,kills:0,saves:0,...p.records}}
 }
 const parseRoom=()=>new URL(location.href).searchParams.get('room')?.slice(0,6).toUpperCase().replace(/[^A-Z0-9]/g,'')||''
-const clone=p=>({...p,ammo:[...p.ammo],ammoRescue:[...(p.ammoRescue??[0,0,0])],
+const clone=p=>({...p,stock:p.stock?.slice(),ammo:[...p.ammo],ammoRescue:[...(p.ammoRescue??[0,0,0])],
   backgroundReload:[...(p.backgroundReload??[0,0,0])],backgroundSpan:[...(p.backgroundSpan??[0,0,0])]})
 const contextAlt=new Set(['recall','detonate','ember-patch','surface-burst','backstep-shot','swarm','scuttle','bulwark','kindle'])
 const contextPrimary=new Set(['return','mine','tether','sentry'])
@@ -360,6 +360,12 @@ class Game{
     const fresh=s.epoch!==old?.epoch
     const entering=!camp&&(fresh||old?.phase!=='play'||s.wait!==old?.wait)
     if(!entering&&(!camp||old?.phase==='forge')&&incoming.kit!==previous?.kit){
+      if(previous?.loadout?.[1]===null&&incoming.loadout[1]!=null)
+        toast('已装备 '+guns[incoming.loadout[1]].name+(touch?' · 点切枪使用':' · 按 2 使用'),1900)
+      if(incoming.resonance?.mode!==previous?.resonance?.mode){
+        const mode=incoming.resonance?.mode
+        toast(mode==='element'?'共鸣 · 开火触发元素反应':mode==='reload'?'共鸣 · 收枪自动装弹':'共鸣解除 · 两把枪都需稀有或传说',2000)
+      }
       this.pending=[];this.unsent=[];this.predicted.clear();this.controls.reset();this.gun=incoming.gun
       this.stride.x=this.stride.y=this.stride.z=0
     }
@@ -439,6 +445,7 @@ class Game{
         else announce(e.goals.length>1?'岔路开启':'据点肃清',e.goals.length>1?'任选一路，射击哨兵就能开战':'前往'+this.map.points[e.goals[0]].name,1800)
       }
       if(e.type==='guardianLoot'&&e.final)announce('首领击败',touch?'点拾取拿战利品，8 秒后结算':'瞄准掉落按 E 拾取，8 秒后结算',2400)
+      if(e.type==='loot'&&e.kind==='ammo')toast('全队补给 · 每把枪补 1 匣备弹',1300)
       if(e.type==='loot'&&e.kind==='core')toast('太阳核心 · 全队伤害提高',1600)
       if(e.type==='loot'&&e.kind==='spring')toast('风泉 · 全队弹匣已满，技能与冲刺就绪',2100)
       if(e.type==='hunt'){

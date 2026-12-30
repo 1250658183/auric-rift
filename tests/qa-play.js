@@ -196,7 +196,7 @@ try {
   await p.mouse.up()
   await p.keyboard.press('r')
   await p.waitForTimeout(220)
-  await p.keyboard.press('2')
+  await p.keyboard.press('3')
   await p.waitForTimeout(320)
   await p.mouse.click(480,300)
   await p.waitForTimeout(240)
@@ -214,12 +214,12 @@ try {
       shotAckMs:__aimDelay,predictions:__predictedShots,confirmed:__serverShots,ping:__qa.ping,
       sounds:__sounds,
       maxCorrection:max(__corrections),maxPending:max(frames.map(f=>f.pending)),reload:frames.some(f=>f.reload),
-      switched:frames.some(f=>f.gun===1&&!f.swap),last:frames.at(-1),ammo:__qa.me.ammo,events:__events,failed:__qa.controls.failed}
+      switched:frames.some(f=>f.gun===2&&!f.swap),last:frames.at(-1),ammo:__qa.me.ammo,events:__events,failed:__qa.controls.failed}
   })
   console.log('Running', {mockLock,team,jitter},tracking)
   assert.ok(tracking.rightCount>0&&tracking.last.x>.25,'rightward movement')
   assert.ok(tracking.authoritativeShots>0,'server confirmed fire')
-  assert.ok(tracking.reload&&tracking.switched&&tracking.last.gun===0,'reload, cancel with shotgun, swap back')
+  assert.ok(tracking.reload&&tracking.switched&&tracking.last.gun===0,'reload, cancel with pistol, swap back')
   if(!process.argv.includes('--skip-forge')){
     await p.waitForFunction(()=>window.__atCamp(),undefined,{timeout:75000})
     await p.evaluate(()=>window.__pilot=false)
@@ -245,13 +245,13 @@ try {
     await p.mouse.down()
     await p.waitForTimeout(700)
     await p.mouse.up()
-    await p.keyboard.press('2')
+    await p.keyboard.press('3')
     await p.waitForTimeout(280)
     const after=await p.evaluate(choice=>({locked:__qa.controls.locked,gun:__qa.me.gun,shots:__qa.me.shots,yaw:__qa.yaw,
       choice,learned:__qa.me.mods[choice],events:__events,failed:__qa.controls.failed}),choice)
     console.log('Forge', {before,after})
     assert.equal(after.learned,1)
-    assert.equal(after.gun,1)
+    assert.equal(after.gun,2)
     if(mockLock){
       if(!team)assert.ok(before.locked,'solo departure recaptures pointer lock')
       assert.ok(after.locked,'the first shot after departure captures pointer lock')

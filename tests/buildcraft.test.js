@@ -149,7 +149,7 @@ test('reload shockwave requires completion, not switching, an F refill or a spri
       p.gear=p.loadout.map(gun=>({gun,level:0,rarity:2,affix:0}))
       p.backgroundReload=[.01,0,0];p.backgroundSpan=[1,0,0];p.gun=1
     }
-    const control=cause==='swap'?{gun:1}:cause==='skill'?{skill:true}:{}
+    const control=cause==='swap'?{gun:2}:cause==='skill'?{skill:true}:{}
     r.control(p,{...IDLE,...control})
     const completed=cause==='completion'
     assert.equal(hits(r).filter(h=>h.source==='eject').length,completed?1:0,cause)

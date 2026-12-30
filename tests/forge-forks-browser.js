@@ -11,6 +11,7 @@ import {chromium} from 'playwright-core'
 import {buildSite} from '../build.mjs'
 import {Run} from '../server/run.js'
 import {standAtChest,watchCamp} from './camp-transition.js'
+import {seedSecond} from './weapon-bench.js'
 import {grantCoins} from '../server/loot.js'
 import {branches} from '../shared/forks.js'
 
@@ -21,10 +22,11 @@ if(process.argv[2]==='fixture'){
     if(this.wait||this.paused)return
     this.enemies=[];this.queue=[];this.time+=1/60;this.t++
     this.elapsed=(this.elapsed||0)+1
-    // The shop test moved the selected gun to slot three. Equip it on
+    if(this.players[0].loadout[1]===null)seedSecond(this,this.players[0],12)
+    // The shop test moved the selected gun to its other combat slot. Equip it on
     // leaving camp in the isolated fixture so its actual HUD is exercised.
     const showing=Object.keys(this.players[0].forks).length>0
-    if(showing)this.players[0].gun=2
+    if(showing)this.players[0].gun=this.players[0].loadout.indexOf(Number(Object.keys(this.players[0].forks)[0]))
     if(this.elapsed<(showing?160:68))return
     this.elapsed=0
     const boss=this.group===2
@@ -89,9 +91,9 @@ if(process.argv[2]==='fixture'){
       const firstKit=me().kit
       await press(option(a.id))
       await pending(a.id)
-      await press(gunButton(2))
+      await press(gunButton(touch?0:12))
       assert.ok((await page.textContent('#forkSummary')).includes(a.name))
-      await press(option(branches(2)[1].id))
+      await press(option(branches(touch?0:12)[1].id))
       assert.ok(!(await page.textContent('#forkSummary')).includes(a.name))
       await press('#forkKeep')
       assert.equal(await page.locator('#forgeForks[data-pending]').count(),0)
@@ -107,12 +109,13 @@ if(process.argv[2]==='fixture'){
       await visit('spoils')
       const slot=me().loadout.indexOf(gun)
       await page.locator('.qm-picker .qm-slot').nth(slot).click()
-      await page.getByText('换至 3 号位',{exact:true}).click()
-      await page.waitForFunction(name=>document.querySelectorAll('.qm-picker strong')[2]?.textContent===name,touch?'蜂巢':'风隼')
+      const moved=1-slot
+      await page.getByText('换至 '+(moved+1)+' 号位',{exact:true}).click()
+      await page.waitForFunction(([i,name])=>document.querySelectorAll('.qm-picker strong')[i]?.textContent===name,[moved,touch?'蜂巢':'风隼'])
       await press('#close')
       await open()
       await pending(a.id)
-      assert.equal(me().loadout[2],gun)
+      assert.equal(me().loadout[moved],gun)
       const latest=me().kit
       assert.ok(latest>firstKit)
       await press('#forkToggle')
@@ -158,7 +161,7 @@ if(process.argv[2]==='fixture'){
       await press(option(a.id))
       await press('#close')
       await visit('peddler')
-      await page.locator('.qm-tabbar button').filter({hasText:/3 ·/}).click()
+      await page.locator('.qm-tabbar button').filter({hasText:(moved+1)+' ·'}).click()
       const buy=page.locator('.qm-stock').filter({hasNot:page.locator('.qm-name').filter({hasText:touch?'蜂巢':'风隼'})})
         .locator('.qm-buy').filter({hasText:/^替换 /}).first()
       if(touch)await buy.tap()

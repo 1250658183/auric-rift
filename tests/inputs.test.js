@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {enqueue,consume} from '../server/inputs.js'
@@ -45,7 +46,7 @@ test('slowly drains persistent input lag without simulating extra movement',()=>
 test('confirmed rounds have a unique serial across input skips and gun changes',()=>{
   const room=new Run('INPUT',true,1800)
   const p=room.join('如风',0)
-  room.start()
+  room.start();weaponBench(room)
   for(let i=0;i<132;i++)room.control(p,cmd(i*2+1,{gun:i<56?0:1,fire:true,held:true}))
   const rounds=room.events.filter(e=>e.type==='shot')
   assert.ok(rounds.length>7&&rounds.at(-1).gun===1)

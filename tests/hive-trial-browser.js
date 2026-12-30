@@ -104,7 +104,7 @@ if(process.argv[2]==='fixture'){
       await arrived()
       assert.equal(state.phase,'forge')
       assert.equal(!!state.hiveTrial,trial)
-      assert.deepEqual(initial.loadout,trial?[12,1,2]:personal)
+      assert.deepEqual(initial.loadout,[trial?12:personal[initial.hero],null,18])
       if(trial)assert.equal(initial.gun,0)
       if(touch)assert.ok(!state.players[0].loadout.includes(12))
       const blessing=()=>visit('blessing')

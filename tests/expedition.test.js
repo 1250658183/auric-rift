@@ -448,7 +448,7 @@ for(const [ending,fork,lore] of [
   assert.ok(restarted.hard&&typeof restarted.omen==='string')
   assert.deepEqual(restarted.journal,[]);assert.equal(restarted.ending,undefined)
   assert.equal(p.rank,0);assert.equal(p.coins,0);assert.equal(p.kit,kit+1)
-  assert.deepEqual(p.loadout,[4,5,2]);assert.equal(p.tuning,1)
+  assert.deepEqual(p.loadout,[4,null,18]);assert.equal(p.tuning,1)
   assert.equal(marker().id,'wind-vane')
 })
 

@@ -1,3 +1,4 @@
+import {SIDEARM} from '../shared/weapons.js'
 import {target} from '../shared/target.js'
 import {forkParams,cue,fanOut,forkChain,discharge,linkedMine} from './mid-forks.js'
 import {DT,EYE,RADIUS,beasts,shotTime,aim,clamp,line,dist,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
@@ -196,7 +197,7 @@ export function weaponAction(room,p,c,g,alt,ops){
   const impact=(pos,targets,r,to=pos,visual)=>{
     shot(to,!!targets.length,visual);blast(room,a,pos,r,targets);return true
   }
-  if(g.id>=12)return specialAction(room,a,o,d,{g,full,shot,owned,add,aimed,boxes:()=>boxes??=room.targets(c?.at)})
+  if(g.id>=12&&g.id!==SIDEARM)return specialAction(room,a,o,d,{g,full,shot,owned,add,aimed,boxes:()=>boxes??=room.targets(c?.at)})
   switch(mode){
   case 'lob':case 'homing':case 'return':case 'mine':case 'stagger-bolt':case 'flak':
     if(full())return false

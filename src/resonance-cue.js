@@ -20,7 +20,7 @@ function supply(p){
   if(next!==undefined)return {text:equippedGun(p,next).name+'装填 '+(Math.ceil(seconds*10)/10).toFixed(1)+'s'}
   if(!slots.includes(p.gun)||p.backgroundReload?.[p.gun]>0||p.swap)return
   const ammo=p.ammo[p.gun],full=gearCap(p)
-  if(ammo<full&&(ammo<=full/3||ammo<gearAltAmmo(p)))return swap
+  if(p.stock?.[p.gun]!==0&&ammo<full&&(ammo<=full/3||ammo<gearAltAmmo(p)))return swap
 }
 
 // The server can confirm a delayed hit after a swap. Never infer the

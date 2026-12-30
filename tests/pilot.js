@@ -39,7 +39,7 @@ export function pilot(state,p,n,perfect=false){
       pitch+=.021*Math.sin(n*.122)
     }
     shoot=!!(lens||visible.length)&&(perfect||Math.abs(gap)<.12)
-    if(!go&&!lens&&(!visible.length||p.gun===1&&d>16))go=target
+    if(!go&&!lens&&(!visible.length||p.loadout?.[p.gun]===1&&d>16))go=target
   }else if(travel)yaw=angle(p,travel)
   let dir=p.yaw+(p.slot%2===1?-1:1)*(1.52+.5*Math.sin(n/42))
   const site=map.points[state.site||0]
@@ -47,7 +47,7 @@ export function pilot(state,p,n,perfect=false){
   if(!down&&travel)go=pad||travel
   if(go&&!p.flight)dir=angle(p,toward(map,p,go,n))
   const length=p.flight||go&&dist(p,go)<(pad?.96:2)?0:1
-  const gun=perfect?2:p.hero
+  const gun=p.stock?([0,1].find(i=>p.ammo[i]||p.stock[i]>0)??2):perfect?2:p.hero
   const wave=state.hazards.some(h=>h.type==='wave'&&Math.abs(dist(p,h)-h.r)<5)
   const threat=state.shots.some(s=>s.seek===p.id&&dist(s,p)<4)
   const cmd={n,f:Math.cos(dir-yaw)*length,r:Math.sin(dir-yaw)*length,yaw,pitch,gun,at:state.t,fire:shoot,held:shoot,ads:shoot&&(gun===0||gun===2),

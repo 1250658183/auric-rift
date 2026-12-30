@@ -1,3 +1,5 @@
+import {refillStock,stockMax,SIDEARM,RESERVE_MAGS} from '../shared/weapons.js'
+import {groundPosition} from '../shared/ground-loot.js'
 import {favors} from '../shared/favors.js'
 import {stepDepth,depthElite} from './depth.js'
 import {applyTree,sanitizeTree} from '../shared/constellation-tree.js'
@@ -71,7 +73,7 @@ export class Run{
   }
   resetScene(){
     this.campTime=undefined
-    this.relicGroup=0
+    this.relicGroup=0;this.ammoKills=0
     this.enemies=[];this.projectiles=[];this.weaponEffects=[];this.danger=[];this.history=[];this.drops=[]
     this.director=null;this.tempo=null;this.courierSent=false
     this.queue=[];this.fallen=0;this.total=0;this.group=0;this.next=0;this.nextSpawn=0
@@ -90,10 +92,10 @@ export class Run{
     }
     p.forks={}
     resetTrades(p)
-    Object.assign(p,{hp:0,sh:0,rank:0,gun:this.hiveTrial?0:p.hero,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
+    Object.assign(p,{hp:0,sh:0,rank:0,gun:0,mods:boons.map(()=>0),kills:0,hits:0,shots:0,crits:0,damage:0,
       casts:0,saves:0,breaks:0,lastKill:-10,prime:false,options:[],vote:null,choice:null,campReady:false,ack:0,stress:0,signalAt:0,
       runes:0,blueprints:[],etch:null,rerolls:2,offerRev:0,bursts:0,arcHits:0,series:0,focusId:0,focusUntil:0})
-    initKit(p,p.startingKit)
+    initKit(p,p.startingKit[this.hiveTrial?0:p.hero])
     p.tuning=p.startingTuning;resetDisciplines(p)
     place(p,this.map,p.slot)
   }
@@ -167,6 +169,7 @@ export class Run{
       this.player(p)
       if(this.omen)p.mods[omens[this.omen].boon]=1
       applyTree(p,p.startingTree)
+      p.gear[2].level=p.gear[0].level
     }
     this.begin()
   }
@@ -455,7 +458,22 @@ export class Run{
     if(healing)cancelTrigger(p)
     this.weaponStep(p,healing?IDLE:input)
     if(!p.healWait)p.sh=Math.min(shieldMax(p),p.sh+(this.omen==='drought'?8:13)*DT)
-    for(const d of this.drops)if(d.kind!=='relic'&&d.life>0&&dist(d,p)<2.3&&Math.abs(p.y-d.y)<2.8&&line(point(p,1.2),point(d,.55),this.map)){
+    this.collectDrops(p)
+  }
+  collectDrops(p,ammoOnly=false){
+    for(const d of this.drops)if((ammoOnly?d.kind==='ammo':d.kind!=='relic')&&d.life>0&&dist(d,p)<2.3&&Math.abs(p.y-d.y)<2.8&&line(point(p,1.2),point(d,.55),this.map)){
+      if(d.kind==='ammo'){
+        // A single pickup serves all seats, even a briefly disconnected ally.
+        let restored=false
+        for(const q of this.players)if(q.stock)for(let i=0;i<2;i++){
+          const max=stockMax(q,i)
+          if(q.stock[i]>=max)continue
+          q.stock[i]=Math.min(max,q.stock[i]+max/RESERVE_MAGS)
+          restored=true
+        }
+        if(restored){d.life=0;this.event('loot',{id:p.id,kind:d.kind})}
+        continue
+      }
       if(d.kind==='spring'){
         if(Math.abs(p.y-d.y)>2.1)continue
         for(const q of this.alive){
@@ -493,6 +511,14 @@ export class Run{
       const coins=pursuitCoins(this.tier)
       for(const ally of this.online)grantCoins(ally,coins)
       this.event('pursuit',{label:'拦截精英已击败 · 每人 +'+coins+' 铸币'})
+    }
+    if(e.elite||e.kind===boss||++this.ammoKills%3===0){
+      const ground=groundPosition(this.map,origin)
+      if(ground){
+        const packs=this.drops.filter(d=>d.kind==='ammo')
+        if(packs.length>=16)this.drops.splice(this.drops.indexOf(packs[0]),1)
+        this.drops.push({...ground,kind:'ammo',life:45,id:this.uid()})
+      }
     }
     dropRelic(this,p,e)
     giveOffers(this,p,e.elite?'elite':'kill',origin)
@@ -603,7 +629,7 @@ export class Run{
     // silently apply the selection to a different weapon in that slot.
     if(fork!==undefined){
       if(this.hiveTrial||!fork||typeof fork!=='object'||Array.isArray(fork)||fork.kit!==p.kit||
-        !Number.isInteger(fork.gun)||!p.loadout.includes(fork.gun)||
+        fork.gun===SIDEARM||!Number.isInteger(fork.gun)||!p.loadout.includes(fork.gun)||
         (fork.id!=='stock'&&!branch(fork.gun,fork.id)))return
     }
     if(n===-2&&skip===true){
@@ -651,6 +677,7 @@ export class Run{
       }
       p.etch=null;p.blueprints=[]
       p.options=[];p.choice=null;p.campReady=false
+      if(p.stock)refillStock(p)
       p.reload=0;p.ammo=p.ammo.map((_,j)=>cap(p,j));p.backgroundReload=[0,0,0];p.backgroundSpan=[0,0,0]
       p.inv=2;p.hp=Math.min(lifeMax(p),p.hp+22);p.skill=0
     }
@@ -677,6 +704,7 @@ export class Run{
         const c=inputs.get(p.id)
         campMove(p,c,this.map)
         this.weaponStep(p,c||IDLE)
+        this.collectDrops(p,true)
         const build=campBuilds.get(p)
         if(build&&!build.visited&&nearCamp(p,p.stations,this.map))build.visited=true
       }
@@ -833,7 +861,7 @@ export class Run{
 }
 const riderFields=('x y z vx vy vz yaw pitch air wallKick stations flight glide padCD buffer coyote land dash boost dashMode dx dz '+
   'hp sh reload reloadSpan swap refire skill ads flash inv hide over down revive healWait focus charge charging weaponCharge '+
-  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive forks loadout kit ammo rank mods runes choice campReady vote options blueprints etch rerolls offerRev ack '+
+  'weaponHeld triggerGap vent venting reloadFromEmpty heatRest edge lastAlt shots gun hive forks loadout kit ammo stock rank mods runes choice campReady vote options blueprints etch rerolls offerRev ack '+
   'favorOptions favor ready kills hits crits damage casts saves breaks tuning tactic ult ultTarget ultWind relayId relayLeft').split(' ')
 function publicPlayer(p,compact){
   const state={id:p.id,slot:p.slot,name:p.name,hero:p.hero,online:p.online}

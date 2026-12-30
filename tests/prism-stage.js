@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import {Run} from '../server/run.js'
 import {mirrors} from '../server/prism.js'
 import {ground} from '../shared/terrain.js'
@@ -8,7 +9,7 @@ import {stepThreats} from '../server/fields.js'
 export function stage(n=1,hard=false,hero=0,seed=601){
   const r=new Run('LENS',n===1,seed)
   for(let i=0;i<n;i++)r.join('Scout'+i,(hero+i)%3)
-  r.start(hard);r.act=3;r.begin()
+  r.start(hard);weaponBench(r);r.act=3;r.begin()
   const site=r.map.points[4]
   function place(p,x,z){
     Object.assign(p,{x,z,y:ground(r.map,x,z),vx:0,vz:0,inv:0,yaw:0,pitch:0})

@@ -1,3 +1,4 @@
+import {seedSecond} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {guns} from '../shared/weapons.js'
@@ -211,9 +212,10 @@ test('server and client replay agree across a cyclic switch, a manual cancellati
   const room=new Run('SUPPLY',true,42),p=room.join('tester',0)
   room.start(false)
   room.phase='forge';p.coins=60
-  for(const item of p.gear)item.rarity=2
-  assert.ok(smith(room,p,'reload',0,2))
-  room.phase='play';p.ammo=[3,2,0]
+  p.gear[0].rarity=2
+  seedSecond(room,p,2,2)
+  assert.ok(smith(room,p,'reload',0,1))
+  room.phase='play';p.ammo=[3,0,2]
   const snapshot=()=>{
     const {gear,resonance}=lootState(p)
     return structuredClone({...room.snapshot().players[0],gear,resonance,
@@ -221,20 +223,20 @@ test('server and client replay agree across a cyclic switch, a manual cancellati
   }
   let predicted=snapshot()
   for(let i=0;i<210;i++){
-    const gun=i<16?1:i<32?2:i<48?0:1
+    const gun=i<16?2:i<32?1:i<48?0:2
     const c={...IDLE,n:i+1,gun,reload:i===15,yaw:0,pitch:0}
     cycle(predicted,c)
     room.control(p,c)
-    for(const key of ['gun','ammo','reload','reloadSpan','swap','backgroundReload','backgroundSpan'])
+    for(const key of ['gun','ammo','stock','reload','reloadSpan','swap','backgroundReload','backgroundSpan'])
       assert.deepEqual(predicted[key],p[key],key+' on tick '+i)
     if(i===15)assert.ok(p.reload>0)
-    if(i===16)assert.equal(p.backgroundReload[1],0)
+    if(i===16)assert.equal(p.backgroundReload[2],0)
     if(i===48){
-      assert.ok(p.backgroundReload[0]>0&&p.backgroundReload[2]>0)
+      assert.ok(p.backgroundReload[0]>0&&p.backgroundReload[1]>0)
       predicted=snapshot()
     }
   }
-  assert.deepEqual(p.ammo,[gearCap(p,0),2,gearCap(p,2)])
+  assert.deepEqual(p.ammo,[gearCap(p,0),gearCap(p,1),2])
 })
 
 test('background reload follows elapsed simulation time at 30/60/144Hz and cooldown survives reload',()=>{
@@ -272,7 +274,7 @@ function runner(hero=0){
 }
 
 test('third-batch build IDs preserve the legacy ledger and classify every added entry explicitly',()=>{
-  assert.equal(PROTOCOL,35);assert.equal(RELOADED,16);assert.equal(boons.length,36)
+  assert.equal(PROTOCOL,36);assert.equal(RELOADED,16);assert.equal(boons.length,36)
   assert.deepEqual(boons.slice(0,25).map(b=>b.name),[
     '雷池','炽心','烈风','飞羽','星火','护心镜','日冕','逆流','拔刃','共振','破甲','丰饶',
     '吉兆','元素导体','同调','崩甲','碎镜过载','震膛','轻骨','贯天雷','联弧供弹','守誓壁垒','炉心挑战','断命','暗渡'

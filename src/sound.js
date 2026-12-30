@@ -1,6 +1,7 @@
-import {dist,angle,clamp,guns} from '../shared/rules.js'
+import {arsenal as guns} from '../shared/weapons.js'
+import {dist,angle,clamp} from '../shared/rules.js'
 const shots=['rifle','shell','rail']
-const tones=[151,102,151,482,711,127,370,651,185,775,95,583,938,74,285,218,527,340]
+const tones=[151,102,151,482,711,127,370,651,185,775,95,583,938,74,285,218,527,340,246]
 export const voiceLimits=Object.freeze({total:24,remote:6,reserve:8})
 // Leader call: rising body, then an offset texture (cloth whip, bubbles,
 // furnace draft or a second glass oscillator). A break reverses the sweep.

@@ -117,7 +117,7 @@ export class Menu{
     const g=this.g,h=g.me?.hero??g.opts.hero
     this.open('heroes','选择行者','<div class="roster">'+heroes.map((a,i)=>
       '<button class="heroCard '+(h===i?'current':'')+'" data-hero="'+i+'" style="--role:'+a.color+'">'+portrait(i)+'<span class="role">'+a.role+'</span><div><strong>'+a.name+'</strong><label>'+icon(skillIcon[i])+a.skill+'</label><p>'+a.info+'</p><small>'+a.trait+'</small><small class="disciplineSummary">'+disciplines[i].dash.name+' / '+disciplines[i].tactic.name+' / '+disciplines[i].ultimate.name+'</small></div></button>'
-    ).join('')+'</div><p>'+(g.state?.hiveTrial?'试炼中，所有人开局都用「蜂巢」。':'点击行者即可选用。到军械库选三把枪，战斗中随时切换。')+action('heroTuning','出征星图',false)+'</p>','wide')
+    ).join('')+'</div><p>'+(g.state?.hiveTrial?'试炼中，所有人开局都用「蜂巢」。':'点击行者即可选用。军械库选起手枪，捡枪填满 2 号位。3 号固定手枪。')+action('heroTuning','出征星图',false)+'</p>','wide')
     click('heroTuning',()=>this.tuning())
     for(const el of document.querySelectorAll('[data-hero]'))el.onclick=()=>{
       g.opts.hero=Number(el.dataset.hero);g.save();this.homeHero()

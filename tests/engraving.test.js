@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
@@ -11,7 +12,7 @@ const chosen=html=>cards(html).map(c=>/ chosen" aria-pressed="true"/.test(c))
 
 test('the highlighted element follows the equipped gun and a manual choice commits only on confirmation',()=>{
   const room=new Run('ETCH',false,47319),p=room.join('P',0,[13,17,15])
-  room.start();room.forge(true)
+  room.start();weaponBench(room);room.forge(true)
   for(const slot of [0,1,2]){
     p.gun=slot
     const html=engraving(p)

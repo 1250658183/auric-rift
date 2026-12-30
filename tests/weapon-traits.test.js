@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
@@ -12,7 +13,7 @@ import {cycle,ALT,RELOAD,EYE} from '../shared/rules.js'
 function scene(act=0){
   const room=new Run('TRAITS',false,174)
   const p=room.join('first',0),q=room.join('second',0)
-  room.start()
+  room.start();weaponBench(room)
   if(act){
     room.zones=[0,2,1,3];room.act=act;room.begin()
   }

@@ -16,10 +16,10 @@ function select(r,p,hive){
 test('trial is opt-in, keeps loadouts slot-local and gates late arrivals',()=>{
   for(const mode of [false,true]){
     const {r,p}=room(mode)
-    assert.equal(p.gun,mode?0:p.hero)
+    assert.equal(p.gun,0)
     const later=r.join('游侠',1,[6,4,10])
-    assert.deepEqual(p.loadout,mode?[12,1,2]:[4,8,11])
-    assert.deepEqual(later.loadout,mode?[12,1,2]:[6,4,10])
+    assert.deepEqual(p.loadout,[mode?12:11,null,18])
+    assert.deepEqual(later.loadout,[mode?12:4,null,18])
     assert.equal(JSON.parse(JSON.stringify(r.snapshot())).hiveTrial,mode||undefined)
     r.group=2;r.forge(false)
     select(r,p,'wire');select(r,later,'drill')
@@ -45,5 +45,5 @@ test('untrusted hive requests never create a new mode or bypass draft acceptance
   r.act=0;r.forge(false);r.choose(p,-2,1,null,true,'drill')
   assert.equal(p.hive,'drill')
   r.start(0);assert.equal(p.hive,undefined)
-  assert.deepEqual(p.loadout,[12,1,2])
+  assert.deepEqual(p.loadout,[12,null,18])
 })

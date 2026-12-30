@@ -187,7 +187,7 @@ export class Renderer{
   }
   predict(p,gun,alt){
     this.confirmShot(gun,alt)
-    if(alt||gun.id>2)return
+    if(alt||gun.id>2&&gun.primary!=='hitscan')return
     const d=aim(p.yaw,p.pitch)
     const hit=cast(point(p,EYE),d,maps[this.zone],(this.last?.mobs||[]).filter(e=>e.hp).map(target))
     const lens=this.last&&firstLens(this.last.hazards,point(p,EYE),d,hit.length)

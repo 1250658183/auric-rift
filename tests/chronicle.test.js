@@ -133,7 +133,7 @@ test('inscription suggestions follow weapon element even with a nonstandard star
   const r=room()
   r.forge(true)
   const [p]=r.players
-  for(const [slot,index] of [1,2,0].entries()){
+  for(const [slot,index] of [[0,1],[2,1]]){
     p.gun=slot
     assert.equal(r.validRune(p),p.blueprints[index])
   }

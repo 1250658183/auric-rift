@@ -73,7 +73,7 @@ function wire(...rooms){
 }
 
 test('draft contract keeps legacy IDs, adds thirty commons and six three-rank routes',()=>{
-  assert.equal(PROTOCOL,35);assert.equal(RELOADED,16)
+  assert.equal(PROTOCOL,36);assert.equal(RELOADED,16)
   assert.deepEqual(Object.values(build).filter(n=>n<25),[12,13,14,15,16,17,18,19,20,21,22,23,24])
   assert.equal(newCommons.length,30)
   assert.ok(boons.slice(0,16).every(b=>b.kind==='boon'))
@@ -519,7 +519,7 @@ test('boon 32 feedback follows actual cycle completion, never reload start, swap
     const r=room(),[p]=r.players;r.drops=[];p.mods[32]=1;p.ammo[0]=3
     p.reload=cause==='start'?0:cause==='spring'?.4:.01
     if(cause==='spring')r.drops=[{...p,kind:'spring',life:30}]
-    const input=cause==='swap'?{gun:1}:cause==='skill'?{skill:true}:cause==='start'?{reload:true}:{}
+    const input=cause==='swap'?{gun:2}:cause==='skill'?{skill:true}:cause==='start'?{reload:true}:{}
     r.control(p,{...IDLE,...input})
     const events=r.events.filter(e=>e.type==='relic'&&e.boon===32)
     assert.equal(events.length,cause==='completion'?1:0,cause)

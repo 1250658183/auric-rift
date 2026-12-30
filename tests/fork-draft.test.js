@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {branches,branch} from '../shared/forks.js'
@@ -9,7 +10,7 @@ function squad(kit=[12,0,1],trial=false){
   const r=new Run('CAMP',false,13)
   if(trial)r.hiveTrial=true
   const p=r.join('甲',1,kit),q=r.join('乙',0,kit)
-  r.start(0);r.group=2;r.forge(false)
+  r.start(0);weaponBench(r);r.group=2;r.forge(false)
   return {r,p,q}
 }
 const request=(p,gun,id)=>({gun,id,kit:p.kit})

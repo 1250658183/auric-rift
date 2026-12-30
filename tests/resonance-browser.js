@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
 import {Run} from '../server/run.js'
+import {seedSecond} from './weapon-bench.js'
 import {grantCoins} from '../server/loot.js'
 import {affixes,affixPool,gearAltAmmo,gearCap,gearDamage,lootTuning,smithPrice} from '../shared/loot.js'
 import {EYE,free,line,loadTime,point} from '../shared/rules.js'
@@ -24,7 +25,8 @@ if(process.argv[2]==='fixture'){
       this.fixture=true
       this.enemies=[];this.queue=[];this.site=1;this.group=2;this.visited=3
       for(const p of this.players){
-        for(const slot of [0,1])p.gear[slot].rarity=2
+        p.gear[0].rarity=2
+        seedSecond(this,p,1,2)
         grantCoins(p,80)
       }
       this.forge(false)
@@ -176,28 +178,14 @@ if(process.argv[2]==='fixture'){
   }
 
   const action=kind=>'.qm-twins [data-action='+kind+']'
-  async function buy(q,kind,replace=false){
+  async function change(q,kind){
     const {page,inv,me}=q,selector=action(kind),button=page.locator(selector),count=q.orders.length
     const cost=smithPrice({...me,gear:inv.gear},kind,me.gun,q.state.act)
-    assert.equal(cost,18)
+    assert.equal(cost,0)
     await button.waitFor()
     assert.equal(await button.getAttribute('aria-disabled'),'false')
-    assert.ok((await button.innerText()).includes(String(cost)))
+    assert.match(await button.innerText(),/免费切换/)
     await q.press(selector)
-    if(replace){
-      // The first click is a preview. Check after a fresh forge broadcast so
-      // both an accidental order and an accidental local deduction are seen.
-      const prior=q.state
-      await until(q.name+' preview update',()=>q.state!==prior)
-      assert.equal(q.orders.length,count)
-      assert.deepEqual(q.inv.resonance,inv.resonance)
-      assert.equal(q.inv.coins,inv.coins)
-      assert.equal(q.me.kit,me.kit)
-      assert.match(await button.innerText(),/确认替换/)
-      assert.equal(await page.locator('.qm-twins [data-state=active]').count(),1)
-      await shot(q,'confirm')
-      await q.press(selector)
-    }
     await until(q.name+' '+kind,()=>q.inv.resonance?.mode===kind&&q.inv.kit===q.me.kit)
     assert.deepEqual(q.inv.resonance,{mode:kind,slots:[0,1]})
     assert.equal(q.inv.coins,inv.coins-cost)
@@ -220,7 +208,7 @@ if(process.argv[2]==='fixture'){
     await page.locator('#curtain').waitFor({state:'hidden'})
     assert.equal(q.me.campReady,false)
     assert.deepEqual(q.inv.gear.map(w=>w.rarity),[2,2,0])
-    assert.equal(q.inv.resonance,null)
+    assert.deepEqual(q.inv.resonance,{mode:'element',slots:[0,1]})
     await q.station('k','smithy')
     if(recast){
       await attributes(q,false)
@@ -234,8 +222,9 @@ if(process.argv[2]==='fixture'){
     assert.deepEqual(await offered.allTextContents(),[guns[0].name,guns[1].name])
     await page.locator(action(first)).scrollIntoViewIfNeeded()
     await shot(q,'offer')
-    await buy(q,first)
-    await buy(q,second,true)
+    assert.match(await page.locator(action('element')).innerText(),/已生效/)
+    if(first!=='element')await change(q,first)
+    await change(q,second)
     q.active=second
     await q.press('#close')
     await page.locator('#curtain').waitFor({state:'hidden'})
@@ -250,11 +239,10 @@ if(process.argv[2]==='fixture'){
     await checkReceipt(1)
     await receipt.scrollIntoViewIfNeeded()
     await shot(q,'pack')
-    // Selecting the unrelated gun must not leave the last gun's receipt.
+    // The fixed backup is outside the pair.
     const slots=page.locator('.qm-picker .qm-slot')
     const select=i=>q.touch?slots.nth(i).tap():slots.nth(i).click()
-    await select(2)
-    await receipt.waitFor({state:'hidden'})
+    assert.ok(await slots.nth(2).isDisabled())
     await select(1)
     await checkReceipt(0)
     await q.press('#close')
@@ -301,6 +289,7 @@ if(process.argv[2]==='fixture'){
     assert.ok((await cue.innerText()).includes(guns[from].name))
     await shot(q,'loading-slot-'+(from+1))
     await until('background refill',()=>q.me.gun===to&&q.me.ammo[from]===full&&q.inv.backgroundReload[from]===0)
+    assert.ok(q.me.stock[from]<me.stock[from])
     const times=q.timers[from]
     assert.ok(times.length>1&&times.at(-1)<times[0])
     assert.equal(q.me.ammo[to],me.ammo[to])
@@ -331,7 +320,7 @@ if(process.argv[2]==='fixture'){
     await a.press('#start')
     await Promise.all(team.map(q=>q.page.locator('#campNav').waitFor()))
     await link(a,'element','reload')
-    assert.equal(b.inv.resonance,null)
+    assert.equal(b.inv.resonance.mode,'element')
     await link(b,'reload','element')
     await a.press('#campReady')
     await until('ready',()=>a.me.campReady)
@@ -339,10 +328,10 @@ if(process.argv[2]==='fixture'){
     await until('departure',()=>team.every(q=>q.state.phase==='play'&&!q.state.wait))
     for(const q of team){
       await q.page.locator('#campNav').waitFor({state:'hidden'})
-      assert.equal(q.orders.length,2)
-      assert.equal(q.inv.coins,q.initial-36)
+      assert.equal(q.orders.length,q===a?1:2)
+      assert.equal(q.inv.coins,q.initial)
       if(recast){
-        assert.equal(q.inv.coins,12)
+        assert.equal(q.inv.coins,48)
         assert.equal(q.me.ammo[0],gearCap({...q.me,gear:q.inv.gear},0))
       }
       assert.equal(q.inv.resonance.mode,q.active)
@@ -355,8 +344,8 @@ if(process.argv[2]==='fixture'){
     assert.equal(a.timers[2].length,0)
     assert.ok(b.timers.every(t=>!t.length))
     assert.deepEqual(errors,[])
-    if(recast)console.log('Paid rolls OK on both seats: 80 → 64 (keep) → 48 (accept) → 12 (links), touch quote resumed.')
-    console.log('Two private pairs OK: 18 + 18 coins per player, preview free, packs and HUD agree, offhand magazine refilled.')
+    if(recast)console.log('Paid rolls OK on both seats: 80 → 64 (keep) → 48 (accept) → 48 (links), touch quote resumed.')
+    console.log('Two private pairs OK: automatic links and one-click free changes, packs and HUD agree, offhand magazine refilled.')
   }catch(error){
     for(const q of team){
       await shot(q,'error').catch(()=>{})

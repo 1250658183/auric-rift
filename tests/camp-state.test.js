@@ -318,6 +318,8 @@ test('clearing mid-switch and replacing the held gun never strand a draw timer i
   assert.equal(p.swap,.225)
   settle()
   assert.equal(p.swap,0)
+  const second=giveOffers(r,p,'elite',p)[0]
+  send(order('claim',{id:second.id,slot:1}))
   for(const gun of [1,2,0]){
     r.step(new Map([[p.id,{gun,f:0,r:0}]]))
     settle()

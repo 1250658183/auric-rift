@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
@@ -16,7 +17,7 @@ const ticks=mode=>Math.round(hiveTuning[mode].duration/DT)
 function arena(mode,seats=1){
   const r=new Run('NEEDLE',seats===1,611)
   for(let i=0;i<seats;i++)r.join('hunter'+i,0,[12,1,2])
-  r.start()
+  r.start();weaponBench(r)
   Object.defineProperty(r,'map',{value:{w:70,d:100,blocks:[],pads:[]}})
   Object.assign(r,{enemies:[],events:[],drops:[],queue:[],group:2,time:1,t:60,hitRand:()=>1})
   const [p,q]=r.players

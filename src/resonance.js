@@ -38,7 +38,7 @@ export function resonancePair(p,slot,other){
   element.detail=element.eligible?
     '直击可触发'+element.benefit+'，每个目标每 1.2 秒可借一次印记。命中搭档印记，伤害 +'+bonus+'%。':'同元素只能选切枪装弹。'
   reload.detail=reload.eligible?
-    '收起就开始装弹，切回保留进度。空仓耗时 '+[slot,other].map(i=>emptyTime(p,i)).join('、')+'。':''
+    '收起后用备弹装填，切回保留进度。空仓耗时 '+[slot,other].map(i=>emptyTime(p,i)).join('、')+'。':''
   return {element,reload}
 }
 

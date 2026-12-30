@@ -1,3 +1,4 @@
+import {SIDEARM} from '../../shared/weapons.js'
 import {detailRigs} from '../detail-rigs.js'
 import {mounts,ammunition,pin} from './detail.js'
 import {articulateChronicle} from './chronicles.js'
@@ -625,13 +626,47 @@ function append(body,part){
   for(const key of ['xyz','uv','rgb','finish'])body[key].push(...part[key])
   for(const index of part.index)body.index.push(n+index)
 }
+// A short tilting slide, recessed amber irons and a magazine inside the grip.
+const backup={...tracks[0],id:SIDEARM,structure:'sunset-pistol',count:12,mass:.76,
+  hip:[.217,-.234,-.57],muzzle:-.446,support:-.17,supportY:-.034,
+  sight:.092,glass:.063,iris:.028,mag:-.012,magY:-.159,tint:0xffbd47}
+function pistol(body,parent){
+  const slide=new Forge(),mag=new Forge(),bar=new Forge(),dial=new Forge()
+  body.block(black,0,-.046,-.112,.105,.062,.403,.24)
+  body.block(leather,0,-.14,.018,.101,.204,.119,.22,[-.16,0,0])
+  body.block(steel,0,-.111,-.107,.046,.015,.111,.22)
+  body.block(gold,0,-.085,-.147,.024,.058,.012,.13)
+  slide.block(ink,0,.015,-.137,.118,.093,.519,.24)
+  slide.block(steel,0,.055,-.133,.091,.019,.498,.17)
+  slide.block(gold,0,.066,-.191,.016,.004,.374,.15)
+  for(const s of sides){
+    slide.block(cinnabar,.057*s,.011,-.201,.012,.068,.356,.18)
+    slide.block(gold,.064*s,-.012,-.197,.005,.006,.32,.16)
+    for(let j=0;j<6;j++)slide.block(brass,.059*s,.012,.094-.018*j,.006,.054,.008,.2,[-.31,0,0])
+    for(let j=0;j<4;j++)slide.block(black,.065*s,.024,-.334+.029*j,.005,.026,.016,.15,[-.42,0,0])
+    slide.block(iron,.04*s,.077,.061,.024,.037,.035,.18)
+    slide.block(sun,.036*s,.088,.08,.01,.009,.005,.2)
+    bolt(slide,s*.065,.004,-.061)
+  }
+  slide.block(sun,0,.077,-.368,.009,.023,.019,.15)
+  bar.tube(black,0,.006,-.386,.046,.112,16)
+  bar.ring(brass,0,.006,-.418,.049,.028,.046,16)
+  bar.ring(edge,0,.006,-.443,.044,.031,.006,16)
+  mag.block(steel,0,0,0,.079,.174,.082,.22)
+  mag.block(brass,0,-.085,.013,.114,.024,.117,.21)
+  dial.ring(gold,0,0,0,.027,.018,.007,16)
+  dial.block(sun,0,0,.003,.01,.031,.008,.17,[0,0,.73])
+  dial.mesh('rotor',parent).position.set(0,.003,.126)
+  slide.mesh('bolt',parent);mag.mesh('mag',parent);bar.mesh('barrel',parent)
+}
 export function weapon(id=0){
-  if(!Number.isInteger(id)||!visuals[id])id=0
-  const spec=visuals[id],i=spec.family,root=node('gun'+id),panel=gauge(spec,root)
+  if(!Number.isInteger(id)||!visuals[id]&&id!==backup.id)id=0
+  const spec=visuals[id]??backup,i=spec.family,root=node('gun'+id),panel=gauge(spec,root)
   let template=structures.get(id)
   if(!template){
     template=node('structure');const body=new Forge()
-    if(id<2){
+    if(id===backup.id){pistol(body,template);append(body,panel.base)}
+    else if(id<2){
       base(body,i);sunReceiver(body,i)
       ;[hawk,kiln][i](body)
       const bar=new Forge(),rack=new Forge(),cell=new Forge()
@@ -657,7 +692,7 @@ export function weapon(id=0){
   const mag=root.getObjectByName('mag'),rotor=root.getObjectByName('rotor'),hatch=root.getObjectByName('hatch')??(id===2?bolt:undefined)
   const material=rotor.material
   rotor.material=material.clone();rotor.material.onBeforeCompile=material.onBeforeCompile
-  if(id===6||id===9||id>=12&&!(detailRigs&&id===12))root.getObjectByName('charge').visible=false
+  if(id===6||id===9||id>=12&&id!==backup.id&&!(detailRigs&&id===12))root.getObjectByName('charge').visible=false
   const focus=collimator(i,root,spec)
   const muzzleLocal=new T.Vector3(0,id===5?.035:0,spec.muzzle-(id===5?-.315:0))
   mag.position.set(spec.magX,spec.magY,spec.mag)
@@ -737,5 +772,5 @@ export function animateWeapon(g,r,recoil,since,wind,empty){
   }
   // Tactical reload keeps a seated round; a dry reload exposes an empty chamber.
   g.mag.visible=!(empty&&r>.475&&r<.515)
-  if(s.id>=12)articulateChronicle(g,r,recoil,since,wind,empty)
+  if(s.id>=12&&s.id!==backup.id)articulateChronicle(g,r,recoil,since,wind,empty)
 }

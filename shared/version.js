@@ -1,5 +1,5 @@
 // Application release, deliberately independent of the multiplayer protocol.
-export const RELEASE='0.28.1'
+export const RELEASE='0.29.0'
 
 export function isCommitSha(sha){
   return typeof sha==='string'&&sha.length>=7&&sha.length<=40&&!/[^0-9a-f]/i.test(sha)

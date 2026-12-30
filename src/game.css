@@ -288,6 +288,9 @@ input:focus{border-color:var(--sand)}
 #pad [data-key=fire]{width:82px;height:82px;right:7%;bottom:29%;background:#a8582785}
 [data-key=reload]{right:3%;bottom:12%}
 [data-key=swap]{right:17%;bottom:9%}
+#pad [data-key=sidearm]{left:5%;bottom:5%;font-size:12px}
+#gun .stock{font:600 14px system-ui;color:#ffda96;margin-left:10px}
+.touch #gun .stock{font-size:11px;margin-left:4px}
 [data-key=skill]{right:29%;bottom:10%}
 [data-key=jump]{right:24%;bottom:30%}
 [data-key=dash]{right:18%;bottom:48%}

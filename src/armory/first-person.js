@@ -1,3 +1,4 @@
+import {SIDEARM} from '../../shared/weapons.js'
 import * as T from 'three'
 import {vec,node,mix,clamp,smooth,swing} from './forge.js'
 import {weapon,tracks,visuals,animateWeapon} from './weapons.js'
@@ -37,7 +38,7 @@ export function createArms(){
     // Gameplay switches immediately. Exchange models only once the old
     // receiver is below the screen, or if a delayed frame skipped the dip.
     const family=Number.isInteger(p.gun)&&tracks[p.gun]?p.gun:0
-    const next=Number.isInteger(p.catalog)&&visuals[p.catalog]?p.catalog:family
+    const next=Number.isInteger(p.catalog)&&(visuals[p.catalog]||p.catalog===SIDEARM)?p.catalog:family
     const id=last>=0&&sw>0&&sw<.94&&sw>=prevSwap?last:next
     const g=getGun(id),spec=g.spec,i=spec.family,gun=g.root,weight=spec.mass
     const aspect=Math.max(.2,p.aspect||1.78),r=clamp(p.reload||0),wind=clamp(p.wind||0)

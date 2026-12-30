@@ -2,7 +2,7 @@ import {Vector3} from 'three'
 import {maps} from '../shared/maps.js'
 import {EYE,boons,dist,line,point,rescueTarget,clamp} from '../shared/rules.js'
 import {gearDamage,gearCap,gearReload,affixes,rarities,weaponTrait} from '../shared/loot.js'
-import {guns} from '../shared/weapons.js'
+import {guns,pickupSlot,expedition} from '../shared/weapons.js'
 import {canClaimGround} from '../shared/ground-loot.js'
 import {buildTag,buildLink,draftable} from '../shared/buildcraft.js'
 import {salvagePrice} from '../shared/market.js'
@@ -19,29 +19,31 @@ const projected=new Vector3()
 // Capacity and raw reload time include the candidate's own level/affix, not the
 // current weapon's. Compare per hit, not fictional DPS for sustained fire.
 export function comparison(p,o){
-  const slot=p.gun
+  const slot=pickupSlot(p,o.gun)
   const preview={...p,loadout:p.loadout.slice(),gear:p.gear.slice()}
   preview.loadout[slot]=o.gun;preview.gear[slot]=o
   return [['单段伤害',gearDamage,1],['容量',gearCap,1],['换弹秒数',gearReload,-1]].map(([name,read,dir])=>{
-    const value=read(preview,slot),diff=+fmt(value-read(p,slot))
+    const value=read(preview,slot),diff=p.loadout[slot]===null?0:+fmt(value-read(p,slot))
     return {name,value:fmt(value),diff,trend:Math.sign(diff)*dir}
   })
 }
 function weaponInfo(p,o,touch){
-  const gun=guns[o.gun],held=guns[p.loadout[p.gun]],affix=affixes[o.affix]
-  const trait=traitPreview(o,p.gear[p.gun])
+  const slot=pickupSlot(p,o.gun),gun=guns[o.gun],held=guns[p.loadout[slot]],affix=affixes[o.affix]
+  const trait=traitPreview(o,p.gear[slot])
   const fixed=trait?'<span class="field-trait'+(trait.lost?' field-warning':'')+'"><strong>'+esc(trait.label)+
     '</strong>　'+esc(trait.effect)+'</span>':''
+  const paired=expedition(p)&&p.gear[1-slot]?.rarity>=2
+  const link=paired&&o.rarity>=2?' · 自动共鸣':paired&&p.resonance?' · 解除共鸣':''
   const [glyph,element]=elements[gun.element]||['gem','']
   const stats=comparison(p,o).map(({name,value,diff,trend})=>
     '<div><span>'+name+'</span><b>'+value+'</b><i class="'+(trend>0?'up':trend<0?'down':'')+'">'+(trend?(diff>0?'+':'')+diff:'—')+'</i></div>').join('')
   const {primary,secondary,name,cost,fork}=fieldTechniques(o,p.hive,p.forks?.[o.gun])
   const mod=fork?'<div class="field-fork" style="--fork:'+fork.color+'"><b>'+fork.name+'</b>'+
     '<span class="field-tip">'+fork.tip+'</span><span class="field-short">'+fork.short+'</span></div>':''
-  return '<div class="field-heading"><span>'+rarities[o.rarity].name+'　+'+o.level+'<span class="field-type">'+gun.type+'</span></span>'+
+  return '<div class="field-heading"><span>'+rarities[o.rarity].name+'　+'+o.level+link+'<span class="field-type">'+gun.type+'</span></span>'+
     '<span style="color:'+gun.color+'">'+icon(glyph)+element+'</span></div>'+
     '<div class="field-name"><strong>'+gun.name+'</strong>'+gunGlyph(o.gun)+'</div>'+
-    '<div class="field-stat"><small>对比<br>'+held.name+'</small>'+stats+'</div>'+
+    '<div class="field-stat"><small>'+(held?'对比<br>'+held.name:'2 号位<br>空')+'</small>'+stats+'</div>'+
     '<div class="field-techniques"><b>主射</b><span class="field-primary">'+primary+'</span>'+
     '<b><kbd>'+(touch?'副射':'V')+'</kbd>'+name+'</b><span class="field-secondary">'+secondary+'</span>'+
     '<small>耗 '+cost+' 发</small></div>'+mod+
@@ -71,10 +73,10 @@ function status(game,item,d){
     const donor=item.donor===p.id
     return {ready,blocked:donor?'已分享给队友':!draftable(p,item.boon)?'已满阶或职业不符':'',cursed:boons[item.boon].kind==='relic'}
   }
-  const other=p.loadout.indexOf(item.gun),held=p.gear[p.gun]
-  const blocked=other>=0&&other!==p.gun?'先切到 '+(other+1)+' 号位':held.gun===item.gun&&
+  const slot=pickupSlot(p,item.gun),other=p.loadout.indexOf(item.gun),held=p.gear[slot]
+  const blocked=other>=0&&other!==slot?'先切到 '+(other+1)+' 号位':held.gun===item.gun&&
     held.level===item.level&&held.rarity===item.rarity&&held.affix===item.affix&&weaponTrait(held)===weaponTrait(item)?'装备相同':''
-  return {ready,blocked,cursed:false}
+  return {ready,blocked,cursed:false,take:expedition(p)?(held.gun===null?'装备到 2 号位':'替换 '+(slot+1)+' 号枪'):'替换'}
 }
 
 // Project the *visible* centre of each model. The distance and line check
@@ -104,7 +106,7 @@ const prompt=(action,key,label)=>'<button data-loot="'+action+'" type="button"><
 function actions(t,solo,warning){
   const {scroll,item,ready,blocked,cursed}=t
   if(!ready)return '靠近至 2.6 米内'
-  const take=blocked||prompt('take','E',!scroll?'替换':warning?'确认代价':cursed?'查看风险':'拾取')
+  const take=blocked||prompt('take','E',!scroll?t.take:warning?'确认代价':cursed?'查看风险':'拾取')
   const dismantle=scroll||!salvagePrice(item)?'':prompt('salvage','G','分解 +'+salvagePrice(item))
   const ping=!solo&&!scroll&&!item.sharedBy?prompt('share','Q','分享'):''
   return take+dismantle+ping
@@ -249,7 +251,7 @@ export class FieldCard{
         return true
       }
       if(scroll)game.send({type:'relic',...data,boon:item.boon,confirm:true})
-      else game.send({type:'claim',...data,slot:p.gun})
+      else game.send({type:'claim',...data,slot:pickupSlot(p,item.gun)})
     }else{
       if(scroll||!['salvage','share'].includes(action)||action==='share'&&(s.solo||item.sharedBy)||
         action==='salvage'&&!salvagePrice(item))return false

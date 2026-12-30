@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Duplex} from 'node:stream'
@@ -16,7 +17,7 @@ import {gearDamage,lootTuning} from '../shared/loot.js'
 
 function arena(mode='element',loadout=[0,1,2],distance=10){
   const r=new Run('HITS',false,310),p=r.join('shooter',0,loadout),ally=r.join('partner',0)
-  r.start()
+  r.start();weaponBench(r)
   Object.defineProperty(r,'map',{value:{w:64,d:160,blocks:[],pads:[]}})
   Object.assign(r,{phase:'forge',enemies:[],events:[],group:2,time:1,t:60})
   Object.assign(p,{x:0,y:0,z:0,yaw:0,gun:0,coins:60,swap:0,reload:0})

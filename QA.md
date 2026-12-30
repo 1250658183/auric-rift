@@ -1,5 +1,35 @@
 # 《鎏沙裂境》验证记录
 
+## 2026 年 12 月 30 日 · 0.29.0 武器与补给
+
+基于 `52ac146`，协议 36。[操作与设计](docs/qoder-rsi/expedition-kit.md)
+
+- **规则**　Node 22 启用 GPU 后全量 1,570 项通过，无跳过。四区压力脚本通过。覆盖最后一发、逐发装填、光束回充、后台装填、预测重放、换位、丢枪再拾、转赠、备弹上限、落点高度和断线保留。射击靶场需要三款指定武器时使用独立测试夹具。远征开局、公开协议和真实浏览器不使用该三枪夹具。
+- **无头浏览器**　桌面与模拟触屏通过捡枪、正反滚轮、固定手枪、营地试射和出营。双人通过免费共鸣切换、同一对枪的两种实弹效果、属性刷新与重连、购物中队友试射。核对五档军械库和工匠布局、武器改造换位、试炼三条路线。双人从开局战斗到领取祝福、同步出发再开火通过，指针锁使用模拟接口。
+- **四席联机**　验证空位不能切入、第三位在四端均为手枪、交换弹量守恒、营地交易和重连。以两组起手武器分别运行 VOLLEY 和 CHRONICLES，共四组，核对特殊武器的射击、追踪物和持续效果。下面的短程验证止于第一营地或完成指定机制，未据此推断全流程通关率。
+- **边界**　上述均为自动化。真实玩家在高难度中的补给压力、手枪使用率及移动设备性能待实测。切换发布前还需在部署机核对打包摘要、备用实例和公网版本。
+
+```sh
+npm run build
+CINEMA_GPU_TEST=1 node --test --test-concurrency=3 tests/*.test.js
+node tests/pressure.js
+node tests/pickup-browser.js
+RECAST=1 node tests/resonance-browser.js
+node tests/camp-return-browser.js
+node tests/quartermaster-browser.js
+node tests/forge-forks-browser.js
+node tests/hive-trial-browser.js
+# 先启动本地回环服务，再用一致的 PORT 和 GAME_URL。
+node tests/qa-play.js --mock-lock --partner
+PARTY=4 node tests/browser.js
+TOUCH=1 node tests/browser.js
+MARKET=1 node tests/online.js
+for i in 1 2; do
+  VOLLEY=$i node tests/online.js
+  CHRONICLES=$i node tests/online.js
+done
+```
+
 ## 2026 年 12 月 30 日 · 0.28.1 营地换枪和射击
 
 基于 `15af87a`，协议 35。[设计与原因](docs/qoder-rsi/camp.md) · [试玩单](docs/qoder-rsi/playtest.md)

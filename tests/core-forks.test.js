@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 // node --test tests/core-forks.test.js
 // Same seed and gear on both sides. Every shot goes through Run.control,
 // including its normal refire timer, ammo, rewind, crit and reward paths.
@@ -11,7 +12,7 @@ import {guns} from '../shared/weapons.js'
 
 function arena(gun,id,duo=false){
   const r=new Run('BRANCH',!duo,6),p=r.join('A',0),q=duo&&r.join('B',0)
-  r.start();r.resetScene()
+  r.start();weaponBench(r);r.resetScene()
   Object.defineProperty(r,'map',{value:{w:64,d:64,blocks:[],pads:[]}})
   r.t=r.time=0;r.events=[]
   let rolls=0

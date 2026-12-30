@@ -111,7 +111,8 @@ test('all eighteen actual catalog profiles are unique, finite and consumed by fi
       bounds(s)
     }
   }
-  for(const id of [-1,18,1.5,'1',undefined])assert.equal(fireProfile(id),null)
+  assert.equal(fireProfile(18).mechanical,'hitscan')
+  for(const id of [-1,19,1.5,'1',undefined])assert.equal(fireProfile(id),null)
 })
 
 test('decoded bases and bounded synthesized mechanisms are reused across shots and resets',()=>{

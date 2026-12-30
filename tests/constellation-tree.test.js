@@ -44,7 +44,7 @@ test('each successive point changes actual starting state. No path grants a tran
       assert.equal(p.tuning,1)
       assert.equal(p.sh,shieldMax(p))
       assert.equal(p.ammo[p.gun],gearCap(p))
-      assert.deepEqual(p.gear.slice(0,2),[11,9].map(gun=>({gun,level:0,rarity:0,affix:0})))
+      assert.deepEqual(p.gear.slice(1),[null,18].map(gun=>({gun,level:gun===18?p.gear[0].level:0,rarity:0,affix:0})))
       previous=state
     }
   }

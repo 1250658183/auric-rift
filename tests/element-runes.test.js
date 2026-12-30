@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DT,EYE,FIRE,cycle} from '../shared/rules.js'
@@ -10,7 +11,7 @@ import {stepWeaponActions} from '../server/weapon-actions.js'
 
 function arena(id,runes){
   const r=new Run('RUNES',true,310),p=r.join('墨',0,[id,0,2])
-  r.start()
+  r.start();weaponBench(r)
   Object.defineProperty(r,'map',{value:{w:64,d:160,heart:10,blocks:[],pads:[]}})
   Object.assign(r,{events:[],enemies:[],danger:[],projectiles:[],group:2,time:1,t:60,hitRand:()=>1})
   Object.assign(p,{x:0,y:0,z:0,yaw:0,pitch:0,gun:0,rank:0,kit:0,runes,weaponHeld:true})

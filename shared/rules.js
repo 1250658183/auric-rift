@@ -1,11 +1,11 @@
 import {ground,earthRay,deck} from './terrain.js'
 import {build,buildTuning,extraBoons} from './buildcraft.js'
-import {equippedGun,weaponId} from './weapons.js'
-import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning,isSlot} from './loot.js'
+import {equippedGun,weaponId,canEquip,SIDEARM} from './weapons.js'
+import {gearCap,gearReload,gearAltAmmo,gearMechanism,resonanceMate,lootTuning} from './loot.js'
 import {dashStyle,LEGACY_DASH_SPEED} from './disciplines.js'
 export {guns} from './weapons.js'
 // Fixed step. A client and the authority use the same ordered commands.
-export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=35
+export const HZ=60, DT=1/HZ, EYE=1.59, RADIUS=.37, PROTOCOL=36
 // Keep the original six saved bits. Every element has two inscriptions.
 // The starter weapons retain their original effects.
 export const runes=[
@@ -365,6 +365,12 @@ export function motor(p,c,map,dt=DT){
 export const FIRE=1,RELOAD=2,SWAP=4,ALT=8,RELOADED=16
 // Each shell seats independently. Only the final one completes the magazine
 // for reload relics. A supply-linked swap transfers the full outstanding time.
+const available=(p,i)=>!p.stock||weaponId(p,i)===SIDEARM?Infinity:Math.max(0,p.stock[i])
+function loadRounds(p,i,count=Infinity){
+  const rounds=Math.min(count,Math.max(0,cap(p,i)-p.ammo[i]),available(p,i))
+  p.ammo[i]+=rounds
+  if(p.stock&&weaponId(p,i)!==SIDEARM)p.stock[i]-=rounds
+}
 const shellSpan=p=>loadTime(p,false)*1.2/equippedGun(p).mag
 export function cycle(p,c,dt=DT,accept=()=>true){
   let flags=0
@@ -380,17 +386,17 @@ export function cycle(p,c,dt=DT,accept=()=>true){
     if(!p.backgroundReload[slot])continue
     p.backgroundReload[slot]=Math.max(0,p.backgroundReload[slot]-dt)
     if(!p.backgroundReload[slot]){
-      p.ammo[slot]=cap(p,slot);p.backgroundSpan[slot]=0;flags|=RELOADED
+      loadRounds(p,slot);p.backgroundSpan[slot]=0;flags|=RELOADED
       if(slot===p.gun)p.reload=p.reloadSpan=0
     }
   }
   p.refire=Math.max(-dt+.000001,p.refire-dt)
   p.swap=Math.max(0,p.swap-dt)
-  if(isSlot(c.gun)&&c.gun!==p.gun&&!p.swap){
+  if(canEquip(p,c.gun)&&c.gun!==p.gun&&!p.swap){
     const from=p.gun
     // Holstering either linked gun starts its own timer, even on a cyclic
     // touch swap through the third slot. The destination earns no reload.
-    if(resonanceMate(p,'reload',from)>=0&&p.ammo[from]<cap(p,from)&&!p.backgroundReload[from]){
+    if(resonanceMate(p,'reload',from)>=0&&available(p,from)>0&&p.ammo[from]<cap(p,from)&&!p.backgroundReload[from]){
       const remaining=equippedGun(p).primary==='scatter'?shellSpan(p)*(cap(p,from)-p.ammo[from]-1):0
       const span=p.reload?p.reload+remaining:loadTime(p)
       p.backgroundReload[from]=span;p.backgroundSpan[from]=p.reload?p.reloadSpan+remaining:span
@@ -410,12 +416,13 @@ export function cycle(p,c,dt=DT,accept=()=>true){
   }else if(p.reload){
     p.reload=Math.max(0,p.reload-dt)
     if(!p.reload){
-      if(scatter&&++p.ammo[p.gun]<cap(p)){
+      loadRounds(p,p.gun,scatter?1:Infinity)
+      if(scatter&&available(p,p.gun)>0&&p.ammo[p.gun]<cap(p)){
         p.reloadSpan=p.reload=shellSpan(p);flags|=RELOAD
       }else{
         if(beam&&p.venting)p.vent=2.4
         p.venting=p.reloadFromEmpty=false
-        p.ammo[p.gun]=cap(p);p.reloadSpan=0;flags|=RELOADED
+        p.reloadSpan=0;flags|=RELOADED
       }
     }
     if(scatter&&p.ammo[p.gun]&&p.refire<=.00006&&(c.fire||c.alt&&gearAltAmmo(p)<=p.ammo[p.gun])){
@@ -428,11 +435,11 @@ export function cycle(p,c,dt=DT,accept=()=>true){
     // Store charge left in ammo so supply and exhaustion effects keep working.
     if(c.fire||c.alt||c.reload||p.refire>0||!p.ammo[p.gun]||p.ammo[p.gun]>=cap(p))p.heatRest=0
     else if((p.heatRest=(p.heatRest||0)+dt)>=.42){
-      p.ammo[p.gun]++;p.heatRest-=.42
+      loadRounds(p,p.gun,1);p.heatRest-=.42
     }
   }
   const ammo=p.ammo[p.gun],charged=g.primary==='charge'||g.primary==='longbow'
-  if((c.reload||ammo===0&&p.refire<=.06)&&ammo<cap(p)){
+  if((c.reload||ammo===0&&p.refire<=.06)&&ammo<cap(p)&&available(p,p.gun)>0){
     p.reloadFromEmpty=ammo===0
     p.venting=beam&&!!c.reload&&ammo>0&&ammo<=2
     p.reloadSpan=p.reload=scatter?shellSpan(p):loadTime(p)*(p.venting?.6:1)

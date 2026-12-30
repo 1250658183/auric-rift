@@ -38,7 +38,7 @@ export async function verifyCamp(group,client,until,approachCamp){
   const eligible=(q,o)=>canClaimGround({...q.state,map:maps[zone]},q.me,o)
   const buyers=group.filter(q=>q.inventory.offers.some(o=>!q.me.loadout.includes(o.gun)&&eligible(q,o)))
   assert.ok(buyers.length,'at least one fresh drop must be within reach')
-  const q=buyers[0],slot=q.me.gun,old=q.inventory.gear[slot],kit=q.me.kit
+  const q=buyers[0],slot=0,old=q.inventory.gear[slot],kit=q.me.kit
   const item=q.inventory.offers.find(o=>!q.me.loadout.includes(o.gun)&&eligible(q,o))
   assert.ok(group.every(u=>u===q||!present(u,item.id)))
   q.send(market(q,'share',{id:item.id}))
@@ -50,6 +50,11 @@ export async function verifyCamp(group,client,until,approachCamp){
   const dropped=q.inventory.offers.find(o=>o.dropped&&o.gun===old.gun)
   assert.ok(dropped?.ground&&dropped.reserve)
   assert.equal(salvagePrice(dropped),0)
+  assert.equal(q.me.loadout[1],null)
+  twice(q,issue(q,'claim',{id:dropped.id,slot:1}))
+  await until(()=>q.me.loadout[1]===old.gun)
+  assert.equal(q.me.stock[1],dropped.stock)
+  assert.equal(q.me.loadout[2],18)
   const seller=group.find(u=>u.inventory.offers.some(o=>salvagePrice(o)>0&&eligible(u,o)))
   assert.ok(seller,'at least one eligible salvage pickup')
   const scrap=seller.inventory.offers.find(o=>salvagePrice(o)>0&&eligible(seller,o))
@@ -86,22 +91,27 @@ export async function verifyCamp(group,client,until,approachCamp){
   const otherCoins=other.inventory.coins
   const foreign=group.find(u=>u!==richest&&u!==other).inventory.market.items.find(i=>i.kind==='upgrade')
   other.send(market(other,'buy',{id:foreign.id,slot:0}))
-  const order=other.me.loadout
+  const order=q.me.loadout
   twice(other,market(other,'swap',{slot:0,other:2}))
-  await until(()=>other.me.loadout[2]===order[0])
-  assert.deepEqual(other.me.loadout,[order[2],order[1],order[0]])
+  other.send({type:'ping',t:2})
+  await until(()=>other.marketAck)
+  assert.equal(other.me.loadout[2],18)
+  twice(q,market(q,'swap',{slot:0,other:1}))
+  await until(()=>q.me.loadout[1]===order[0])
+  assert.deepEqual(q.me.loadout,[order[1],order[0],18])
   assert.equal(other.inventory.coins,otherCoins)
   console.log('Six-item private shelves, refresh, purchase, stale packet and slot swap passed')
 
-  // A named pact must not apply before explicit confirmation. The swap
+  // A named pact must not apply before explicit confirmation. The pong
   // acknowledges the preceding message on the same WebSocket.
   const scholar=[...group].sort((a,b)=>b.inventory.coins-a.inventory.coins)[0]
   const pact=scholar.inventory.market.items.find(i=>i.kind==='relic'&&!i.sold)
   const saved=scholar.me.mods.slice(),balance=scholar.inventory.coins,prior=scholar.me.kit
   assert.ok(pact&&pact.price<=balance)
   scholar.send(market(scholar,'buy',{id:pact.id}))
-  scholar.send(market(scholar,'swap',{slot:0,other:1}))
-  await until(()=>scholar.me.kit>prior)
+  scholar.marketAck=false;scholar.send({type:'ping',t:2})
+  await until(()=>scholar.marketAck)
+  assert.equal(scholar.me.kit,prior)
   assert.equal(scholar.inventory.coins,balance)
   assert.deepEqual(scholar.me.mods,saved)
   twice(scholar,market(scholar,'buy',{id:pact.id,confirm:true}))

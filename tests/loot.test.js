@@ -1,3 +1,4 @@
+import {seedSecond} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {guns} from '../shared/weapons.js'
@@ -521,7 +522,7 @@ test('replacing a resonance partner preserves the unchanged legendary exhaustion
   const r=new Run('COOLDOWN',true,31),p=r.join('owner',0)
   r.start();r.lootRand=()=>.31
   p.gear[0]={gun:0,level:0,rarity:3,affix:10}
-  p.gear[1]={gun:1,level:0,rarity:2,affix:0}
+  seedSecond(r,p,1,2)
   p.resonance={mode:'reload',slots:[0,1]}
   p.ammo[0]=1;cycle(p,{fire:true})
   const cooldown=p.ammoRescue[0]
@@ -544,7 +545,7 @@ test('same-catalog upgrades and resonance changes do not reset exhaustion cooldo
   const r=new Run('FORGECOOL',true,32),p=r.join('owner',0)
   r.start();r.phase='forge';grantCoins(p,999)
   p.gear[0]={gun:0,level:0,rarity:3,affix:10}
-  p.gear[1]={gun:1,level:0,rarity:2,affix:0}
+  seedSecond(r,p,1,2)
   p.ammoRescue=[2.5,0,0]
   assert.equal(smith(r,p,'upgrade',0),true)
   assert.equal(p.ammoRescue[0],2.5)

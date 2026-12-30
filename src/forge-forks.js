@@ -16,9 +16,9 @@ function draftFor(menu){
   const {state:s,me:p}=menu.g
   if(!s||s.phase!=='forge'||s.hiveTrial||p?.choice!==null||p.loadout?.length!==3)return
   const key=JSON.stringify([s.code,s.run,s.epoch,s.act,s.group,s.cleared,p.id])
-  if(drafts.get(menu)?.key!==key)drafts.set(menu,{key,gun:p.loadout[p.gun]??p.loadout[0]})
+  if(drafts.get(menu)?.key!==key)drafts.set(menu,{key,gun:guns[p.loadout[p.gun]]?p.loadout[p.gun]:p.loadout[0]})
   const d=drafts.get(menu)
-  if(!p.loadout.includes(d.gun))d.gun=p.loadout[p.gun]??p.loadout[0]
+  if(!p.loadout.includes(d.gun))d.gun=guns[p.loadout[p.gun]]?p.loadout[p.gun]:p.loadout[0]
   if(d.next){
     const {gun,id}=d.next
     if(!p.loadout.includes(gun)){
@@ -49,7 +49,7 @@ export function mountForks(menu){
     '<button type="button" id="forkToggle" aria-controls="forkBody">'+mark+
       '<b>武器改造</b><span id="forkSummary" aria-live="polite"></span><strong></strong></button>'+
     '<div id="forkBody" hidden>'+
-      '<div class="forkGuns" role="group" aria-label="选择要改造的武器">'+p.loadout.map((gun,i)=>
+      '<div class="forkGuns" role="group" aria-label="选择要改造的武器">'+p.loadout.filter(id=>guns[id]).map((gun,i)=>
         '<button type="button" data-fork-gun="'+gun+'">'+gunGlyph(gun)+'<span>'+(i+1)+' · '+guns[gun].name+'</span><small></small></button>'
       ).join('')+'</div>'+
       '<div class="forkPaths" role="group" aria-label="选择改造方向">'+

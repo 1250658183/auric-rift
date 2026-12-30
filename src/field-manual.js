@@ -70,7 +70,7 @@ const pursuit=['追猎难度','保留蚀刻的异兆、开局祝福和星约。�
   [3,4,5].map(pursuitCoins).join(' / ')+' 铸币。追猎 II 起，看到脚下雷圈就横移出圈。追猎 III 的首领战间隙还可能错峰落雷，两人先后被点名时分开躲。']
 const pages=[
   null,
-  ()=>facts([lessons[0],fixed])+cards(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' · '+w.info+'<br>副射「'+w.alt.name+'」'+w.alt.info])),
+  ()=>facts([['枪位与备弹','1、2 切换主武器，3 拔出无限备弹的余晖手枪。靠近金色弹药包，全队每把主武器补一个基础弹匣的备弹。'],['自动共鸣','普通 → 精良 → 稀有 → 传说。两把主武器都达到稀有时自动生效。异元素默认开火触发反应，同元素收枪自动装弹。强化只加伤害。'],lessons[0],fixed])+cards(guns.map(w=>[w.name+' · '+({shock:'电弧',ember:'灼焰',frost:'寒蚀'})[w.element],w.type+' · '+w.info+'<br>副射「'+w.alt.name+'」'+w.alt.info])),
   ()=>cards(Object.values(enemyRoles).map(m=>[m.name,m.summary])),
   ()=>facts([lessons[2],pursuit])+cards(Object.values(enemyAffixes).map(m=>[m.name,m.description])),
   ()=>cards(guardians.map(b=>[b.name,b.lesson]))+facts([lessons[1],...lessons.slice(3)])

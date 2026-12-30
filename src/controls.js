@@ -1,6 +1,6 @@
 import {clamp} from '../shared/rules.js'
 import {Kick} from './motion.js'
-import {equippedGun,guns} from '../shared/weapons.js'
+import {equippedGun,arsenal as guns,cycleSlot,canEquip} from '../shared/weapons.js'
 import {monitorDistanceScale,touchGain} from './aiming.js'
 export const touch=matchMedia('(pointer:coarse)').matches
 export class Controls{
@@ -25,7 +25,7 @@ export class Controls{
     addEventListener('wheel',e=>{
       if(!game.active()||performance.now()<(this.scroll||0))return
       this.scroll=performance.now()+135
-      game.gun=(game.gun+(e.deltaY<0?2:1))%3
+      game.gun=cycleSlot(game.me,game.gun,e.deltaY<0?2:1)
     },{passive:true})
     document.addEventListener('pointerlockchange',()=>{
       if(this.locked){
@@ -98,7 +98,8 @@ export class Controls{
       this.touches.set(e.pointerId,{key,x:e.clientX,y:e.clientY,time:e.timeStamp,adsHold:key==='ads'&&game.opts.touchAdsMode==='hold'})
       if(key==='Tab')game.opts.map=true
       if(key==='mark')this.mark()
-      else if(key==='swap')game.gun=(game.gun+1)%3
+      else if(key==='swap')game.gun=cycleSlot(game.me,game.gun)
+      else if(key==='sidearm')game.gun=2
       else if(key==='ads'){
         this.touchAds=game.opts.touchAdsMode==='hold'?true:!this.touchAds
         this.syncAim()
@@ -250,7 +251,7 @@ export class Controls{
     if(e.code==='KeyL'&&!this.locked)this.lock()
     this.held[e.code]=true
     if(e.code==='Tab')g.opts.map=true
-    if(/^Digit[123]$/.test(e.code))g.gun=+e.code.at(-1)-1
+    if(/^Digit[123]$/.test(e.code)&&canEquip(g.me,+e.code.at(-1)-1))g.gun=+e.code.at(-1)-1
     const tap={Space:'jump',KeyR:'reload',ShiftLeft:'dash',ShiftRight:'dash',KeyF:'skill',KeyV:'alt',KeyG:'tactic',KeyX:'ultimate',KeyE:'use'}[e.code]
     if(tap){e.preventDefault();this.tap[tap]=true}
   }

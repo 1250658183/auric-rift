@@ -19,7 +19,7 @@ const party=[],sockets=new Set()
 const loadout=[0,12,13]
 const stock=[{},{},{},{}]
 const first=[{0:'battery'},{12:'wire'},{13:'beacon'},{12:'drill'}]
-const second=[{0:'battery',12:'wire'},{12:'drill'},{},{12:'drill'}]
+const second=[{0:'relay'},{12:'drill'},{},{12:'drill'}]
 
 async function until(test){
   const end=performance.now()+8000
@@ -65,7 +65,7 @@ function verify(s,expected){
   for(const [i,p] of s.players.entries()){
     assert.equal(p.id,party[i].id)
     assert.equal(p.hive,expected[i][12])
-    assert.deepEqual(p.loadout,loadout)
+    assert.deepEqual(p.loadout,[loadout[p.hero],null,18])
   }
 }
 
@@ -156,7 +156,8 @@ async function draft(){
 function command(q,gun){
   const {state:s,me:p}=q,map=maps[s.zone]
   const c=pilot(s,p,++q.n,true)
-  c.gun=loadout.indexOf(gun)
+  if(c.gun===2)return c
+  assert.equal(p.loadout[c.gun],gun)
   if(c.jump)c.pad=padAt(p,map)?.site??0
   if(c.use||gun!==12||!p.hive)return c
   const own=s.traces.filter(f=>f.by===p.id)
@@ -231,10 +232,10 @@ function verifyCombat(guns){
 try{
   const host=await connect({type:'create',loadout,forks:first[0]})
   party.push(host)
-  for(const hero of [1,2,0])party.push(await connect({type:'join',code:host.code,hero,loadout,hiveTrial:true}))
+  for(const hero of [1,2,1])party.push(await connect({type:'join',code:host.code,hero,loadout,hiveTrial:true}))
   host.send({type:'start'})
   await ready(stock)
-  await fight(stock,[0,0,0,0],arrived)
+  await fight(stock,[0,12,13,12],arrived)
   assert.equal(host.state.cleared,false)
   console.log('First camp at',host.state.time)
   await draft()
@@ -243,7 +244,7 @@ try{
   verifyCombat(guns)
   await rejectInvalid(first)
   const [a,b,c,d]=party
-  a.send(choice(a,12,'wire'))
+  a.send(choice(a,0,'relay'))
   b.send(choice(b,12,'drill'))
   c.send(choice(c,13,'stock'))
   await until(()=>party.every(q=>q.state.players.slice(0,3).every(p=>p.choice!==null)))
@@ -252,9 +253,9 @@ try{
   await depart(party)
   await ready(second)
   for(const q of party)q.log=[]
-  await fight(second,[12,12,13,12],q=>q.log.some(([,e])=>e.type==='shot'&&e.by===q.id))
+  await fight(second,[0,12,13,12],q=>q.log.some(([,e])=>e.type==='shot'&&e.by===q.id))
   assert.ok(party.every(q=>q.state.act===1))
-  console.log('Second act at',a.state.time,'add, replace, restore stock, retain:',JSON.stringify(second))
+  console.log('Second act at',a.state.time,'replace, restore stock, retain:',JSON.stringify(second))
 }finally{
   for(const ws of sockets)if(ws.readyState===WebSocket.OPEN)ws.close()
 }

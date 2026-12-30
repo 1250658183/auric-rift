@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DT,EYE,FIRE,cycle,point} from '../shared/rules.js'
@@ -19,7 +20,7 @@ function aimAt(p,{x,y,z}){
 function arena(id,affix=0,map={}){
   const others=id<3?[0,1,2]:[0,2,1]
   const r=new Run('LEGEND',false,310),p=r.join('shooter',0,[id,...others.filter(g=>g!==id).slice(0,2)])
-  r.start()
+  r.start();weaponBench(r)
   Object.defineProperty(r,'map',{value:{w:64,d:160,heart:10,blocks:[],pads:[],...map}})
   Object.assign(r,{enemies:[],events:[],queue:[],drops:[],danger:[],projectiles:[],weaponEffects:[],group:2,time:1,t:60})
   Object.assign(p,{x:0,y:0,z:0,yaw:0,pitch:0,rank:0,mods:Array(p.mods.length).fill(0),runes:0,prime:false,
@@ -52,6 +53,7 @@ function arena(id,affix=0,map={}){
   }
   function ally(){
     const q=r.join('ally',0,p.loadout)
+    weaponBench(r,[q])
     Object.assign(q,{x:0,y:0,z:0,yaw:0,pitch:0,rank:0,mods:Array(p.mods.length).fill(0),runes:0,prime:false,
       gun:0,kit:0,swap:0,reload:0,refire:0,ult:0,weaponHeld:true})
     q.gear=q.loadout.map(gun=>({gun,level:0,rarity:3,affix:0}))

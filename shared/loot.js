@@ -1,4 +1,4 @@
-import {guns,weaponId} from './weapons.js'
+import {arsenal as guns,weaponId,SIDEARM,expedition,combatSlot} from './weapons.js'
 import {build,buildTuning} from './buildcraft.js'
 
 export const lootTuning=Object.freeze({
@@ -65,7 +65,7 @@ export const smithActions=Object.freeze({
 })
 
 const int=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
-const catalogId=n=>int(n,0,guns.length-1)
+const catalogId=n=>int(n,0,SIDEARM-1)
 export const isSlot=n=>int(n,0,2)
 export function validateLoadout(wanted){
   if(!Array.isArray(wanted)||wanted.length!==3)return [0,1,2]
@@ -102,6 +102,7 @@ export function gearDamage(p,slot=p?.gun){
 }
 export function gearCap(p,slot=p?.gun){
   slot=isSlot(slot)?slot:0
+  if(p?.loadout?.[slot]===null)return 0
   const gun=modelAt(p,slot),item=readItem(p,slot,gun),mag=guns[gun].mag
   const fixed=traitStats(item)?.mag??0
   const extra=Math.ceil(mag*(affixes[item?.affix??0].mag??0))+Math.sign(fixed)*Math.ceil(mag*Math.abs(fixed))
@@ -121,7 +122,7 @@ export function gearAltAmmo(p,slot=p?.gun){
 }
 
 export function canResonate(p,mode,a,b){
-  if(!isSlot(a)||!isSlot(b)||a===b||!['element','reload'].includes(mode))return false
+  if(!combatSlot(p,a)||!combatSlot(p,b)||a===b||!['element','reload'].includes(mode))return false
   const x=gearItem(p,a),y=gearItem(p,b)
   return !!(x&&y&&x.gun!==y.gun&&x.rarity>=2&&y.rarity>=2&&
     (mode==='reload'||guns[x.gun].element!==guns[y.gun].element))
@@ -148,7 +149,8 @@ export function resonanceDamage(p,slot,markedElement){
 // constraints are separate from the price and are enforced by the server.
 export function smithPrice(p,action,slot,act=0){
   if(action==='risk')return 18+6*lootAct(act)
-  if(action==='element'||action==='reload'||action==='resonance')return 18
+  if(action==='element'||action==='reload'||action==='resonance')return expedition(p)?0:18
+  if(!combatSlot(p,slot))return null
   const item=gearItem(p,slot)
   if(!isSlot(slot)||!item)return null
   if(action==='upgrade'&&item.level<upgradeLimit(act))return 12+8*item.level

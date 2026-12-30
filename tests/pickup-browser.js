@@ -8,7 +8,7 @@ import {Run} from '../server/run.js'
 import {giveOffers} from '../server/loot.js'
 import {campSites} from '../shared/camp.js'
 import {ground} from '../shared/terrain.js'
-import {guns} from '../shared/weapons.js'
+import {arsenal as guns} from '../shared/weapons.js'
 
 if(process.argv[2]==='fixture'){
   const {start,step}=Run.prototype
@@ -54,7 +54,7 @@ if(process.argv[2]==='fixture'){
       const press=selector=>touch?page.tap(selector):page.click(selector)
       await page.addInitScript(()=>localStorage.setItem('auric-profile-1',JSON.stringify({mute:true,quality:'low',hero:0,loadout:[0,1,2]})))
       const errors=[]
-      page.on('pageerror',e=>errors.push(e.message))
+      page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
       await page.route('**/game.js*',async route=>{
         const response=await route.fetch()
         const body=(await response.text()).replace(/new \w+;\s*$/,'window.qa=$&')
@@ -77,33 +77,44 @@ if(process.argv[2]==='fixture'){
       await equipped(0,0)
       if(touch)await page.tap('[data-loot=take]')
       else await page.keyboard.press('e')
-      await equipped(0,17)
+      await page.waitForFunction(()=>qa.me.loadout[1]===17)
+      await equipped(0,0)
+      if(touch)await press('[data-key=swap]')
+      else await page.keyboard.press('2')
+      await equipped(1,17)
       const fire=()=>touch?press('[data-key=fire]'):page.mouse.click(640,400)
-      const full=await page.evaluate(()=>qa.state.players[0].ammo[0])
+      const full=await page.evaluate(()=>qa.state.players[0].ammo[1])
       await fire()
       await page.waitForFunction(full=>qa.view.here.ammo<full&&Number(document.querySelector('#gun strong').textContent)<full,full)
-      await page.waitForFunction(full=>qa.state.players[0].shots>0&&qa.state.players[0].ammo[0]<full,full)
+      await page.waitForFunction(full=>qa.state.players[0].shots>0&&qa.state.players[0].ammo[1]<full,full)
       if(touch)await press('[data-key=reload]')
       else await page.keyboard.press('r')
       await page.waitForFunction(()=>qa.view.here.reload>0)
-      await page.waitForFunction(full=>qa.state.players[0].ammo[0]===full,full)
-      await equipped(0,17)
+      await page.waitForFunction(full=>qa.state.players[0].ammo[1]===full,full)
+      await equipped(1,17)
       if(touch)await press('[data-key=swap]')
       else await page.mouse.wheel(0,100)
-      await equipped(1,1)
-      if(touch)await press('[data-key=swap]')
+      await equipped(0,0)
+      if(touch)await press('[data-key=sidearm]')
       else await page.keyboard.press('3')
-      await equipped(2,2)
-      if(touch)await press('[data-key=swap]')
-      else{
+      await equipped(2,18)
+      assert.match(await page.textContent('#gun'),/∞/)
+      if(!touch)await page.screenshot({path:'proof/sidearm.png'})
+      await fire()
+      await page.waitForFunction(()=>qa.state.players[0].ammo[2]<12)
+      if(touch){
+        await press('[data-key=swap]')
+        await equipped(0,0)
+        await press('[data-key=swap]')
+      }else{
         await page.waitForTimeout(160) // wheel debounce is 135 ms
         await page.mouse.wheel(0,-100)
-        await equipped(1,1)
+        await equipped(0,0)
         await page.mouse.click(640,400)
         await page.waitForTimeout(160)
         await page.mouse.wheel(0,-100)
       }
-      await equipped(0,17)
+      await equipped(1,17)
       if(touch)await press('#campNav [data-camp=blessing]')
       else await page.keyboard.press('h')
       await press('#draftPage .gift[data-boon-kind=common]')
@@ -117,14 +128,14 @@ if(process.argv[2]==='fixture'){
       if(touch)await press('#campReady')
       else await page.keyboard.press('p')
       await page.waitForFunction(()=>qa.state.phase==='play'&&qa.active()&&qa.state.players[0].swap===0)
-      await equipped(0,17)
+      await equipped(1,17)
       await page.waitForTimeout(300)
       if(!touch)await page.mouse.up()
-      const [shots,ammo]=await page.evaluate(()=>[qa.state.players[0].shots,qa.state.players[0].ammo[0]])
+      const [shots,ammo]=await page.evaluate(()=>[qa.state.players[0].shots,qa.state.players[0].ammo[1]])
       assert.equal(shots,before)
       assert.equal(ammo,await page.evaluate(()=>qa.view.here.capacity))
       await fire()
-      await page.waitForFunction(([shots,ammo])=>qa.state.players[0].shots>shots&&qa.state.players[0].ammo[0]<ammo,[shots,ammo])
+      await page.waitForFunction(([shots,ammo])=>qa.state.players[0].shots>shots&&qa.state.players[0].ammo[1]<ammo,[shots,ammo])
       assert.deepEqual(errors,[])
       console.log(touch?'touch':'desktop','pickup, server-confirmed camp fire, reload, three rendered weapons, alt, camp exit and confirmed shot passed')
       await page.close()

@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
@@ -10,7 +11,7 @@ import {lifeMax,shieldMax,boons} from '../shared/rules.js'
 function create(count=2,seed=722){
   const room=new Run('MARKET',count===1,seed)
   for(let i=0;i<count;i++)room.join('seat'+i,i%3)
-  room.start()
+  room.start();weaponBench(room)
   room.forge(false)
   const [p,q]=room.players
   for(const player of room.players)grantCoins(player,200)
@@ -339,7 +340,7 @@ test('mixed starter squads can keep changing weapons across four areas without s
           const drop=offers.at(-1)
           assert.ok(!p.loadout.includes(drop.gun))
           at(p,drop)
-          assert.ok(claimOffer(room,p,drop.id,(i+act+swaps)%3))
+          assert.ok(claimOffer(room,p,drop.id,(i+act+swaps)%2))
           swaps++
         }
         room.phase='forge';grantCoins(p,200)
@@ -347,7 +348,7 @@ test('mixed starter squads can keep changing weapons across four areas without s
         const stock=shelf()
         stock.forEach(inspect)
         assert.ok(stock.every(o=>!p.loadout.includes(o.gun)))
-        assert.ok(marketAction(room,p,{action:'buy',slot:i%3,id:stock[1].id}))
+        assert.ok(marketAction(room,p,{action:'buy',slot:i%2,id:stock[1].id}))
         room.phase='play'
       }
     }

@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Run} from '../server/run.js'
@@ -17,7 +18,7 @@ function arena(kind,{hunt=true,stack=false,seats=1}={}){
   const room=new Run('VOLLEY',seats===1,912)
   for(let i=0;i<seats;i++)room.join('P'+i,2,[0,1,bow.id])
   const [p]=room.players
-  room.start(0)
+  room.start(0);weaponBench(room)
   if(king){room.act=3;room.begin()}
   room.resetScene()
   Object.assign(room,{time:1,t:60,site:king?4:1,bossStage:king?1:0,total:1,nextSpawn:Infinity,

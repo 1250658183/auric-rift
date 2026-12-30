@@ -1,3 +1,4 @@
+import {SIDEARM} from '../shared/weapons.js'
 import {boons,heroes,lifeMax,shieldMax,shotTime,loadTime,skillCD} from '../shared/rules.js'
 import {build,buildTuning as t} from '../shared/buildcraft.js'
 import {gearDamage,gearCap,weaponTrait} from '../shared/loot.js'
@@ -71,7 +72,7 @@ const cutouts=[
  'M43 6H64V10H43ZM69 6H75V10H69ZM55 24H77V27H55ZM84 24H96V27H84Z'
 ]
 export function gunGlyph(id){
-  const shape=silhouettes[id]??silhouettes[0],detail=cutouts[id-12]
+  const shape=id===SIDEARM?'M23 7H84V10H91V20H58L51 27H40L36 39H21L28 20H20V10H23Z':silhouettes[id]??silhouettes[0],detail=cutouts[id-12]
   return '<svg viewBox="0 0 112 42" aria-hidden="true" class="qm-silhouette"><path d="'+shape+'" fill="currentColor"/>'+
     (detail?'<path d="'+detail+'" fill="#132333"/>':'<path d="M32 19H51M55 19H63M26 24H31" fill="none" stroke="#132333" stroke-width="2.8"/>')+'</svg>'
 }

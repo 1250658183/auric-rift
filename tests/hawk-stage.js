@@ -1,3 +1,4 @@
+import {weaponBench} from './weapon-bench.js'
 import {Run} from '../server/run.js'
 import {angle,dist,EYE,IDLE} from '../shared/rules.js'
 import {weak} from '../shared/target.js'
@@ -6,7 +7,7 @@ import {ground} from '../shared/terrain.js'
 export function approach(zone=1,side=1,hard=false,hero=0,seed=4013){
   const room=new Run('SKY',true,seed)
   const p=room.join('Scout',hero)
-  room.start(hard)
+  room.start(hard);weaponBench(room)
   room.act=zone;room.begin()
   const m=room.map
   p.x=0;p.z=m.d-11;p.y=ground(m,p.x,p.z);p.inv=0

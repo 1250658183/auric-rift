@@ -22,7 +22,7 @@ const inherited=[
 ]
 
 export function equippedEngravings(p,slot){
-  if(!Number.isInteger(slot)||slot<0||slot>2)return []
+  if(!Number.isInteger(slot)||slot<0||slot>2||p.loadout?.[slot]===null)return []
   const gun=equippedGun(p,slot),first=2*school(gun)
   const table=gun.id<3?starter:inherited
   return [first,first+1].filter(n=>engraved(p,n)).map(n=>
@@ -41,7 +41,7 @@ function effect(label,[when,gain]){
 }
 export function engraving(p,etch,touch=false){
   if(!p.blueprints?.length)return ''
-  const slots=[0,1,2].map(slot=>({slot,gun:equippedGun(p,slot)}))
+  const slots=[0,1,2].filter(i=>p.loadout?.[i]!==null).map(slot=>({slot,gun:equippedGun(p,slot)}))
   const cards=schools.map((name,i)=>{
     const n=p.blueprints[i],owned=slots.filter(o=>school(o.gun)===i)
     const full=!Number.isInteger(n)||!runes[n]||(n>>1)!==i
