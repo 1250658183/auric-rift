@@ -124,7 +124,7 @@ test('mouse and touch releases clear only their own aim, even on a hybrid screen
   }
 })
 
-test('camp keeps pointer lock and movement but drops all combat input and recoil',()=>{
+test('camp drops the previous trigger and recoil but accepts a fresh click after unlock',()=>{
   const {game,controls:c,doc,win,right}=setup()
   right();doc.emit('mousedown',{button:0,buttons:3})
   for(const code of ['KeyW','KeyD','KeyV','KeyF','Space'])win.emit('keydown',{code})
@@ -139,7 +139,7 @@ test('camp keeps pointer lock and movement but drops all combat input and recoil
   doc.exitPointerLock()
   doc.emit('mousedown',{button:0,buttons:1})
   assert.ok(c.locked)
-  assert.deepEqual(c.command(2),{f:1,r:1,n:2,gun:0,pitch:0,yaw:c.yaw})
+  assert.deepEqual(c.command(2),{f:1,r:1,n:2,gun:0,pitch:0,yaw:c.yaw,fire:true,held:false,at:game.view.aimTick})
 })
 
 test('entering camp preserves a touch joystick and held camera swipe without releasing a charged shot',()=>{

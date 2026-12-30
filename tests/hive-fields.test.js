@@ -113,6 +113,7 @@ test('contacts are bounded and cannot evict a live field, with no false burst on
   assert.ok(draw([drill,...Array(24).fill(wire)])>0)
   assert.ok(fx.attributes.every((a,i)=>a.array===buffers[i]))
   batch.clear();assert.equal(fx.mesh.visible,false);assert.equal(draw([]),0)
-  event('break');state.phase='forge';assert.equal(draw([drill]),0)
+  state.phase='forge';assert.ok(draw([wire])>0)
+  event('break');state.phase='won';assert.equal(draw([drill]),0)
   assert.equal(fx.contacts.length,0)
 })

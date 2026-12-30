@@ -510,7 +510,7 @@ export class Overlay{
     if(p.hp){
       c.save();c.translate(x,y)
       const g=equippedGun(p),spreadShot=g.primary==='scatter',charge=p.charging?p.weaponCharge:p.focus
-      const field=hasFieldSight(g)&&state.phase==='play'&&!state.wait&&!state.paused&&!opt.map
+      const field=hasFieldSight(g)&&(state.phase==='play'||state.phase==='forge')&&!state.wait&&!state.paused&&!opt.map
       if(p.reload){
         arc(c,0,0,22,-PI/2,-PI/2+TAU*(1-p.reload/(p.reloadSpan||loadTime(p))));c.lineWidth=2;c.strokeStyle=amber;c.stroke()
       }else if(field&&forkedHive(g,p)){

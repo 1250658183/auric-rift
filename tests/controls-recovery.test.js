@@ -55,7 +55,7 @@ test('hidden document without blur clears keys, pending actions and the map; onl
   }
 })
 
-test('camp stays interactive on focus loss and unlock, and never queues combat actions',()=>{
+test('camp stays interactive on focus loss and unlock, and sends the normal weapon controls without hero skills',()=>{
   for(const solo of [false,true]){
     const {win,doc,controls,game}=setup(Desktop,solo)
     game.state.phase='forge'
@@ -69,7 +69,7 @@ test('camp stays interactive on focus loss and unlock, and never queues combat a
     doc.emit('mousemove',{buttons:1,movementX:10,movementY:0})
     assert.ok(game.yaw>0)
     for(const code of ['KeyW','KeyF','Space','KeyV','KeyE'])win.emit('keydown',{code})
-    assert.deepEqual(controls.command(1),{...idle,f:1,jump:true,yaw:game.yaw})
+    assert.deepEqual(controls.command(1),{...idle,f:1,jump:true,yaw:game.yaw,fire:true,held:false,alt:true,at:8})
     doc.pointerLockElement={};doc.emit('pointerlockchange')
     doc.pointerLockElement=null;doc.emit('pointerlockchange')
     win.emit('blur')

@@ -33,7 +33,7 @@ function checkLabel(html,version){
 }
 
 test('release is separate from protocol and source has a visible development fallback',()=>{
-  assert.equal(RELEASE,'0.28.0')
+  assert.equal(RELEASE,'0.28.1')
   checkLabel(template,createVersion())
 })
 

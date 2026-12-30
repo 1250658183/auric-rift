@@ -258,18 +258,14 @@ export class Controls{
     const {held:h,tap:t,game:g}=this
     const c={n,yaw:this.yaw,pitch:this.pitch,gun:g.gun,
       f:clamp((h.KeyW?1:0)-(h.KeyS?1:0)-this.y,-1,1),r:clamp((h.KeyD?1:0)-(h.KeyA?1:0)+this.x,-1,1)}
-    // A drag in camp turns the camera. Never queue combat buttons on
-    // that command, even if the next packet arrives just after departure.
-    if(g.state?.phase==='forge'){
-      if(t.jump)c.jump=true
-      this.tap={}
-      return c
-    }
     if(h.fire||t.fire){c.fire=true;c.held=!!h.fire&&!t.fire}
     if(h.ads)c.ads=true
-    if(h.KeyE||h.use)c.use=true
-    if(t.use)c.interact=true
-    for(const key of ['dash','jump','reload','skill','alt','release','tactic','ultimate'])if(t[key])c[key]=true
+    for(const key of ['jump','reload','alt','release'])if(t[key])c[key]=true
+    if(g.state?.phase!=='forge'){
+      if(h.KeyE||h.use)c.use=true
+      if(t.use)c.interact=true
+      for(const key of ['dash','skill','tactic','ultimate'])if(t[key])c[key]=true
+    }
     if(c.fire||c.alt||c.release)c.at=g.view.aimTick
     this.tap={}
     return c

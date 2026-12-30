@@ -1,5 +1,5 @@
 import {point,line} from '../shared/rules.js'
-import {bolt,center,damage,distance,event,near} from './weapon-geometry.js'
+import {weaponTime,bolt,center,damage,distance,event,near} from './weapon-geometry.js'
 
 // Derive a private flight profile at the instant of launch. The catalogue
 // and other players' bullets must never pick up this shooter's changes.
@@ -44,7 +44,7 @@ export function discharge(room,a,pos,radius,raw,limit){
 }
 
 export function linkedMine(room,first,mines,eye,armed){
-  return mines.find(m=>m!==first&&m.kit===first.kit&&armed(m,room.time)&&
+  return mines.find(m=>m!==first&&m.kit===first.kit&&armed(m,weaponTime(room))&&
     distance(first.pos,m.pos)<=8&&line(first.pos,m.pos,room.map)&&
     distance(eye,m.pos)<=26&&line(eye,m.pos,room.map))
 }

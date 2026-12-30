@@ -1,7 +1,7 @@
 import {target} from '../shared/target.js'
 import {forkParams,cue,fanOut,forkChain,discharge,linkedMine} from './mid-forks.js'
 import {DT,EYE,RADIUS,beasts,shotTime,aim,clamp,line,dist,mix,point,slide,tip,wall,xyz} from '../shared/rules.js'
-import {center,delta,norm,scale,dot,distance,canHit,bodies,event,bolt,damage,sphere,ray,near,blast} from './weapon-geometry.js'
+import {weaponTime,center,delta,norm,scale,dot,distance,canHit,bodies,event,bolt,damage,sphere,ray,near,blast} from './weapon-geometry.js'
 import {specialAction,stepSpecial,specialTrace} from './special-weapons.js'
 import {deck,ground} from '../shared/terrain.js'
 import {change} from './ai.js'
@@ -89,15 +89,15 @@ export function impulse(room,e,source,amount){
 // Replacing/switching guns cannot transfer a stored detonation to a teammate.
 function inscribe(room,f,e){
   const marks=e.inscriptions??=new Map(),prior=marks.get(f.p.id)
-  for(const [by,v] of marks)if(v.until<=room.time)marks.delete(by)
-  const stacks=Math.min(3,1+(prior?.until>room.time?prior.stacks:0))
+  for(const [by,v] of marks)if(v.until<=weaponTime(room))marks.delete(by)
+  const stacks=Math.min(3,1+(prior?.until>weaponTime(room)?prior.stacks:0))
   if(f.branch==='quarry'&&stacks===3){
     marks.delete(f.p.id)
     cue(room,f,center(e))
     damage(f,e,f.raw*1.42,false,false,undefined,true)
     return
   }
-  marks.set(f.p.id,{until:room.time+4,stacks})
+  marks.set(f.p.id,{until:weaponTime(room)+4,stacks})
 }
 export function sigils(e,now){
   if(!e.hp||!e.inscriptions?.size)return
@@ -110,7 +110,7 @@ function detonateSigils(room,a,o){
   // later host must never be struck by a shard from an earlier host.
   const hosts=room.enemies.filter(e=>{
     const mark=e.inscriptions?.get(a.p.id)
-    if(!canHit(e)||!mark||mark.until<=room.time)return false
+    if(!canHit(e)||!mark||mark.until<=weaponTime(room))return false
     const pos=center(e)
     return distance(o,pos)<=46&&line(o,pos,room.map)
   })
@@ -177,7 +177,7 @@ export function weaponAction(room,p,c,g,alt,ops){
   const base=alt?g.alt:g.primaryParams,mode=alt?base.mode:g.primary
   const branch=p.forks?.[g.id],k=branch?forkParams(base,mode,branch):base
   const o=point(p,EYE),d=aim(p.yaw,p.pitch),list=room.weaponEffects??[]
-  const a={p,mode,branch,params:k,gun:g.id,hero:p.hero??0,raw:g.dmg*(alt?k.mult:1),born:room.time,
+  const a={p,mode,branch,params:k,gun:g.id,hero:p.hero??0,raw:g.dmg*(alt?k.mult:1),born:weaponTime(room),
     serial:(p.shots??0)+1,slot:p.gun,kit:p.kit??0,equipped:p.loadout?.[p.gun],mechanism:ops.mechanism??0,
     hit:ops.hit,confirm:ops.confirm,prepare:ops.prepare}
   const owned=m=>list.filter(f=>f.p===p&&f.mode===m)
@@ -212,7 +212,7 @@ export function weaponAction(room,p,c,g,alt,ops){
     if(!s||mode==='ember-patch'&&!s.walkable)return false
     if(mode==='surface-burst')return impact(s.pos,near(room,s.pos,k.radius,k.maxTargets),k.radius,hit.pos)
     shot(hit.pos,false,projectile)
-    return add({pos:s.pos,r:k.radius,next:room.time+k.interval,left:k.pulses})
+    return add({pos:s.pos,r:k.radius,next:weaponTime(room)+k.interval,left:k.pulses})
   }
   case 'pulse-ring':{
     const pos=point(p,1.2)
@@ -231,7 +231,7 @@ export function weaponAction(room,p,c,g,alt,ops){
         return true
       }
     }
-    const f=owned('return').find(f=>!f.returning&&room.time-f.born+EPS>=k.minAge)
+    const f=owned('return').find(f=>!f.returning&&weaponTime(room)-f.born+EPS>=k.minAge)
     if(!f)return false
     shot(point(f.pos),false,projectile)
     turnDisc(f)
@@ -239,7 +239,7 @@ export function weaponAction(room,p,c,g,alt,ops){
   }
   case 'detonate':{
     let chosen,limit=wall(o,d,room.map,0,k.range+EPS)
-    for(const f of owned('mine'))if(armed(f,room.time)){
+    for(const f of owned('mine'))if(armed(f,weaponTime(room))){
       const t=sphere(o,d,f.pos,k.aimRadius)
       if(t<limit&&line(o,f.pos,room.map)){chosen=f;limit=t}
     }
@@ -324,7 +324,7 @@ export function weaponAction(room,p,c,g,alt,ops){
     if(mode==='tether'){
       // Only a completed, uninterrupted channel can prime the next lock.
       const prev=p.beamLink
-      const streak=contact&&prev?.id===e.id&&prev.until>=room.time&&prev.kit===a.kit?Math.min(3,prev.streak+1):0
+      const streak=contact&&prev?.id===e.id&&prev.until>=weaponTime(room)&&prev.kit===a.kit?Math.min(3,prev.streak+1):0
       p.beamLink=null
       a.streak=streak;a.heat=streak/3
       raw*=1.12**streak*(p.vent>0?1.35:1)
@@ -338,8 +338,8 @@ export function weaponAction(room,p,c,g,alt,ops){
     const struck=damage(a,e,raw,h.critical,!alt)
     if(relay)bolt(room,a,from,relay.pos)
     if(mode==='chain'&&struck&&!forkChain(room,a,e))hops(room,a,e)
-    if(mode==='weak-mark'&&struck&&e.hp)e.weaponMark={until:room.time+k.markTime,bonus:k.markBonus,by:p.id}
-    if(mode==='burst'||mode==='tether'&&struck&&e.hp)return add({foe:e,next:room.time+a.params.interval,left:(k.rounds??k.pulses)-1})
+    if(mode==='weak-mark'&&struck&&e.hp)e.weaponMark={until:weaponTime(room)+k.markTime,bonus:k.markBonus,by:p.id}
+    if(mode==='burst'||mode==='tether'&&struck&&e.hp)return add({foe:e,next:weaponTime(room)+a.params.interval,left:(k.rounds??k.pulses)-1})
     if(mode==='backstep-shot')return add({dir:aim(p.yaw),left:k.stepTime})
     return true
   }
@@ -353,7 +353,7 @@ function channel(room,f){
   const o=point(p,EYE),e=f.foe,tether=mode==='tether'
   const to=tether&&e?.hp?center(e):null
   if(tether&&(!p.weaponHeld||!canHit(e)||!room.enemies.includes(e)||distance(o,to)>k.range||!line(o,to,room.map)))return false
-  if(room.time+EPS<f.next)return true
+  if(weaponTime(room)+EPS<f.next)return true
   f.next+=k.interval
   if(tether){
     const ramp=f.mechanism===11?1+.08*(k.pulses-f.left):1
@@ -364,7 +364,7 @@ function channel(room,f){
       impulse(room,e,o,-Math.min(1.5,dist(p,e)-2))
       if(e.x!==x||e.z!==z)cue(room,f,to,center(e))
     }
-    if(f.left===1&&e.hp)p.beamLink={id:e.id,until:room.time+.5,streak:f.streak,kit:f.kit}
+    if(f.left===1&&e.hp)p.beamLink={id:e.id,until:weaponTime(room)+.5,streak:f.streak,kit:f.kit}
   }
   else{
     const offset=f.branch==='rake'&&!p.ads?(f.left===2?-.13:.13):0
@@ -467,7 +467,7 @@ function flight(room,f){
     const s=surface(map,cover.pos,d)
     if(mode==='mine'){
       if(!s?.walkable)return false
-      f.pos=s.pos;f.armAt=room.time+k.armTime;f.expires=room.time+k.ttl;f.r=k.triggerRadius
+      f.pos=s.pos;f.armAt=weaponTime(room)+k.armTime;f.expires=weaponTime(room)+k.ttl;f.r=k.triggerRadius
       return true
     }
     f.pos=s?.pos??tip(o,d,Math.max(0,stop-SKIN));f.rest=true
@@ -491,16 +491,16 @@ export function stepWeaponActions(room){
     if(f.p.online===false||room.players&&!room.players.includes(f.p))return false
     if(f.special)return stepSpecial(room,f)
     if(f.mode==='burst'||f.mode==='tether')return channel(room,f)
-    if(room.time<=f.born)return true
+    if(weaponTime(room)<=f.born)return true
     if(f.mode==='backstep-shot')return backstep(room,f)
     if(f.mode==='ember-patch'){
-      if(room.time+EPS<f.next)return true
+      if(weaponTime(room)+EPS<f.next)return true
       f.next+=f.params.interval;burstAt(room,f)
       return --f.left>0
     }
     if(f.armAt!==undefined){
-      if(room.time>=f.expires-EPS)return false
-      return !armed(f,room.time)||!mineTriggered(room,f)||burstAt(room,f)
+      if(weaponTime(room)>=f.expires-EPS)return false
+      return !armed(f,weaponTime(room))||!mineTriggered(room,f)||burstAt(room,f)
     }
     return flight(room,f)
   })

@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
+import {stepWeaponActions} from '../server/weapon-actions.js'
+import {guns} from '../shared/weapons.js'
 import {Run} from '../server/run.js'
 import {claimOffer,giveOffers,grantCoins,lootRevision,lootState,marketAction,smith} from '../server/loot.js'
 import {enqueue} from '../server/inputs.js'
@@ -300,4 +302,87 @@ test('one visit covers the current stall session only, even across reconnect or 
   assert.equal(r.visitedCamp(p),false)
   send(draft())
   assert.equal(p.choice,null)
+})
+
+test('clearing mid-switch and replacing the held gun never strand a draw timer in camp',()=>{
+  const {r,p,order,draft,ready,send}=camp(1)
+  r.phase='play'
+  Object.assign(p,{swap:.15,refire:.4,flash:.06})
+  r.forge(false)
+  const settle=()=>{for(let i=0;i<30;i++)r.step(new Map())}
+  settle()
+  assert.ok(!p.swap&&p.refire<=0&&!p.flash)
+  const slot=p.gun,drop=giveOffers(r,p,'elite',p)[0]
+  send(order('claim',{id:drop.id,slot}))
+  assert.equal(p.loadout[slot],drop.gun)
+  assert.equal(p.swap,.225)
+  settle()
+  assert.equal(p.swap,0)
+  for(const gun of [1,2,0]){
+    r.step(new Map([[p.id,{gun,f:0,r:0}]]))
+    settle()
+    assert.deepEqual([p.gun,p.swap],[gun,0])
+  }
+  grantCoins(p,80)
+  const kit=p.kit
+  send(order('smith',{action:'upgrade',slot}))
+  assert.equal(p.kit,kit+1)
+  settle()
+  assert.ok(!p.swap&&p.refire<=0)
+  send(draft());send(ready(true));r.step(new Map())
+  assert.equal(r.phase,'play')
+  assert.deepEqual([p.swap,p.refire],[0,0])
+})
+
+test('a live pickup still requires draw time and cannot bypass recovery',()=>{
+  const r=new Run('LIVE',true,439),p=r.join('p',0)
+  r.start()
+  const offer=giveOffers(r,p,'elite',p)[0]
+  p.refire=.4
+  assert.ok(claimOffer(r,p,offer.id,p.gun))
+  assert.deepEqual([p.swap,p.refire],[.225,.4])
+  r.step(new Map([[p.id,{gun:1,fire:true,f:0,r:0}]]))
+  assert.ok(p.swap>0&&p.swap<.225)
+  assert.deepEqual([p.gun,p.shots],[0,0])
+})
+
+test('camp and combat share primary, held, release, alternate and reload timing for the full catalog',()=>{
+  for(let gun=0;gun<guns.length;gun++){
+    const make=()=>{
+      const r=new Run('GUNS',true,439),loadout=[gun,...[0,1,2].filter(i=>i!==gun).slice(0,2)]
+      const p=r.join('p',0,loadout)
+      r.start()
+      r.queue=[];r.enemies=[];r.site=1;r.group=2;r.visited=3
+      assert.equal(p.loadout[0],gun)
+      return {r,p}
+    }
+    const {r,p}=make(),live=make()
+    r.forge(false)
+    const frozen=[r.time,r.t]
+    const status=q=>[q.shots,q.ammo[0],q.reload,q.refire,q.ads,q.charging,q.weaponCharge,q.lastAlt]
+    for(let i=0;i<270;i++){
+      const c={n:i+1,gun:0,f:0,r:0,yaw:0,pitch:-.25,ads:i<60,fire:i<52,held:i>0&&i<52,release:i===52,alt:i===125,reload:i===145}
+      r.step(new Map([[p.id,c]]))
+      live.r.time+=1/HZ
+      live.r.control(live.p,c)
+      stepWeaponActions(live.r)
+      assert.deepEqual(status(p),status(live.p),'gun '+gun+' at tick '+i)
+    }
+    assert.ok(p.shots>0&&r.events.some(e=>e.type==='shot'&&e.weapon===gun),'missing shot '+gun)
+    assert.deepEqual([r.time,r.t],frozen)
+    for(let i=0;i<500;i++)r.step(new Map())
+    assert.equal(r.weaponEffects.length,0,'effect lifetime '+gun)
+  }
+})
+
+test('commands tagged before camp departure cannot fire afterwards',()=>{
+  const {r,p,order,draft,ready,send,seat}=camp(1)
+  const late=order('commands',{phase:'forge',cmd:[{n:1,gun:0,fire:true}]})
+  send(draft());send(ready(true));r.step(new Map())
+  assert.equal(r.phase,'play')
+  send(late)
+  assert.equal(seat.pending.length,0)
+  send({...late,phase:'play'})
+  r.step(new Map([[p.id,seat.pending.shift()]]))
+  assert.equal(p.shots,1)
 })

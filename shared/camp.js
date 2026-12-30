@@ -1,5 +1,4 @@
 import {motor,point,dist,angle,line,EYE} from './rules.js'
-import {isSlot} from './loot.js'
 import {ground} from './terrain.js'
 
 export const stationNames={blessing:'圣匣选卡',peddler:'行商买枪',smithy:'工匠升级'}
@@ -38,10 +37,9 @@ export function focusStation(p,stations,map){
   }
   return best
 }
-// No weapon/ability effects in camp. Movement, including landing after a
-// mid-air final shot, runs identically in prediction and authority.
+// Movement stays available during camp. The normal weapon cycle owns
+// switching, drawing and firing on both sides of the connection.
 export function campMove(p,c,map){
-  motor(p,{f:c?.f??0,r:c?.r??0,yaw:c?.yaw,pitch:c?.pitch,jump:!!c?.jump},map)
-  if(isSlot(c?.gun))p.gun=c.gun
+  motor(p,{f:c?.f??0,r:c?.r??0,yaw:c?.yaw,pitch:c?.pitch,jump:!!c?.jump,ads:!!c?.ads},map)
   if(c?.n)p.ack=c.n
 }

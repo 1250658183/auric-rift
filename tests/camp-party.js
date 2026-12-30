@@ -111,20 +111,21 @@ export async function verifyCamp(group,client,until,approachCamp){
   assert.deepEqual(scholar.me.mods,saved)
   console.log('Named pact refused without consent and applied once after confirmation')
 
-  // Move a real seat towards its casket. Firing must stay disabled at camp.
-  const walker=group.find(u=>u.me.stations?.some(s=>s.kind==='blessing'))
+  // Walk and fire a non-charged starter. Peers must see the same shot counter.
+  const walker=group.find(u=>u.me.loadout[u.me.gun]<3&&u.me.ammo[u.me.gun]>0)
   assert.ok(walker,'expected at least one accessible casket')
   const origin=walker.me,yaw=angle(origin,origin.stations.find(s=>s.kind==='blessing'))
-  for(let batch=0;batch<3;batch++){
+  for(let batch=0;batch<12&&(batch<3||walker.me.shots===origin.shots);batch++){
     const cmd=Array.from({length:6},()=>({n:++walker.n,yaw,pitch:0,f:1,fire:true,gun:origin.gun}))
     walker.send(issue(walker,'commands',{cmd}))
     await until(()=>walker.me.ack>=walker.n)
   }
   assert.ok(dist(origin,walker.me)>.45)
-  assert.equal(walker.me.shots,origin.shots)
+  assert.ok(walker.me.shots>origin.shots)
   assert.equal(walker.state.t,t,'camp movement must not advance combat')
   await until(()=>group.every(u=>u.state.players.find(p=>p.id===walker.id).ack===walker.n))
-  console.log('Authoritative camp movement and fire suppression passed')
+  assert.ok(group.every(u=>u.state.players.find(p=>p.id===walker.id).shots===walker.me.shots))
+  console.log('Authoritative camp movement and shared gunfire passed')
 
   // No free refresh on reconnect. Compare server-issued item IDs, price,
   // purchases and offered cards before accepting a new draft.

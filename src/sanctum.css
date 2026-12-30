@@ -21,7 +21,7 @@
 #campClock{color:var(--sand);display:flex;align-items:center}
 #campNav kbd{opacity:.7;font-size:12px}
 #pack{display:none}
-#play:is(.camping,:has(#campNav:not([hidden]))) :is(#abilities,#boss,[data-key=skill],[data-key=tactic],[data-key=ultimate],[data-key=alt],[data-key=fire],[data-key=dash],[data-key=ads],[data-key=reload],[data-key=swap]){display:none}
+#play:is(.camping,:has(#campNav:not([hidden]))) :is(#abilities,#boss,[data-key=skill],[data-key=tactic],[data-key=ultimate],[data-key=dash]){display:none}
 #campGuide{
   display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;
   padding:5px 15px 5px 10px;white-space:nowrap;pointer-events:none;line-height:1.2;

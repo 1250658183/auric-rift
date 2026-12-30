@@ -111,7 +111,7 @@ function sendInventory(s,epoch){
   const {p,r,ws}=s
   if(r.phase==='lobby'||ws?.readyState!==1||ws.bufferedAmount>=128000)return
   const dynamic=[p.ammoRescue,p.backgroundReload].some(a=>a?.some(n=>n>0))
-  const rev=lootRevision(p),key=`${r.run}:${epoch}:${p.kit}:${rev}:${dynamic?r.t:'idle'}`
+  const rev=lootRevision(p),key=`${r.run}:${epoch}:${p.kit}:${rev}:${dynamic?r.campTime??r.t:'idle'}`
   if(key===s.inventory)return
   send(ws,{type:'inventory',run:r.run,epoch,t:r.t,rev,...lootState(p),
     ammoRescue:p.ammoRescue?.slice(),backgroundReload:p.backgroundReload?.slice(),backgroundSpan:p.backgroundSpan?.slice()})
@@ -203,6 +203,8 @@ function receive(ws,m){
     return
   }
   if((r.phase!=='play'&&r.phase!=='forge')||r.paused||m.type!=='commands'||!Array.isArray(m.cmd))return
+  // A late batch sent before departure must not fire in the next fight.
+  if(m.phase!==undefined&&m.phase!==r.phase)return
   for(const c of m.cmd.slice(0,7)){
     if(!c||!Number.isSafeInteger(c.n)||c.n<=s.last)continue
     const q={n:c.n,f:number(c.f),r:number(c.r),yaw:number(c.yaw,1e5),pitch:number(c.pitch,1.48),gun:isSlot(c.gun)?c.gun:undefined}

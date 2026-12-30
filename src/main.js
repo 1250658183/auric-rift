@@ -164,7 +164,7 @@ class Game{
   send(m){if(this.ws?.readyState===1)this.ws.send(JSON.stringify(m))}
   flushInputs(){
     if(!this.unsent.length)return
-    this.send({type:'commands',cmd:this.unsent,epoch:this.state.epoch,kit:this.me.kit})
+    this.send({type:'commands',phase:this.state.phase,cmd:this.unsent,epoch:this.state.epoch,kit:this.me.kit})
     this.unsent=[]
   }
   drop(ws){
@@ -344,7 +344,7 @@ class Game{
         this.clock=DT/2;this.gun=incoming.gun
         if(!old||old.zone!==s.zone||view.zone!==s.zone)view.reset(s.zone)
         this.audio.sync(true)
-        if(incoming.choice===null)announce(s.cleared?'首领击破':'据点肃清','跟随指引走到营地，再选卡或买枪',1700)
+        if(incoming.choice===null)announce(s.cleared?'首领击破':'据点肃清','可自由试枪 · 前往营地选卡或买枪',1700)
       }
       this.menu.camp(old?.phase==='forge'?previous:null)
     }else if(s.phase!=='play'){
@@ -467,15 +467,14 @@ class Game{
   }
   predict(c,replay=false){
     const p=this.me,before=p.boost,ground=!p.air,map=this.map
+    const wasCharged=p.weaponCharge>=1
     if(this.state.phase==='forge'){
-      // Keep the last server ack until the next inventory/state pair arrives.
       const ack=p.ack
       campMove(p,c,map);p.ack=ack
-      return
+    }else{
+      if(c.jump&&!replay)c.pad=padAt(p,map)?.site??0
+      motor(p,c,map);advanceDisciplineTimers(p,DT)
     }
-    const wasCharged=p.weaponCharge>=1
-    if(c.jump&&!replay)c.pad=padAt(p,map)?.site??0
-    motor(p,c,map);advanceDisciplineTimers(p,DT)
     if(c.skill&&!p.skill){
       p.skill=skillCD(p)
       const awakening=activeAwakening(p),rank=awakeningRank(p)

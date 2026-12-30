@@ -38,7 +38,7 @@ export class HiveFields extends Ballistics{
   }
   draw(state,p,cam,dt,t,high,map){
     this.begin()
-    if(state.wait||state.phase&&state.phase!=='play'){this.clear();return}
+    if(state.wait||state.phase&&state.phase!=='play'&&state.phase!=='forge'){this.clear();return}
     const traces=state.traces||[]
     if(!traces.length&&!this.contacts.length){this.flush();return}
     // Local aiming geometry takes priority. Wires remain useful to the

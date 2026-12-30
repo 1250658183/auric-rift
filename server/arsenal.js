@@ -157,7 +157,7 @@ export function harm(room,p,e,amount,critical=false,source='gun',hit={}){
   if(!e.hp)return
   let ambush=false
   if(e.post){
-    if(source!=='gun'||hit.allowPost===false)return
+    if(room.phase==='forge'||source!=='gun'||hit.allowPost===false)return
     if(e.post===4){
       ambush=critical&&range(point(p,EYE),weak(e))>=firstShotRange
       room.wave(4,p.id,ambush?'ambush':'alert')

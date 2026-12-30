@@ -2,6 +2,7 @@ import {line,point,tip,xyz} from '../shared/rules.js'
 import {cast,target,weak} from '../shared/target.js'
 import {torsoHeight} from '../shared/guardians.js'
 
+export const weaponTime=room=>room.campTime??room.time
 const center=e=>point(e,torsoHeight(e))
 const delta=(a,b)=>xyz(b.x-a.x,b.y-a.y,b.z-a.z)
 const norm=v=>Math.hypot(v.x,v.y,v.z)

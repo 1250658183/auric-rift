@@ -2,7 +2,7 @@ import {EYE,clamp,line,point,tip} from '../shared/rules.js'
 import {drillPoint,hiveReady,hiveTuning,onDrill} from '../shared/hive.js'
 import {target} from '../shared/target.js'
 import {torsoHeight} from '../shared/guardians.js'
-import {canHit,center,damage,delta,distance,dot,event} from './weapon-geometry.js'
+import {weaponTime,canHit,center,damage,delta,distance,dot,event} from './weapon-geometry.js'
 
 export const isHive=f=>f.mode==='wire'||f.mode==='drill'
 // Keep the cluster and tripline contacts on the physical body of a
@@ -103,5 +103,5 @@ export function stepHive(room,f,valid,expired){
 export function hiveTrace(room,f){
   if(f.p.hive!==f.mode)return
   const {id,mode,gun,pins,mob,r,to,other}=f
-  return {id,mode,gun,by:f.p.id,pins,mob,r,...(to?{...f.pos,to,other}:cluster(f)),life:clamp((f.until-room.time)/f.span,0,1)}
+  return {id,mode,gun,by:f.p.id,pins,mob,r,...(to?{...f.pos,to,other}:cluster(f)),life:clamp((f.until-weaponTime(room))/f.span,0,1)}
 }

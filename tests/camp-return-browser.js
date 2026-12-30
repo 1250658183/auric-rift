@@ -63,7 +63,7 @@ if(process.argv[2]==='fixture'){
     const page=await browser.newPage({viewport:touch?{width:844,height:390}:{width:1280,height:800},
       hasTouch:touch,isMobile:touch})
     page.setDefaultTimeout(18000)
-    const q={page,touch,name:touch?'touch':'desktop',choices:[],ready:[],frames:0,approach:new Set(),
+    const q={page,touch,name:touch?'touch':'desktop',choices:[],ready:[],shots:[],frames:0,approach:new Set(),
       get me(){return q.state?.players.find(p=>p.id===q.id)},
       press:selector=>touch?page.tap(selector):page.click(selector),
       station:(key,id)=>touch?page.tap('#campNav [data-camp='+id+']'):page.keyboard.press(key)}
@@ -95,6 +95,7 @@ if(process.argv[2]==='fixture'){
           q.state=m
           if(m.phase==='forge'){
             q.frames++
+            q.shots.push(...m.events.filter(e=>e.type==='shot'))
             for(const p of m.players){
               const d=dist(p,chest(p))
               if(d>4.2&&d<6.8)q.approach.add(p.id)
@@ -265,6 +266,13 @@ if(process.argv[2]==='fixture'){
     await q.station('j','peddler')
     await page.locator('.qm-shelf').waitFor()
     assert.equal(await page.locator('.qm-stock').count(),6)
+    // Check ordinary shot events in both directions while another player shops.
+    const peer=team.find(u=>u!==q),before=peer.me.shots
+    if(peer.touch)await peer.press('[data-key=fire]')
+    else await peer.page.mouse.click(640,400)
+    await until(()=>team.every(u=>u.shots.some(e=>e.by===peer.id&&e.serial>before)&&
+      u.state.players.find(p=>p.id===peer.id).shots>before),'camp gunfire reaches both players')
+    assert.ok(await page.isVisible('.qm-shelf'))
     const index=q.inv.market.items.findIndex(o=>o.kind==='upgrade')
     assert.ok(index>=0,'missing upgrade quote')
     const item=q.inv.market.items[index],buy=page.locator('.qm-stock .qm-buy').nth(index)

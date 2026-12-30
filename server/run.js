@@ -70,6 +70,7 @@ export class Run{
       this.journal.push(event.collect)
   }
   resetScene(){
+    this.campTime=undefined
     this.relicGroup=0
     this.enemies=[];this.projectiles=[];this.weaponEffects=[];this.danger=[];this.history=[];this.drops=[]
     this.director=null;this.tempo=null;this.courierSent=false
@@ -416,6 +417,16 @@ export class Run{
     p.down=0;p.revive=0;p.hp=Math.ceil(lifeMax(p)*.67);p.sh=Math.min(20,shieldMax(p));p.inv=2.75
     this.event('revive',{id:p.id,by:helper?.id})
   }
+  weaponStep(p,input){
+    const reloading=p.reload>0,empty=p.reloadFromEmpty||!p.ammo[p.gun]
+    const f=cycle(p,input,DT,(g,alt,commit)=>fireWeapon(this,p,input,g,alt,commit))
+    if(f&SWAP&&p.mods[8])p.prime=true
+    if(f&RELOADED&&p.mods[build.recovery])this.event('relic',{by:p.id,boon:build.recovery})
+    if(f&RELOADED&&reloading&&!p.reload&&!(f&SWAP)){
+      if(p.mods[build.shockReload])reloadBurst(this,p)
+      reloadEcho(this,p,empty)
+    }
+  }
   control(p,c){
     if(c?.n)p.ack=c.n
     stepEcho(this,p,harm)
@@ -441,15 +452,8 @@ export class Run{
     if(input.tactic||input.ultimate||p.ultTarget)
       disciplineStep(this,p,healing?IDLE:input,{harm:(e,raw,source,element)=>harm(this,p,e,raw,false,source,{element}),restore})
     else disciplineStep(this,p,IDLE)
-    const reloading=p.reload>0,empty=p.reloadFromEmpty||!p.ammo[p.gun]
     if(healing)cancelTrigger(p)
-    const f=cycle(p,healing?IDLE:input,DT,(g,alt,commit)=>fireWeapon(this,p,input,g,alt,commit))
-    if(f&SWAP&&p.mods[8])p.prime=true
-    if(f&RELOADED&&p.mods[build.recovery])this.event('relic',{by:p.id,boon:build.recovery})
-    if(f&RELOADED&&reloading&&!p.reload&&!(f&SWAP)){
-      if(p.mods[build.shockReload])reloadBurst(this,p)
-      reloadEcho(this,p,empty)
-    }
+    this.weaponStep(p,healing?IDLE:input)
     if(!p.healWait)p.sh=Math.min(shieldMax(p),p.sh+(this.omen==='drought'?8:13)*DT)
     for(const d of this.drops)if(d.kind!=='relic'&&d.life>0&&dist(d,p)<2.3&&Math.abs(p.y-d.y)<2.8&&line(point(p,1.2),point(d,.55),this.map)){
       if(d.kind==='spring'){
@@ -563,7 +567,7 @@ export class Run{
     return true
   }
   forge(cleared){
-    this.phase='forge';this.cleared=cleared
+    this.phase='forge';this.cleared=cleared;this.campTime=this.time
     for(const p of this.players){
       if(this.hiveTrial)delete p.hive
       if(!p.hp)this.revive(p)
@@ -632,7 +636,10 @@ export class Run{
     return p.blueprints.find(i=>i>=0)??null
   }
   advance(){
+    this.campTime=undefined
+    this.weaponEffects=[]
     for(const p of this.players){
+      cancelTrigger(p);p.swap=p.refire=p.flash=p.reloadSpan=0;p.ads=false
       delete p.stations
       campBuilds.delete(p)
       // Disconnected seats may miss departure. Keep their fallback free of pacts.
@@ -664,11 +671,16 @@ export class Run{
   step(inputs){
     if(!this.online.length||this.paused)return
     if(this.phase==='forge'){
+      // Advance weapons while keeping the run time and ground loot frozen.
+      this.campTime=(this.campTime??this.time)+DT
       for(const p of this.online){
-        campMove(p,inputs.get(p.id),this.map)
+        const c=inputs.get(p.id)
+        campMove(p,c,this.map)
+        this.weaponStep(p,c||IDLE)
         const build=campBuilds.get(p)
         if(build&&!build.visited&&nearCamp(p,p.stations,this.map))build.visited=true
       }
+      stepWeaponActions(this)
       // Only live seats vote to leave. Rejoining before the last ready
       // restores the existing draft and puts that seat back in the quorum.
       if(this.online.every(p=>p.choice!==null&&p.campReady))this.advance()

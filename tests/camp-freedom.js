@@ -105,7 +105,7 @@ async function walk(q,kind){
   while(dist(q.me,station)>1.25||!nearCamp(q.me,[station],map)){
     assert.ok(performance.now()<end,'cannot reach '+kind+' at site '+q.state.site)
     const yaw=angle(q.me,waypoint(q.me,station,map,RADIUS))
-    const cmd=Array.from({length:6},()=>({n:++q.n,yaw,pitch:0,f:1,gun:origin.gun,fire:true}))
+    const cmd=Array.from({length:6},()=>({n:++q.n,yaw,pitch:0,f:1,gun:origin.gun}))
     q.send(packet(q,'commands',{cmd,kit:origin.kit}))
     await until(()=>q.me.ack>=q.n)
   }
@@ -113,7 +113,7 @@ async function walk(q,kind){
   for(const u of party){
     const p=seat(u,q.id)
     if(kind!=='blessing')assert.ok(dist(origin,p)>.45,'selected seat must be free to walk')
-    assert.equal(p.shots,origin.shots,'firing is disabled at camp')
+    assert.equal(p.shots,origin.shots,'walking without firing must not generate a shot')
   }
 }
 

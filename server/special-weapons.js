@@ -1,7 +1,7 @@
 // Persistent objects share the room's existing effect budget. Their original
 // activation owns delayed impacts. No callback or live actor goes on the wire.
 import {aim,angle,clamp,line,mix,point,tip,wall} from '../shared/rules.js'
-import {center,delta,dot,distance,canHit,event,bolt,damage,ray,near} from './weapon-geometry.js'
+import {weaponTime,center,delta,dot,distance,canHit,event,bolt,damage,ray,near} from './weapon-geometry.js'
 import {change} from './ai.js'
 import {barrage,breach,crossWire,directSentry,drift,forkCue,rebound,shatter,shieldPoint,smelt,undertow,wildfire} from './special-forks.js'
 import {breakDrill,hiveCenter,hiveTrace,isHive,launchHive,stepHive} from './hive.js'
@@ -12,7 +12,7 @@ const EPS=1e-8,projectile={projectile:true}
 const active=(room,f)=>!f.spent&&f.p.hp>0&&f.p.online!==false&&
   (!room.players||room.players.includes(f.p))&&f.p.loadout?.[f.slot]===f.equipped&&f.p.gear?.[f.slot]===f.item&&
   (!f.foe||canHit(f.foe)&&room.enemies.includes(f.foe))
-const expires=(room,f)=>room.time+EPS>=f.until
+const expires=(room,f)=>weaponTime(room)+EPS>=f.until
 const position=f=>f.foe?center(f.foe):f.pos
 const visible=(room,o,f,range)=>distance(o,position(f))<=range&&line(o,position(f),room.map)
 const retire=f=>{f.spent=true}
@@ -110,7 +110,7 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     if(full())return false
     const effects=current(type)
     if(effects.length>=limit)retire(effects[0])
-    return add({special:true,item:p.gear?.[a.slot],mode:type,span,until:room.time+span,...fields})
+    return add({special:true,item:p.gear?.[a.slot],mode:type,span,until:weaponTime(room)+span,...fields})
   }
   switch(mode){
   case 'swarm':{
@@ -128,7 +128,7 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     if(length<1)return false
     const pos=tip(o,dir,length)
     shot(pos,false,projectile)
-    return place(mode,a.params.duration,limit,{pos,yaw:p.yaw,r:shield?2.6:undefined,next:room.time+.18,left:a.params.pulseCap})
+    return place(mode,a.params.duration,limit,{pos,yaw:p.yaw,r:shield?2.6:undefined,next:weaponTime(room)+.18,left:a.params.pulseCap})
   }
   case 'scuttle':case 'kindle':{
     const burn=mode==='kindle',targets=current(burn?'brand':'sentry').filter(f=>visible(room,o,f,burn?f.params.range:a.params.reach))
@@ -175,7 +175,7 @@ export function specialAction(room,a,o,d,{full,shot,owned,add,aimed,boxes}){
     }else if(prior){
       const link=!twin||prior.serial===a.serial-1&&prior.hand!==hand
       prior.r=link?Math.min(a.params.maxStacks,prior.r+1):1
-      prior.hand=hand;prior.serial=a.serial;prior.until=room.time+prior.span
+      prior.hand=hand;prior.serial=a.serial;prior.until=weaponTime(room)+prior.span
     }else if(place(mode,a.params.duration,a.params.hostCap,{foe:e,r:1,hand})&&twin){
       drift(room,a,marks[0],freeze)
     }
@@ -205,7 +205,7 @@ export function stepSpecial(room,f){
     if(f.mode==='brand')detonate(room,f,2.8,.72)
     return false
   }
-  if(f.mode==='sentry'&&f.left>0&&room.time+EPS>=f.next){
+  if(f.mode==='sentry'&&f.left>0&&weaponTime(room)+EPS>=f.next){
     f.next+=.5
     const target=directSentry(room,f)??near(room,f.pos,16,1)[0]
     if(target){
@@ -213,7 +213,7 @@ export function stepSpecial(room,f){
       bolt(room,f,f.pos,target.pos);damage(f,target.e)
     }
   }
-  if(f.mode==='frost-wire'&&room.time>f.born)wire(room,f)
+  if(f.mode==='frost-wire'&&weaponTime(room)>f.born)wire(room,f)
   return true
 }
 
@@ -222,7 +222,7 @@ export function specialTrace(room,f){
   if(isHive(f))return hiveTrace(room,f)
   const {id,mode,gun,r,yaw,to,left}=f
   const pos=mode==='sting'&&f.p.hive?hiveCenter(f.foe):position(f)
-  return {id,mode,gun,by:f.p.id,...point(pos),life:clamp((f.until-room.time)/f.span,0,1),
+  return {id,mode,gun,by:f.p.id,...point(pos),life:clamp((f.until-weaponTime(room))/f.span,0,1),
     ...(mode==='sting'?{mob:f.foe.id}:{}),...(r?{r}:{}),...(left!==undefined?{left}:{}),...(yaw!==undefined?{yaw}:{}),...(to?{to:point(to)}:{})}
 }
 
